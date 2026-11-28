@@ -441,6 +441,9 @@ describe('authoritative week dates', () => {
         week_end: '2026-10-11',
         today: '2026-10-09',
         time_zone: 'America/Denver',
+        // Additive fields from program cycles; no cycle rows in this fixture.
+        cycles: [],
+        current_cycle: null,
       });
       expect(overview.message).toContain(WEEK_19);
 
@@ -612,5 +615,133 @@ describe('authoritative gym', () => {
       expect((result.data as { gym_id: string }).gym_id).toBe('g-leader');
       expect(sb.calls).toContainEqual(['workout_programs', 'eq', ['gym_id', 'g-leader']]);
     });
+  });
+});
+
+describe('get_program_overview: program cycles', () => {
+  const week = (focus: string) => ({
+    Monday: { focus, exercises: [{ name: 'Squat', sets: 3, reps: '5' }] },
+  });
+  const program = (week_number: number) => ({ week_number, program_data: week('Legs'), ai_notes: null });
+  const cycle = (over: Record<string, unknown>) => ({
+    id: 'c1',
+    gym_id: 'g1',
+    name: 'Strength Base',
+    goal: 'Add 10 lb to squat',
+    start_week: 17,
+    week_count: 3,
+    source: 'agent',
+    reviewed_at: null,
+    ...over,
+  });
+
+  // Weeks 15 to 20 exist. Cycle A covers 17-19 (the current week 19 is its last), cycle B covers 21-22.
+  async function overviewWith(cycles: { data: unknown; error: unknown }, programs = [15, 16, 17, 18, 19, 20]) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-09T18:00:00Z'));
+    try {
+      const sb = createMcpMockSupabase();
+      seedDenverClock(sb);
+      sb.respond('workout_programs.list', { data: programs.map(program), error: null });
+      sb.respond('program_cycles.list', cycles);
+      const result = await createQueryTools(sb, 'u1').get_program_overview();
+      return { sb, result, data: result.data as any };
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  const twoCycles = {
+    data: [
+      cycle({ id: 'cB', name: 'Hypertrophy', goal: null, start_week: 21, week_count: 2, source: 'backfill', reviewed_at: '2026-10-01T00:00:00Z' }),
+      cycle({}),
+    ],
+    error: null,
+  };
+
+  it('lists every cycle ascending, with end_week, source and reviewed', async () => {
+    const { data } = await overviewWith(twoCycles);
+    expect(data.cycles).toEqual([
+      { id: 'c1', name: 'Strength Base', goal: 'Add 10 lb to squat', start_week: 17, end_week: 19, week_count: 3, source: 'agent', reviewed: false },
+      { id: 'cB', name: 'Hypertrophy', goal: null, start_week: 21, end_week: 22, week_count: 2, source: 'backfill', reviewed: true },
+    ]);
+  });
+
+  it('reports the current cycle and puts the position in the message', async () => {
+    const { data, result } = await overviewWith(twoCycles);
+    expect(data.current_cycle).toEqual({
+      id: 'c1',
+      name: 'Strength Base',
+      goal: 'Add 10 lb to squat',
+      week_in_cycle: 3,
+      week_count: 3,
+      weeks_left: 0,
+      status: 'final_week',
+    });
+    expect(result.message).toContain(`currently ${WEEK_19}; Week 3 of 3 of "Strength Base"):`);
+    expect(result.message).toContain('"Hypertrophy": weeks 21 to 22 (2)');
+  });
+
+  it('tags each week with its cycle and position, and null outside any cycle', async () => {
+    const { data } = await overviewWith(twoCycles);
+    const byWeek = Object.fromEntries(data.weeks.map((w: any) => [w.week_number, [w.cycle_id, w.week_in_cycle]]));
+    expect(byWeek).toEqual({
+      15: [null, null],
+      16: [null, null],
+      17: ['c1', 1],
+      18: ['c1', 2],
+      19: ['c1', 3],
+      20: [null, null], // between the two cycles
+    });
+  });
+
+  it('keeps every field the overview had before cycles existed', async () => {
+    const { data } = await overviewWith({ data: [], error: null });
+    expect(Object.keys(data).sort()).toEqual(
+      ['cycles', 'current_cycle', 'current_week', 'gym_id', 'time_zone', 'today', 'total_weeks', 'week_end', 'week_number', 'week_start', 'weeks'].sort(),
+    );
+    expect(Object.keys(data.weeks[0]).sort()).toEqual(
+      ['ai_notes', 'cycle_id', 'days', 'total_exercises', 'total_sets', 'week_in_cycle', 'week_number'],
+    );
+    expect(data).toMatchObject({ current_week: 19, total_weeks: 6, gym_id: 'g1', cycles: [], current_cycle: null });
+  });
+
+  it('says how long ago the last program ended when the week is in none', async () => {
+    const { data, result } = await overviewWith({ data: [cycle({ start_week: 14, week_count: 4 })], error: null });
+    expect(data.current_cycle).toBeNull();
+    expect(result.message).toContain('not in a program, "Strength Base" ended 2 weeks ago');
+  });
+
+  it('returns the cycles even when no program week exists yet', async () => {
+    const { data } = await overviewWith({ data: [cycle({ start_week: 19, week_count: 2 })], error: null }, []);
+    expect(data.total_weeks).toBe(0);
+    expect(data.cycles).toHaveLength(1);
+    expect(data.current_cycle).toMatchObject({ week_in_cycle: 1, week_count: 2, status: 'active' });
+  });
+
+  it('returns the overview as before, with no cycles, when the cycles read fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { data, result } = await overviewWith({ data: null, error: { code: '42P01', message: 'relation "program_cycles" does not exist' } });
+    expect(result.success).toBe(true);
+    expect(data.total_weeks).toBe(6);
+    expect(data.cycles).toEqual([]);
+    expect(data.current_cycle).toBeNull();
+    expect(data.weeks.every((w: any) => w.cycle_id === null && w.week_in_cycle === null)).toBe(true);
+    expect(result.message).not.toContain('program_cycles');
+    warn.mockRestore();
+  });
+
+  it('reads cycles for the verified gym only, as one extra parallel read', async () => {
+    const { sb } = await overviewWith({ data: [], error: null });
+    expect(sb.calls).toContainEqual(['program_cycles', 'eq', ['gym_id', 'g1']]);
+    expect(sb.calls.filter(([table, op]) => table === 'program_cycles' && op === 'from')).toHaveLength(1);
+  });
+
+  it('does not read cycles of a gym the user is not a member of', async () => {
+    const sb = createMcpMockSupabase();
+    seedDenverClock(sb);
+    const result = await createQueryTools(sb, 'u1').get_program_overview('11111111-1111-4111-8111-111111111111');
+    expect(result.success).toBe(false);
+    expect(sb.calls.some(([table]) => table === 'program_cycles')).toBe(false);
   });
 });
