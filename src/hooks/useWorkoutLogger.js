@@ -8,8 +8,12 @@ import {
   WRITE_TYPES,
   decideWriteOutcome,
   enqueueWrite,
+  hasPendingWrite,
   isBrowserOnline,
+  loadQueue,
   queueLength,
+  requestFlush,
+  writeKey,
 } from '../lib/offlineQueue';
 
 function persistOrQueue({ result = null, error = null, enqueue, toast }) {
@@ -26,6 +30,20 @@ function persistOrQueue({ result = null, error = null, enqueue, toast }) {
     }
   }
   return outcome;
+}
+
+/**
+ * The one ordering rule for all five writes: while the queue holds a write for the same key, a
+ * newer write joins the queue (replacing the older one) instead of going out directly. Otherwise
+ * the older queued write would replay later and overwrite the newer direct one on the server.
+ * No info toast here: the queue was not empty, so the user has already been told.
+ * @returns {boolean} true when the write was queued and the caller must not send it
+ */
+function queueBehindPending({ type, payload, enqueue }) {
+  if (!hasPendingWrite(loadQueue(), writeKey(type, payload))) return false;
+  enqueue();
+  requestFlush();
+  return true;
 }
 
 /**
@@ -105,22 +123,24 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     }
 
     let failure = null;
-    let outcome;
-    try {
-      const result = await db.logSet(
-        currentUser,
-        gymId,
-        currentWeek,
-        currentDay,
-        exerciseIndex,
-        setIndex,
-        payload.exerciseName,
-        nextEntry,
-      );
-      outcome = persistOrQueue({ result, enqueue, toast });
-    } catch (error) {
-      failure = error;
-      outcome = persistOrQueue({ error, enqueue, toast });
+    let outcome = queueBehindPending({ type: WRITE_TYPES.LOG_SET, payload, enqueue }) ? 'queue' : null;
+    if (!outcome) {
+      try {
+        const result = await db.logSet(
+          currentUser,
+          gymId,
+          currentWeek,
+          currentDay,
+          exerciseIndex,
+          setIndex,
+          payload.exerciseName,
+          nextEntry,
+        );
+        outcome = persistOrQueue({ result, enqueue, toast });
+      } catch (error) {
+        failure = error;
+        outcome = persistOrQueue({ error, enqueue, toast });
+      }
     }
     if (outcome === 'ack' || outcome === 'queue') return;
 
@@ -280,8 +300,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
 
     if (!gymId) return;
 
-    if (!isBrowserOnline()) {
-      persistOrQueue({ enqueue: enqueueComplete, toast });
+    const celebrate = () => {
       if (!wasComplete && (completionPct === 100 || missingSetLogs.length > 0)) {
         confetti({
           particleCount: 150,
@@ -290,6 +309,21 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
           colors: ['#f97316', '#ef4444', '#22c55e', '#3b82f6', '#a855f7'],
         });
       }
+    };
+
+    if (!isBrowserOnline()) {
+      persistOrQueue({ enqueue: enqueueComplete, toast });
+      celebrate();
+      return;
+    }
+
+    const completeQueued = queueBehindPending({
+      type: wasComplete ? WRITE_TYPES.UNMARK_COMPLETE : WRITE_TYPES.MARK_COMPLETE,
+      payload: { userId: currentUser, gymId, week, day },
+      enqueue: enqueueComplete,
+    });
+    if (completeQueued) {
+      celebrate();
       return;
     }
 
@@ -334,14 +368,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       }
     }
 
-    if (!wasComplete && (completionPct === 100 || missingSetLogs.length > 0)) {
-      confetti({
-        particleCount: 150,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#f97316', '#ef4444', '#22c55e', '#3b82f6', '#a855f7']
-      });
-    }
+    celebrate();
   }, [currentUser, gymId, completedWorkouts, missedWorkouts, exerciseLog, workoutProgram, getCompletionPercentage, failWrite, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {
@@ -370,13 +397,19 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     }
 
     let failure = null;
-    let outcome;
-    try {
-      const result = await db.logMissedDay(currentUser, gymId, week, day, reason);
-      outcome = persistOrQueue({ result, enqueue, toast });
-    } catch (error) {
-      failure = error;
-      outcome = persistOrQueue({ error, enqueue, toast });
+    let outcome = queueBehindPending({
+      type: WRITE_TYPES.LOG_MISSED,
+      payload: { userId: currentUser, gymId, week, day },
+      enqueue,
+    }) ? 'queue' : null;
+    if (!outcome) {
+      try {
+        const result = await db.logMissedDay(currentUser, gymId, week, day, reason);
+        outcome = persistOrQueue({ result, enqueue, toast });
+      } catch (error) {
+        failure = error;
+        outcome = persistOrQueue({ error, enqueue, toast });
+      }
     }
     if (outcome !== 'ack' && outcome !== 'queue') {
       setMissedWorkouts((prev) => {
@@ -420,13 +453,19 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     }
 
     let failure = null;
-    let outcome;
-    try {
-      const ok = await db.clearMissedDay(currentUser, gymId, week, day);
-      outcome = persistOrQueue({ result: ok === false ? null : { ok: true }, enqueue, toast });
-    } catch (error) {
-      failure = error;
-      outcome = persistOrQueue({ error, enqueue, toast });
+    let outcome = queueBehindPending({
+      type: WRITE_TYPES.CLEAR_MISSED,
+      payload: { userId: currentUser, gymId, week, day },
+      enqueue,
+    }) ? 'queue' : null;
+    if (!outcome) {
+      try {
+        const ok = await db.clearMissedDay(currentUser, gymId, week, day);
+        outcome = persistOrQueue({ result: ok === false ? null : { ok: true }, enqueue, toast });
+      } catch (error) {
+        failure = error;
+        outcome = persistOrQueue({ error, enqueue, toast });
+      }
     }
     if (outcome !== 'ack' && outcome !== 'queue') {
       setMissedWorkouts((prev) => ({ ...prev, [key]: previous }));
