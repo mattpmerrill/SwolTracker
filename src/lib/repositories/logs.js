@@ -1,5 +1,10 @@
 import { classifyWriteError, toWriteError, WRITE_ERROR_KIND } from '../writeErrors'
 
+// Upper bound on log rows that make up one session (a day with ~6 lifts of ~5 sets is ~30).
+// getRecentWorkoutLogs asks for limit * this, so the sessions it keeps are always complete and
+// only the session just past the limit can be cut short, which is then discarded.
+const MAX_ROWS_PER_SESSION = 75
+
 /**
  * Workout logs, completions, and session stats repository
  */
@@ -157,10 +162,11 @@ export function createLogsRepo(supabase) {
 
     const { data, error } = await supabase
       .from('workout_logs')
-      .select('*')
+      .select('week_number, day_name, completed_at, exercise_name, prescribed_weight, prescribed_reps, actual_weight, actual_reps')
       .eq('user_id', userId)
       .eq('completed', true)
       .order('completed_at', { ascending: false })
+      .limit(limit * MAX_ROWS_PER_SESSION)
 
     if (error) {
       console.error('Error fetching recent workout logs:', error)
