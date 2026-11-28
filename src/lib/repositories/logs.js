@@ -1,3 +1,5 @@
+import { classifyWriteError, toWriteError, WRITE_ERROR_KIND } from '../writeErrors'
+
 /**
  * Workout logs, completions, and session stats repository
  */
@@ -9,9 +11,48 @@ export function createLogsRepo(supabase) {
     return null;
   }
 
+  const attemptWrite = async (operation, attempt) => {
+    let response
+    try {
+      response = await attempt()
+    } catch (thrown) {
+      throw toWriteError(operation, thrown)
+    }
+    if (response?.error) throw toWriteError(operation, response.error, response.status)
+    return response?.data ?? null
+  }
+
+  // A phone that was locked for a while wakes up with an expired access token. Refresh it once and
+  // replay the write. The replay is safe because every write here is idempotent: an upsert on the
+  // table's unique key or a delete by key, so a request that did land before the 401 is just
+  // overwritten with the same row. Only auth failures retry; network and db errors go straight to
+  // the caller, which owns queueing and rollback.
+  const runWrite = async (operation, attempt) => {
+    try {
+      return await attemptWrite(operation, attempt)
+    } catch (error) {
+      if (error.kind !== WRITE_ERROR_KIND.AUTH) throw error
+      let refreshFailure
+      try {
+        const { error: refreshError } = (await supabase.auth?.refreshSession?.()) ?? {}
+        refreshFailure = refreshError
+      } catch (thrown) {
+        refreshFailure = thrown
+      }
+      if (refreshFailure) {
+        // A refresh that died on the network says nothing about the session, so let the caller queue.
+        if (classifyWriteError(refreshFailure).kind === WRITE_ERROR_KIND.NETWORK) {
+          throw toWriteError(operation, refreshFailure)
+        }
+        throw error
+      }
+      return attemptWrite(operation, attempt)
+    }
+  }
+
   const logSet = async (userId, gymId, weekNumber, dayName, exerciseIndex, setIndex, exerciseName, data) => {
     if (!supabase) return null
-    const { data: log, error } = await supabase
+    return runWrite('logSet', () => supabase
       .from('workout_logs')
       .upsert({
         user_id: userId,
@@ -30,12 +71,7 @@ export function createLogsRepo(supabase) {
         onConflict: 'user_id,gym_id,week_number,day_name,exercise_index,set_index'
       })
       .select()
-      .single()
-
-    if (error) {
-      console.error('Error logging set:', error)
-    }
-    return log
+      .single())
   }
 
   const getWorkoutLogs = async (gymId, weekNumber, dayName = null) => {
@@ -158,7 +194,7 @@ export function createLogsRepo(supabase) {
 
   const markWorkoutComplete = async (userId, gymId, weekNumber, dayName, completionType = 'full', loggedSets = null, plannedSets = null) => {
     if (!supabase) return null
-    const { data, error } = await supabase
+    return runWrite('markWorkoutComplete', () => supabase
       .from('workout_completions')
       .upsert({
         user_id: userId,
@@ -172,28 +208,18 @@ export function createLogsRepo(supabase) {
         onConflict: 'user_id,gym_id,week_number,day_name'
       })
       .select()
-      .single()
-
-    if (error) {
-      console.error('Error marking workout complete:', error)
-    }
-    return data
+      .single())
   }
 
   const unmarkWorkoutComplete = async (userId, gymId, weekNumber, dayName) => {
     if (!supabase) return false
-    const { error } = await supabase
+    await runWrite('unmarkWorkoutComplete', () => supabase
       .from('workout_completions')
       .delete()
       .eq('user_id', userId)
       .eq('gym_id', gymId)
       .eq('week_number', weekNumber)
-      .eq('day_name', dayName)
-
-    if (error) {
-      console.error('Error unmarking workout complete:', error)
-      return false
-    }
+      .eq('day_name', dayName))
     return true
   }
 
@@ -240,10 +266,10 @@ export function createLogsRepo(supabase) {
     }
   }
 
-  /** Log a day as intentionally skipped/missed (upsert). Returns row or null. */
+  /** Log a day as intentionally skipped/missed (upsert). Returns the row; throws RepositoryWriteError on failure. */
   const logMissedDay = async (userId, gymId, weekNumber, dayName, reason = null) => {
     if (!supabase) return null
-    const { data, error } = await supabase
+    return runWrite('logMissedDay', () => supabase
       .from('missed_days')
       .upsert({
         user_id: userId,
@@ -255,30 +281,19 @@ export function createLogsRepo(supabase) {
         onConflict: 'user_id,gym_id,week_number,day_name',
       })
       .select()
-      .single()
-
-    if (error) {
-      console.error('Error logging missed day:', error)
-      return null
-    }
-    return data
+      .single())
   }
 
-  /** Clear a missed-day mark. Returns true on success. */
+  /** Clear a missed-day mark. Returns true on success; throws RepositoryWriteError on failure. */
   const clearMissedDay = async (userId, gymId, weekNumber, dayName) => {
     if (!supabase) return false
-    const { error } = await supabase
+    await runWrite('clearMissedDay', () => supabase
       .from('missed_days')
       .delete()
       .eq('user_id', userId)
       .eq('gym_id', gymId)
       .eq('week_number', weekNumber)
-      .eq('day_name', dayName)
-
-    if (error) {
-      console.error('Error clearing missed day:', error)
-      return false
-    }
+      .eq('day_name', dayName))
     return true
   }
 
