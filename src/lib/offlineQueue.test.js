@@ -3,10 +3,12 @@ import {
   WRITE_TYPES,
   decideWriteOutcome,
   flushQueue,
-  isNetworkError,
   mergeQueuedWrite,
   writeKey,
 } from './offlineQueue';
+import { RepositoryWriteError } from './writeErrors';
+
+const writeError = (kind, message = kind, code = '') => new RepositoryWriteError('logSet', { kind, code, message });
 
 describe('writeKey', () => {
   it('collapses logSet writes for the same set', () => {
@@ -86,12 +88,21 @@ describe('decideWriteOutcome', () => {
   });
 });
 
-describe('isNetworkError', () => {
-  it('detects fetch failures', () => {
-    expect(isNetworkError(new TypeError('Failed to fetch'))).toBe(true);
-    expect(isNetworkError({ message: 'Load failed' })).toBe(true);
-    expect(isNetworkError({ message: 'duplicate key' })).toBe(false);
-    expect(isNetworkError(null)).toBe(false);
+describe('decideWriteOutcome with repository errors', () => {
+  it('queues a classified network error while the browser says online', () => {
+    expect(decideWriteOutcome({ online: true, result: null, error: writeError('network', 'TypeError: Load failed') })).toBe('queue');
+  });
+
+  it('asks for a new sign-in on an auth error and does not queue it', () => {
+    expect(decideWriteOutcome({ online: true, result: null, error: writeError('auth', 'JWT expired', 'PGRST301') })).toBe('reauth');
+  });
+
+  it('fails a classified db error', () => {
+    expect(decideWriteOutcome({ online: true, result: null, error: writeError('db', 'rls', '42501') })).toBe('fail');
+  });
+
+  it('still queues an auth error when the browser is offline', () => {
+    expect(decideWriteOutcome({ online: false, result: null, error: writeError('auth') })).toBe('queue');
   });
 });
 
@@ -131,7 +142,7 @@ describe('flushQueue', () => {
       execute: async () => {
         calls += 1;
         if (calls === 1) return { id: 'ok' };
-        throw new TypeError('Failed to fetch');
+        throw writeError('network', 'TypeError: Load failed');
       },
       isOnline: () => true,
     });
@@ -155,5 +166,54 @@ describe('flushQueue', () => {
 
     expect(result.failed).toHaveLength(1);
     expect(result.remaining).toEqual([]);
+  });
+
+  it('drops an item the database rejected, as the repository error says', async () => {
+    const queue = mergeQueuedWrite([], {
+      type: WRITE_TYPES.LOG_SET,
+      payload: { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday', exerciseIndex: 0, setIndex: 0 },
+      createdAt: 1,
+    });
+
+    const result = await flushQueue(queue, {
+      execute: async () => { throw writeError('db', 'violates row-level security', '42501'); },
+      isOnline: () => true,
+    });
+
+    expect(result.failed).toHaveLength(1);
+    expect(result.remaining).toEqual([]);
+  });
+
+  it('keeps a network-failed item and everything behind it', async () => {
+    const make = (setIndex) => ({
+      type: WRITE_TYPES.LOG_SET,
+      payload: { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday', exerciseIndex: 0, setIndex },
+      createdAt: setIndex,
+    });
+    const queue = mergeQueuedWrite(mergeQueuedWrite([], make(0)), make(1));
+
+    const result = await flushQueue(queue, {
+      execute: async () => { throw writeError('network', 'TypeError: Load failed'); },
+      isOnline: () => true,
+    });
+
+    expect(result.remaining).toHaveLength(2);
+    expect(result.failed).toEqual([]);
+  });
+
+  it('keeps writes queued when the session is expired instead of dropping the user\'s sets', async () => {
+    const queue = mergeQueuedWrite([], {
+      type: WRITE_TYPES.LOG_SET,
+      payload: { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday', exerciseIndex: 0, setIndex: 0 },
+      createdAt: 1,
+    });
+
+    const result = await flushQueue(queue, {
+      execute: async () => { throw writeError('auth', 'JWT expired', 'PGRST301'); },
+      isOnline: () => true,
+    });
+
+    expect(result.remaining).toHaveLength(1);
+    expect(result.failed).toEqual([]);
   });
 });

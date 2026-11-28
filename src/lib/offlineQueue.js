@@ -3,9 +3,10 @@
  *
  * Last write per idempotency key wins (toggle a set twice → one queued op).
  * Network failures stay queued. Hard DB errors are dropped so they cannot
- * block later sets.
+ * block later sets. Failure kinds come from writeErrors.js (the repository throws them).
  */
 import { getItem, setItem } from '../utils/storage';
+import { WRITE_ERROR_KIND, classifyWriteError, isNetworkError } from './writeErrors';
 
 const QUEUE_STORAGE_KEY = 'swoltracker-offline-queue';
 
@@ -37,23 +38,15 @@ export function mergeQueuedWrite(queue, write) {
   return [...queue.filter((existing) => existing.key !== key), item];
 }
 
-export function isNetworkError(error) {
-  if (!error) return false;
-  const msg = String(error.message || error).toLowerCase();
-  if (error.name === 'AbortError') return true;
-  return (
-    msg.includes('failed to fetch')
-    || msg.includes('network')
-    || msg.includes('offline')
-    || msg.includes('load failed')
-    || msg.includes('fetch')
-  );
-}
-
+/**
+ * 'ack' = saved, 'queue' = keep on device and sync later, 'reauth' = the session is gone and the
+ * write cannot succeed until the user signs in, 'fail' = a real error, roll back.
+ */
 export function decideWriteOutcome({ online, result, error }) {
   if (result) return 'ack';
   if (online === false) return 'queue';
   if (isNetworkError(error)) return 'queue';
+  if (error && classifyWriteError(error).kind === WRITE_ERROR_KIND.AUTH) return 'reauth';
   return 'fail';
 }
 
@@ -114,14 +107,17 @@ export async function flushQueue(queue, { execute, isOnline }) {
       const result = await execute(item);
       if (result) {
         flushed.push(item);
-      } else if (!isOnline() || isNetworkError(result)) {
+      } else if (!isOnline()) {
         remaining.push(...queue.slice(i));
         break;
       } else {
         failed.push(item);
       }
     } catch (error) {
-      if (!isOnline() || isNetworkError(error)) {
+      // An expired session is not the write's fault: keep it (and everything behind it, which would
+      // fail the same way) so it can sync after the user signs in, instead of dropping their sets.
+      const { kind } = classifyWriteError(error);
+      if (!isOnline() || kind === WRITE_ERROR_KIND.NETWORK || kind === WRITE_ERROR_KIND.AUTH) {
         remaining.push(...queue.slice(i));
         break;
       }
