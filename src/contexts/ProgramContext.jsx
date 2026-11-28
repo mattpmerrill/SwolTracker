@@ -5,6 +5,7 @@ import { validate, equipmentNameSchema } from '../lib/validation';
 import { reportWriteFailure } from '../lib/errorService';
 import { defaultEquipment } from '../constants';
 import { calculateCurrentWeek, getTodayDayName, isValidTimeZone } from '../utils/date';
+import { resolveCyclePosition } from '../../shared/program-cycle';
 
 const ProgramContext = createContext(null);
 
@@ -20,6 +21,10 @@ export function ProgramProvider({ children, bundle }) {
   const [currentWeek, setCurrentWeek] = useState(1);
   const [currentDay, setCurrentDay] = useState(getTodayDayName);
   const [gymId, setGymId] = useState(null);
+  // `programCyclesLoaded` is false when the read failed (e.g. migration 045 not applied): then an
+  // empty list means "unknown", not "no program", and the UI must not claim the latter.
+  const [programCycles, setProgramCycles] = useState([]);
+  const [programCyclesLoaded, setProgramCyclesLoaded] = useState(false);
 
   useEffect(() => {
     if (!bundle || bundle.kind === 'onboarding') return;
@@ -34,6 +39,8 @@ export function ProgramProvider({ children, bundle }) {
       : bundle.currentWeek);
     if (loadedZone) setCurrentDay(getTodayDayName({ timeZone: loadedZone }));
     setWorkoutProgram(bundle.workoutProgram || {});
+    setProgramCycles(bundle.programCycles || []);
+    setProgramCyclesLoaded(bundle.programCyclesLoaded === true);
   }, [bundle]);
 
   const profileTimeZone = bundle?.profile?.timezone;
@@ -44,6 +51,17 @@ export function ProgramProvider({ children, bundle }) {
   const actualCurrentWeek = useMemo(
     () => calculateCurrentWeek(programStartDate, timeZone ? { timeZone } : undefined),
     [programStartDate, timeZone],
+  );
+
+  // After a failed read the list is empty and both resolve to 'none'; callers check
+  // programCyclesLoaded to tell that apart from a gym that really has no program.
+  const cyclePosition = useMemo(
+    () => resolveCyclePosition(programCycles, actualCurrentWeek),
+    [programCycles, actualCurrentWeek],
+  );
+  const viewedCyclePosition = useMemo(
+    () => resolveCyclePosition(programCycles, currentWeek),
+    [programCycles, currentWeek],
   );
 
   const maxWeekInProgram = useMemo(
@@ -135,6 +153,11 @@ export function ProgramProvider({ children, bundle }) {
     setCurrentDay,
     actualCurrentWeek,
     maxWeekInProgram,
+    programCycles,
+    programCyclesLoaded,
+    setProgramCycles,
+    cyclePosition,
+    viewedCyclePosition,
     addEquipment,
     removeEquipment,
     goToPreviousWeek,
@@ -142,7 +165,8 @@ export function ProgramProvider({ children, bundle }) {
     goToCurrentWeek,
   }), [
     gymId, equipment, workoutProgram, programStartDate, currentWeek, currentDay,
-    actualCurrentWeek, maxWeekInProgram, addEquipment, removeEquipment,
+    actualCurrentWeek, maxWeekInProgram, programCycles, programCyclesLoaded,
+    cyclePosition, viewedCyclePosition, addEquipment, removeEquipment,
     goToPreviousWeek, goToNextWeek, goToCurrentWeek,
   ]);
 
