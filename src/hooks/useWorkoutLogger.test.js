@@ -18,11 +18,13 @@ vi.mock('../lib/offlineQueue', async (importOriginal) => ({
   ...(await importOriginal()),
   isBrowserOnline: vi.fn(() => true),
   enqueueWrite: vi.fn(),
+  loadQueue: vi.fn(() => []),
+  requestFlush: vi.fn(),
   queueLength: vi.fn(() => 0),
 }));
 
 import { db } from '../lib/supabase';
-import { enqueueWrite } from '../lib/offlineQueue';
+import { WRITE_TYPES, enqueueWrite, loadQueue, requestFlush, writeKey } from '../lib/offlineQueue';
 import { RepositoryWriteError } from '../lib/writeErrors';
 import { getExerciseLogKey } from '../utils/workout';
 import { useWorkoutLogger } from './useWorkoutLogger';
@@ -158,5 +160,89 @@ describe('useWorkoutLogger.toggleWorkoutComplete failure handling', () => {
     expect(view.result.current.completedWorkouts['u1-2-Monday']).toBeDefined();
     expect(enqueueWrite).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('useWorkoutLogger per-key write ordering', () => {
+  const dayPayload = (week, day) => ({ userId: 'u1', gymId: 'g1', week, day });
+  const queuedFor = (type, payload) => [{ type, payload, key: writeKey(type, payload) }];
+
+  it('queues the second tap on a set behind the queued first tap instead of sending it', async () => {
+    // The first tap fails on the network and is queued; un-logging the set must not overtake it.
+    const queued = [];
+    enqueueWrite.mockImplementation((write) => {
+      queued.push({ ...write, key: writeKey(write.type, write.payload) });
+    });
+    loadQueue.mockImplementation(() => queued);
+    db.logSet.mockRejectedValue(writeError('network', 'Load failed'));
+    const view = renderHook(() => useWorkoutLogger(props));
+
+    await view.result.current.logSet(0, 0, tap);
+    expect(db.logSet).toHaveBeenCalledTimes(1);
+    expect(requestFlush).not.toHaveBeenCalled();
+
+    await view.result.current.logSet(0, 0, tap);
+
+    expect(db.logSet).toHaveBeenCalledTimes(1);
+    expect(enqueueWrite).toHaveBeenCalledTimes(2);
+    expect(enqueueWrite.mock.calls[1][0].payload.entry.completed).toBe(false);
+    expect(requestFlush).toHaveBeenCalledTimes(1);
+    expect(view.result.current.exerciseLog[key]).toMatchObject({ completed: false });
+    // Only the first tap told the user; the second joined a non-empty queue.
+    expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues a completion behind a queued completion, and an un-complete behind a queued complete', async () => {
+    loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.MARK_COMPLETE, dayPayload(2, 'Monday')));
+    const view = renderHook(() => useWorkoutLogger(props));
+
+    await view.result.current.toggleWorkoutComplete(2, 'Monday');
+    expect(db.markWorkoutComplete).not.toHaveBeenCalled();
+    expect(enqueueWrite.mock.calls[0][0].type).toBe(WRITE_TYPES.MARK_COMPLETE);
+
+    await view.result.current.toggleWorkoutComplete(2, 'Monday');
+    expect(db.unmarkWorkoutComplete).not.toHaveBeenCalled();
+    expect(enqueueWrite.mock.calls[1][0].type).toBe(WRITE_TYPES.UNMARK_COMPLETE);
+    expect(requestFlush).toHaveBeenCalledTimes(2);
+  });
+
+  it('queues a skip behind a queued undo-skip and an undo-skip behind a queued skip', async () => {
+    loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.CLEAR_MISSED, dayPayload(2, 'Tuesday')));
+    const view = renderHook(() => useWorkoutLogger(props));
+
+    const ok = await view.result.current.markWorkoutMissed(2, 'Tuesday', 'travel');
+    expect(ok).toBe(true);
+    expect(db.logMissedDay).not.toHaveBeenCalled();
+    expect(enqueueWrite.mock.calls[0][0].type).toBe(WRITE_TYPES.LOG_MISSED);
+
+    loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.LOG_MISSED, dayPayload(2, 'Tuesday')));
+    const cleared = await view.result.current.clearWorkoutMissed(2, 'Tuesday');
+    expect(cleared).toBe(true);
+    expect(db.clearMissedDay).not.toHaveBeenCalled();
+    expect(enqueueWrite.mock.calls[1][0].type).toBe(WRITE_TYPES.CLEAR_MISSED);
+    expect(view.result.current.missedWorkouts['u1-2-Tuesday']).toBeUndefined();
+    expect(requestFlush).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends a write for another key directly and does not ask for a flush', async () => {
+    loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.LOG_SET, { ...dayPayload(2, 'Monday'), exerciseIndex: 0, setIndex: 1 }));
+    db.logSet.mockResolvedValue({ id: 1 });
+    const view = renderHook(() => useWorkoutLogger(props));
+
+    await view.result.current.logSet(0, 0, tap);
+
+    expect(db.logSet).toHaveBeenCalledTimes(1);
+    expect(enqueueWrite).not.toHaveBeenCalled();
+    expect(requestFlush).not.toHaveBeenCalled();
+  });
+
+  it('with an empty queue a successful tap is exactly one request and no flush request', async () => {
+    db.logSet.mockResolvedValue({ id: 1 });
+    const view = renderHook(() => useWorkoutLogger(props));
+
+    await view.result.current.logSet(0, 0, tap);
+
+    expect(db.logSet).toHaveBeenCalledTimes(1);
+    expect(requestFlush).not.toHaveBeenCalled();
   });
 });
