@@ -33,7 +33,7 @@ import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStren
  */
 export default function AuthenticatedShell({ authUser, signOut, bundle }) {
   const toast = useToast();
-  const { pending: pendingSync, online: syncOnline } = useOfflineSync({ toast });
+  const { pending: pendingSync, online: syncOnline, blocked: syncBlocked } = useOfflineSync({ toast });
   const { isAdmin, adminChecked, checkAdmin } = useAdmin(authUser);
   const {
     activeTab,
@@ -297,7 +297,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
         coachUnread={agentChat.hasUnread}
         onCoachClick={agentChat.open}
       />
-      <OfflineSyncBanner pending={pendingSync} online={syncOnline} />
+      <OfflineSyncBanner pending={pendingSync} online={syncOnline} blocked={syncBlocked} />
       <PwaInstallHint />
 
       <main className="px-5 py-6">
