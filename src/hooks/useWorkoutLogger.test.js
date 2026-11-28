@@ -193,6 +193,9 @@ describe('useWorkoutLogger per-key write ordering', () => {
   });
 
   it('queues a completion behind a queued completion, and an un-complete behind a queued complete', async () => {
+    // Succeeding mocks, so a failure here can only mean the write was sent when it should not be.
+    db.markWorkoutComplete.mockResolvedValue({ ok: true });
+    db.unmarkWorkoutComplete.mockResolvedValue(true);
     loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.MARK_COMPLETE, dayPayload(2, 'Monday')));
     const view = renderHook(() => useWorkoutLogger(props));
 
@@ -207,6 +210,8 @@ describe('useWorkoutLogger per-key write ordering', () => {
   });
 
   it('queues a skip behind a queued undo-skip and an undo-skip behind a queued skip', async () => {
+    db.logMissedDay.mockResolvedValue({ ok: true });
+    db.clearMissedDay.mockResolvedValue(true);
     loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.CLEAR_MISSED, dayPayload(2, 'Tuesday')));
     const view = renderHook(() => useWorkoutLogger(props));
 
