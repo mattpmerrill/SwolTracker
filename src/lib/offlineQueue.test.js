@@ -3,7 +3,10 @@ import {
   WRITE_TYPES,
   decideWriteOutcome,
   flushQueue,
+  hasPendingWrite,
   mergeQueuedWrite,
+  nextFlushDelayMs,
+  reconcileQueueAfterFlush,
   writeKey,
 } from './offlineQueue';
 import { RepositoryWriteError } from './writeErrors';
@@ -215,5 +218,122 @@ describe('flushQueue', () => {
 
     expect(result.remaining).toHaveLength(1);
     expect(result.failed).toEqual([]);
+  });
+});
+
+describe('flushQueue blockedBy', () => {
+  const queued = (setIndex) => ({
+    type: WRITE_TYPES.LOG_SET,
+    payload: { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday', exerciseIndex: 0, setIndex },
+    createdAt: setIndex,
+  });
+  const queue = mergeQueuedWrite(mergeQueuedWrite([], queued(0)), queued(1));
+
+  it.each([
+    ['a network error', () => { throw writeError('network', 'Load failed'); }, 'network'],
+    ['an auth error', () => { throw writeError('auth', 'JWT expired', 'PGRST301'); }, 'auth'],
+    ['a db error that drops the write', () => { throw writeError('db', 'rls', '42501'); }, null],
+  ])('reports the cause when stopped by %s', async (_label, boom, expected) => {
+    const result = await flushQueue(queue, { execute: async () => boom(), isOnline: () => true });
+    expect(result.blockedBy).toBe(expected);
+  });
+
+  it('reports offline when the browser drops before or during a write', async () => {
+    const before = await flushQueue(queue, { execute: async () => ({ ok: 1 }), isOnline: () => false });
+    expect(before.blockedBy).toBe('offline');
+
+    let online = true;
+    const during = await flushQueue(queue, {
+      execute: async () => { online = false; throw writeError('network', 'Load failed'); },
+      isOnline: () => online,
+    });
+    expect(during.blockedBy).toBe('offline');
+  });
+
+  it('is null when everything synced', async () => {
+    const result = await flushQueue(queue, { execute: async () => ({ ok: 1 }), isOnline: () => true });
+    expect(result.blockedBy).toBeNull();
+  });
+});
+
+describe('hasPendingWrite', () => {
+  const payload = { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday', exerciseIndex: 0, setIndex: 0 };
+  const queue = mergeQueuedWrite([], { type: WRITE_TYPES.LOG_SET, payload, createdAt: 1 });
+
+  it('finds a queued write by the key writeKey produces', () => {
+    expect(hasPendingWrite(queue, writeKey(WRITE_TYPES.LOG_SET, payload))).toBe(true);
+    expect(hasPendingWrite(queue, writeKey(WRITE_TYPES.LOG_SET, { ...payload, setIndex: 1 }))).toBe(false);
+    expect(hasPendingWrite([], writeKey(WRITE_TYPES.LOG_SET, payload))).toBe(false);
+  });
+
+  it('sees a queued complete when an uncomplete arrives (shared key)', () => {
+    const day = { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday' };
+    const completeQueue = mergeQueuedWrite([], { type: WRITE_TYPES.MARK_COMPLETE, payload: day, createdAt: 1 });
+    expect(hasPendingWrite(completeQueue, writeKey(WRITE_TYPES.UNMARK_COMPLETE, day))).toBe(true);
+  });
+});
+
+describe('reconcileQueueAfterFlush', () => {
+  const entry = (setIndex, extra = {}) => ({
+    type: WRITE_TYPES.LOG_SET,
+    payload: { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday', exerciseIndex: 0, setIndex },
+    key: `logSet:u1:g1:1:Monday:0:${setIndex}`,
+    createdAt: 100 + setIndex,
+    token: `t${setIndex}`,
+    ...extra,
+  });
+
+  it('removes the flushed and the failed entries and keeps the rest', () => {
+    const stored = [entry(0), entry(1), entry(2)];
+    const next = reconcileQueueAfterFlush(stored, { flushed: [entry(0)], failed: [entry(1)] });
+    expect(next).toEqual([entry(2)]);
+  });
+
+  it('keeps a newer write for the same key that was enqueued during the flush', () => {
+    const executing = entry(0);
+    const replacement = entry(0, { token: 'newer', createdAt: 999 });
+    expect(reconcileQueueAfterFlush([replacement], { flushed: [executing], failed: [] })).toEqual([replacement]);
+  });
+
+  it('keeps writes enqueued during the flush for other keys', () => {
+    const added = entry(5);
+    expect(reconcileQueueAfterFlush([entry(0), added], { flushed: [entry(0)], failed: [] })).toEqual([added]);
+  });
+
+  it('matches legacy entries without a token on key and createdAt', () => {
+    const legacy = (createdAt) => {
+      const { token: _token, ...rest } = entry(0, { createdAt });
+      return rest;
+    };
+    expect(reconcileQueueAfterFlush([legacy(1)], { flushed: [legacy(1)], failed: [] })).toEqual([]);
+    // Same key, different createdAt: a replacement, not the write that was executed.
+    expect(reconcileQueueAfterFlush([legacy(2)], { flushed: [legacy(1)], failed: [] })).toEqual([legacy(2)]);
+  });
+
+  it('keeps a tokened replacement of a legacy entry that was executing', () => {
+    const { token: _token, ...legacyRest } = entry(0, { createdAt: 1 });
+    const replacement = entry(0, { createdAt: 1 });
+    expect(reconcileQueueAfterFlush([replacement], { flushed: [legacyRest], failed: [] })).toEqual([replacement]);
+  });
+
+  it('leaves the queue alone when the flush finished nothing', () => {
+    const stored = [entry(0)];
+    expect(reconcileQueueAfterFlush(stored, { flushed: [], failed: [] })).toEqual(stored);
+  });
+});
+
+describe('nextFlushDelayMs', () => {
+  it.each([
+    [0, 5000],
+    [1, 15000],
+    [2, 30000],
+    [3, 60000],
+    [4, 60000],
+    [50, 60000],
+    [-1, 5000],
+    [Number.NaN, 5000],
+    [undefined, 5000],
+  ])('attempt %s waits %s ms', (attempt, expected) => {
+    expect(nextFlushDelayMs(attempt)).toBe(expected);
   });
 });
