@@ -45,10 +45,8 @@ export function useAiGenerator({ currentUser, profiles, equipment, workoutProgra
 
       setGenerationContextLoading(true);
       try {
-        const [history, overload] = await Promise.all([
-          db.getTrainingHistorySummary(currentUser, gymId, 4),
-          db.getOverloadRecommendations(currentUser, gymId, 4),
-        ]);
+        // One fetch feeds both the prompt summary and the recommendations.
+        const { history, overload } = await db.getTrainingInsightsBundle(currentUser, gymId, 4);
 
         if (isCancelled) return;
         setTrainingHistorySummary(history);

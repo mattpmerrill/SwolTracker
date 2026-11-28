@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { db } from '../lib/supabase';
+import { useOverloadRecommendations } from '../hooks/useOverloadRecommendations';
 import {
   shouldPromptWeekEndReview,
   summarizeWeekTraining,
@@ -47,7 +47,7 @@ export default function WorkoutScreen({
   groupLeader,
   groupMembers = [],
   gymId,
-  exerciseLogSize,
+  completedWorkoutCount,
   onPreviousWeek,
   onNextWeek,
   onDayChange,
@@ -79,8 +79,6 @@ export default function WorkoutScreen({
   coachSending = false,
   onSendCoachNote,
 }) {
-  const [overloadByExercise, setOverloadByExercise] = useState({});
-  const [lastByExercise, setLastByExercise] = useState({});
   const [dismissedWeekEndReview, setDismissedWeekEndReview] = useState(null);
   const [showThisWeek, setShowThisWeek] = useState(false);
   const [sessionRest, setSessionRest] = useState(null);
@@ -103,16 +101,27 @@ export default function WorkoutScreen({
     : false;
 
   const nextProgramWeek = actualCurrentWeek + 1;
+
+  const {
+    byExercise: overloadByExercise,
+    lastByExercise,
+    count: overloadCount,
+  } = useOverloadRecommendations({
+    userId: user?.id,
+    gymId,
+    currentWeek: actualCurrentWeek,
+    refreshKey: completedWorkoutCount,
+  });
   const weekEndSummary = useMemo(() => {
     if (!user?.id || !workoutProgram?.[actualCurrentWeek]) return null;
     return summarizeWeekTraining({
       weekProgram: workoutProgram[actualCurrentWeek],
       weekNumber: actualCurrentWeek,
-      userId: user.id,
+      userId: user?.id,
       isWorkoutComplete,
       isWorkoutMissed,
     });
-  }, [user?.id, workoutProgram, actualCurrentWeek, isWorkoutComplete, isWorkoutMissed, exerciseLogSize]);
+  }, [user?.id, workoutProgram, actualCurrentWeek, isWorkoutComplete, isWorkoutMissed]);
 
   const showWeekEndReview = useMemo(() => {
     if (dismissedWeekEndReview === nextProgramWeek) return false;
@@ -138,10 +147,7 @@ export default function WorkoutScreen({
     groupRole,
     isWorkoutComplete,
     isWorkoutMissed,
-    exerciseLogSize,
   ]);
-
-  const overloadCount = Object.keys(overloadByExercise).length;
 
   const [weekSessionNotes, setWeekSessionNotes] = useState([]);
 
@@ -163,7 +169,7 @@ export default function WorkoutScreen({
       overloadCount,
       sessionNotes: weekSessionNotes,
     });
-  }, [weekEndSummary, actualCurrentWeek, user?.id, getMissedReason, overloadCount, exerciseLogSize, weekSessionNotes]);
+  }, [weekEndSummary, actualCurrentWeek, user?.id, getMissedReason, overloadCount, weekSessionNotes]);
 
   const squad = useMemo(() => {
     if (!isViewingToday) return [];
@@ -190,7 +196,6 @@ export default function WorkoutScreen({
     todayDayName,
     isWorkoutComplete,
     isWorkoutMissed,
-    exerciseLogSize,
   ]);
 
   const handleAskCoachForNextWeek = async () => {
@@ -239,26 +244,6 @@ export default function WorkoutScreen({
       />
     </>
   );
-
-  useEffect(() => {
-    let isCancelled = false;
-
-    const loadOverloadRecommendations = async () => {
-      if (!gymId || !user?.id) return;
-
-      const overload = await db.getOverloadRecommendations(user.id, gymId, 4);
-      if (!isCancelled) {
-        setOverloadByExercise(overload?.byExercise || {});
-        setLastByExercise(overload?.lastByExercise || {});
-      }
-    };
-
-    loadOverloadRecommendations();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [gymId, user?.id, currentWeek, exerciseLogSize]);
 
   const session = (
     <>

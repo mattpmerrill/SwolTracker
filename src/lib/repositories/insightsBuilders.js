@@ -23,39 +23,81 @@ function measuredRepCount(value) {
   return null
 }
 
-export async function buildTrainingInsights(supabase, userId, gymId, lookbackWeeks = 4) {
+/**
+ * Only a positive integer counts as a known week; anything else falls back to
+ * deriving the week from the profile.
+ */
+function resolveKnownWeek(options) {
+  const week = options?.currentWeek
+  return Number.isInteger(week) && week >= 1 ? week : null
+}
+
+const LOG_COLUMNS = 'week_number, day_name, exercise_name, actual_weight, actual_reps, prescribed_weight, prescribed_reps, completed, completed_at'
+
+/**
+ * @param {object} [options]
+ * @param {number} [options.currentWeek] Actual current program week. When set, the profile
+ *   and every bounded query run in ONE parallel wave. Without it the profile is read first
+ *   (one extra sequential step) because the lower bound depends on `program_start_date`.
+ */
+export async function buildTrainingInsights(supabase, userId, gymId, lookbackWeeks = 4, options = {}) {
   if (!supabase || !userId || !gymId) return null
 
-  const [profile, maxes, logsResult, completionsResult, missedDaysResult, programsResult] = await Promise.all([
-    supabase.from('profiles').select('name, program_start_date').eq('id', userId).single(),
+  const profileQuery = () => supabase.from('profiles').select('name, program_start_date').eq('id', userId).single()
+
+  // The unbounded history was the expensive part (every set ever logged, every
+  // program's full JSON, and PostgREST silently caps rows at 1000), so each
+  // week-keyed query takes its lower bound in SQL. The JS filters below stay as
+  // a safety net.
+  const boundedQueries = (fromWeek) => [
     supabase.from('current_user_maxes').select('exercise_name, weight_lbs').eq('user_id', userId),
     supabase
       .from('workout_logs')
-      .select('week_number, day_name, exercise_name, actual_weight, actual_reps, prescribed_weight, prescribed_reps, completed, completed_at')
+      .select(LOG_COLUMNS)
       .eq('user_id', userId)
       .eq('gym_id', gymId)
       .eq('completed', true)
+      .gte('week_number', fromWeek)
       .order('week_number', { ascending: false })
       .order('completed_at', { ascending: false }),
     supabase
       .from('workout_completions')
       .select('week_number, day_name')
       .eq('user_id', userId)
-      .eq('gym_id', gymId),
+      .eq('gym_id', gymId)
+      .gte('week_number', fromWeek),
     supabase
       .from('missed_days')
       .select('week_number, day_name, reason')
       .eq('user_id', userId)
-      .eq('gym_id', gymId),
+      .eq('gym_id', gymId)
+      .gte('week_number', fromWeek),
     supabase
       .from('workout_programs')
       .select('week_number, program_data, ai_notes')
       .eq('gym_id', gymId)
+      .gte('week_number', fromWeek)
       .order('week_number', { ascending: false }),
-  ])
+  ]
 
-  const currentWeek = getCurrentWeekFromStartDate(profile.data?.program_start_date)
-  const { fromWeek, lookbackWeeks: safeLookback } = getRecentWeekRange(currentWeek, lookbackWeeks)
+  const knownWeek = resolveKnownWeek(options)
+  let profile
+  let currentWeek
+  let range
+  let results
+
+  if (knownWeek != null) {
+    currentWeek = knownWeek
+    range = getRecentWeekRange(currentWeek, lookbackWeeks)
+    ;[profile, ...results] = await Promise.all([profileQuery(), ...boundedQueries(range.fromWeek)])
+  } else {
+    profile = await profileQuery()
+    currentWeek = getCurrentWeekFromStartDate(profile.data?.program_start_date)
+    range = getRecentWeekRange(currentWeek, lookbackWeeks)
+    results = await Promise.all(boundedQueries(range.fromWeek))
+  }
+  const [maxes, logsResult, completionsResult, missedDaysResult, programsResult] = results
+  const { fromWeek, lookbackWeeks: safeLookback } = range
 
   const maxesMap = {}
   maxes.data?.forEach((entry) => { maxesMap[entry.exercise_name] = entry.weight_lbs })
@@ -200,12 +242,12 @@ export async function buildTrainingInsights(supabase, userId, gymId, lookbackWee
   }
 }
 
-export async function buildOverloadInsights(supabase, userId, gymId, lookbackWeeks = 4) {
-  if (!supabase || !userId || !gymId) return null
-
-  const history = await buildTrainingInsights(supabase, userId, gymId, lookbackWeeks)
-  if (!history) return { recommendations: [], byExercise: {}, currentWeek: 1, lookbackWeeks }
-
+/**
+ * Pure: turns a training-history object (the output of buildTrainingInsights)
+ * into overload recommendations. Kept free of I/O so the same fetched history
+ * can feed both the generator prompt and the recommendation flags.
+ */
+export function deriveOverloadInsights(history) {
   const sessionsByExercise = new Map()
   history.weeks.forEach((ws) => {
     ws.exercise_sessions.forEach((session) => {
@@ -297,4 +339,13 @@ export async function buildOverloadInsights(supabase, userId, gymId, lookbackWee
       ? recommendations.map((e) => e.message).join('\n')
       : 'No overload recommendations right now.',
   }
+}
+
+export async function buildOverloadInsights(supabase, userId, gymId, lookbackWeeks = 4, options = {}) {
+  if (!supabase || !userId || !gymId) return null
+
+  const history = await buildTrainingInsights(supabase, userId, gymId, lookbackWeeks, options)
+  if (!history) return { recommendations: [], byExercise: {}, currentWeek: 1, lookbackWeeks }
+
+  return deriveOverloadInsights(history)
 }
