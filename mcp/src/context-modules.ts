@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ContextModule } from "@bot-native/sdk";
 import { parseCalendarDate, formatWeekRange } from "./week-calc.js";
 import { resolveUserClock, weekWindowFor } from "./user-clock.js";
+import type { UserClock } from "./user-clock.js";
 import { classifySet, consecutiveOutcomeStreak, sessionOutcome } from "../../shared/set-outcome.js";
 import type { LoggedSetOutcome } from "../../shared/set-outcome.js";
 import type { CurrentMax, ProgramDay, WorkoutProgramRow } from "./types.js";
@@ -18,7 +19,46 @@ export interface ContextDeps {
 
 // ── Shared helpers ─────────────────────────────────────────
 
-async function resolvePrimaryGym(deps: ContextDeps): Promise<{ id: string; name: string | null } | null> {
+type PrimaryGym = { id: string; name: string | null } | null;
+
+interface BuildLookups {
+  clock?: Promise<UserClock>;
+  gym?: Promise<PrimaryGym>;
+}
+
+// The SDK loads every module in parallel with the same `deps` object, and
+// several modules need the user's clock and primary gym. Keying the lookups
+// on that object makes the first module start each read and the rest await
+// the same in-flight promise (the promise is cached, not the value, so
+// parallel callers cannot race past an empty cache).
+//
+// The cache is deliberately scoped to one deps object, which callers build
+// fresh for every bundle. It must never be module-level or keyed by user id:
+// serverless instances outlive requests, so a longer-lived clock would show
+// yesterday's date after midnight, and a cache that spans requests is one
+// bug away from serving one user's gym or profile to another. A WeakMap lets
+// the entry go away with the request.
+const buildLookups = new WeakMap<ContextDeps, BuildLookups>();
+
+function lookupsFor(deps: ContextDeps): BuildLookups {
+  let lookups = buildLookups.get(deps);
+  if (!lookups) {
+    lookups = {};
+    buildLookups.set(deps, lookups);
+  }
+  return lookups;
+}
+
+// A rejected lookup stays cached for the build on purpose: every module that
+// needs it fails with the same error, as each did when it ran its own read,
+// and the SDK's Promise.all fails the bundle either way.
+function resolveClock(deps: ContextDeps): Promise<UserClock> {
+  const lookups = lookupsFor(deps);
+  lookups.clock ??= resolveUserClock(deps.supabase, deps.userId);
+  return lookups.clock;
+}
+
+async function readPrimaryGym(deps: ContextDeps): Promise<PrimaryGym> {
   const { data } = await deps.supabase
     .from("gym_members")
     .select("gym_id, gyms(name)")
@@ -36,12 +76,18 @@ async function resolvePrimaryGym(deps: ContextDeps): Promise<{ id: string; name:
   return { id: row.gym_id, name };
 }
 
+function resolvePrimaryGym(deps: ContextDeps): Promise<PrimaryGym> {
+  const lookups = lookupsFor(deps);
+  lookups.gym ??= readPrimaryGym(deps);
+  return lookups.gym;
+}
+
 async function resolveGymId(deps: ContextDeps): Promise<string | null> {
   return (await resolvePrimaryGym(deps))?.id ?? null;
 }
 
 async function resolveCurrentWeek(deps: ContextDeps): Promise<number> {
-  return (await resolveUserClock(deps.supabase, deps.userId)).currentWeek;
+  return (await resolveClock(deps)).currentWeek;
 }
 
 // ── P10: Current program (today's workout) ────────────────
@@ -62,7 +108,7 @@ const currentProgramModule: ContextModule<ContextDeps> = {
   priority: 10,
   async load(deps) {
     const gym = await resolvePrimaryGym(deps);
-    const clock = await resolveUserClock(deps.supabase, deps.userId);
+    const clock = await resolveClock(deps);
     const { range_label: _range, ...weekFields } = weekWindowFor(clock, clock.currentWeek);
     const week = clock.currentWeek;
     const day = clock.dayName;
@@ -111,7 +157,7 @@ const recentLogsModule: ContextModule<ContextDeps> = {
   key: "recent_logs",
   priority: 9,
   async load(deps) {
-    const clock = await resolveUserClock(deps.supabase, deps.userId);
+    const clock = await resolveClock(deps);
     // Lookback is calendar days in the user's zone, not the UTC process date.
     const cutoff = parseCalendarDate(clock.today);
     cutoff.setDate(cutoff.getDate() - 7);
@@ -225,7 +271,7 @@ const streakModule: ContextModule<ContextDeps> = {
       }
     }
 
-    const currentWeek = (await resolveUserClock(deps.supabase, deps.userId)).currentWeek;
+    const currentWeek = (await resolveClock(deps)).currentWeek;
     const weekSet = new Set(weeks);
     let current = 0;
     for (let w = currentWeek; w >= 1; w--) {
