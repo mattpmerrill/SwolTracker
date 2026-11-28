@@ -268,3 +268,77 @@ describe('context bundle output is stable', () => {
     ]);
   });
 });
+
+describe('clock and primary gym are resolved once per bundle build', () => {
+  it('reads profiles once and gym_members once, and every other table exactly as before', async () => {
+    const sb = createMcpMockSupabase();
+    seedFixture(sb);
+    await build(sb, 2000);
+    expect(queryCounts(sb)).toEqual({
+      profiles: 1,
+      gym_members: 1,
+      workout_programs: 1,
+      workout_logs: 2,
+      current_user_maxes: 1,
+      workout_completions: 1,
+      session_notes: 1,
+      gym_equipment: 1,
+      'rpc:get_unread_user_messages': 1,
+    });
+  });
+
+  it('does not share a lookup between builds, so a later build sees the new day', async () => {
+    const sb = createMcpMockSupabase();
+    seedFixture(sb);
+    // 23:59 Friday and 00:01 Saturday in America/Denver (UTC-6 in October).
+    vi.setSystemTime(new Date('2026-10-10T05:59:00Z'));
+    const before = await build(sb, 2000);
+    vi.setSystemTime(new Date('2026-10-10T06:01:00Z'));
+    const after = await build(sb, 2000);
+
+    expect(before.data.today).toBe('2026-10-09');
+    expect(after.data.today).toBe('2026-10-10');
+    expect(queryCounts(sb).profiles).toBe(2);
+    expect(queryCounts(sb).gym_members).toBe(2);
+  });
+
+  describe('when the profile lookup rejects', () => {
+    const CLOCK_MODULES = ['current_program', 'recent_logs', 'streak', 'session_notes', 'upcoming_deload'];
+
+    function failingProfiles() {
+      const sb = createMcpMockSupabase();
+      seedFixture(sb);
+      const failure = new Error('profiles unavailable');
+      const from = sb.from.getMockImplementation()!;
+      sb.from.mockImplementation((table: string) => {
+        const chain = from(table);
+        if (table === 'profiles') chain.single = vi.fn(async () => { throw failure; });
+        return chain;
+      });
+      return { sb, failure };
+    }
+
+    it('fails the bundle with the lookup error after a single profiles read', async () => {
+      const { sb, failure } = failingProfiles();
+      await expect(build(sb, 2000)).rejects.toBe(failure);
+      expect(queryCounts(sb).profiles).toBe(1);
+    });
+
+    it('rejects every module that needs the clock, and only those', async () => {
+      const { sb, failure } = failingProfiles();
+      const deps = { supabase: sb as any, userId: 'u1' };
+      const modules = createContextModules();
+      const results = await Promise.allSettled(modules.map((m) => m.load(deps)));
+
+      modules.forEach((m, i) => {
+        const result = results[i];
+        if (CLOCK_MODULES.includes(m.key)) {
+          expect(result.status, m.key).toBe('rejected');
+          expect((result as PromiseRejectedResult).reason, m.key).toBe(failure);
+        } else {
+          expect(result.status, m.key).toBe('fulfilled');
+        }
+      });
+    });
+  });
+});

@@ -97,6 +97,8 @@ export function createContextTools(
   }
 
   async function get_context_bundle(): Promise<ToolResult> {
+    // The deps object is built fresh here on purpose: context-modules.ts
+    // caches the clock and gym lookups against it for this one build.
     const bundle = await buildContextBundleFromModules({
       appName: "swoltracker",
       userId,
