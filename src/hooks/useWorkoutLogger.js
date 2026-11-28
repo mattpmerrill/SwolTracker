@@ -1,7 +1,8 @@
 import { useState, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { db } from '../lib/supabase';
-import { reportWriteFailure } from '../lib/errorService';
+import { ErrorCategory, reportWriteFailure } from '../lib/errorService';
+import { describeWriteFailure } from '../lib/writeErrors';
 import { buildMissingWorkoutSetLogs, getExerciseLogKey } from '../utils/workout';
 import {
   WRITE_TYPES,
@@ -30,8 +31,10 @@ function persistOrQueue({ result = null, error = null, enqueue, toast }) {
 /**
  * Hook for managing workout set logging, completion, and missed-day tracking.
  *
- * Writes are optimistic. Network / offline failures stay on-device and sync
- * later. Real DB errors still roll back + toast so the UI never lies.
+ * Writes are optimistic. The repository throws a classified error on failure:
+ * network errors stay on-device and sync later, an expired session (after the
+ * repository's one refresh retry) and real DB errors roll back + toast so the
+ * UI never lies.
  */
 export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workoutProgram, gymId, toast }) {
   const [exerciseLog, setExerciseLog] = useState({});
@@ -39,7 +42,10 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
   /** Map of `${userId}-${week}-${day}` → { reason: string|null } */
   const [missedWorkouts, setMissedWorkouts] = useState({});
 
-  const failWrite = useCallback(async (operation, message, userMessage, context = {}) => {
+  // `failure` is what the write threw (null when it resolved empty). An expired session gets the
+  // sign-in-again toast instead of `userMessage`, because retrying the tap cannot help.
+  const failWrite = useCallback(async (operation, failure, userMessage, context = {}) => {
+    const { message, context: details, sessionExpired } = describeWriteFailure(operation, failure);
     await reportWriteFailure({
       db,
       toast,
@@ -47,8 +53,11 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       component: 'useWorkoutLogger.js',
       operation,
       message,
-      userMessage,
-      context,
+      userMessage: sessionExpired ? null : userMessage,
+      originalError: failure,
+      category: sessionExpired ? ErrorCategory.AUTH : ErrorCategory.DATABASE,
+      errorType: sessionExpired ? 'session_expired' : 'save_failed',
+      context: { ...context, ...details },
     });
   }, [currentUser, toast]);
 
@@ -95,6 +104,8 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       return;
     }
 
+    let failure = null;
+    let outcome;
     try {
       const result = await db.logSet(
         currentUser,
@@ -106,12 +117,12 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
         payload.exerciseName,
         nextEntry,
       );
-      const outcome = persistOrQueue({ result, enqueue, toast });
-      if (outcome !== 'fail') return;
+      outcome = persistOrQueue({ result, enqueue, toast });
     } catch (error) {
-      const outcome = persistOrQueue({ error, enqueue, toast });
-      if (outcome !== 'fail') return;
+      failure = error;
+      outcome = persistOrQueue({ error, enqueue, toast });
     }
+    if (outcome === 'ack' || outcome === 'queue') return;
 
     setExerciseLog(prev => {
       const next = { ...prev };
@@ -124,7 +135,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     });
     await failWrite(
       'logSet',
-      'logSet returned null',
+      failure,
       'Could not save that set. Check your connection and try again.',
       { week: currentWeek, day: currentDay, exerciseIndex, setIndex },
     );
@@ -215,7 +226,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       });
     }
 
-    const rollback = async (operation, message) => {
+    const rollback = async (operation, failure) => {
       setCompletedWorkouts(prev => {
         const next = { ...prev };
         if (previousCompletion === undefined) {
@@ -238,7 +249,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
           return next;
         });
       }
-      await failWrite(operation, message, 'Could not update workout completion. Try again.', { week, day });
+      await failWrite(operation, failure, 'Could not update workout completion. Try again.', { week, day });
     };
 
     // Fill missing sets only on a full completion. A partial day keeps its un-done sets blank.
@@ -282,20 +293,15 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       return;
     }
 
+    // The step in flight, so a failure is logged against the write that actually broke.
+    let operation = wasComplete ? 'unmarkWorkoutComplete' : 'markWorkoutComplete';
     try {
       if (wasComplete) {
         const ok = await db.unmarkWorkoutComplete(currentUser, gymId, week, day);
-        const outcome = persistOrQueue({
-          result: ok === false ? null : { ok: true },
-          enqueue: enqueueComplete,
-          toast,
-        });
-        if (outcome === 'fail') {
-          await rollback('unmarkWorkoutComplete', 'unmarkWorkoutComplete returned false');
-          return;
-        }
+        if (ok === false) throw new Error('unmarkWorkoutComplete wrote nothing');
       } else {
         if (missingSetLogs.length > 0 && fillMissing !== false) {
+          operation = 'logSet.onComplete';
           const results = await Promise.all(missingSetLogs.map(({ exerciseIndex, setIndex, exerciseName, logData }) => (
             db.logSet(
               currentUser,
@@ -308,55 +314,22 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
               logData,
             )
           )));
-          if (results.some((r) => !r)) {
-            const outcome = persistOrQueue({
-              result: null,
-              error: isBrowserOnline() ? null : new TypeError('Failed to fetch'),
-              enqueue: enqueueComplete,
-              toast,
-            });
-            if (outcome === 'fail') {
-              await rollback('logSet.onComplete', 'one or more missing set logs failed on complete');
-              return;
-            }
-            if (!wasComplete && (completionPct === 100 || missingSetLogs.length > 0)) {
-              confetti({
-                particleCount: 150,
-                spread: 70,
-                origin: { y: 0.6 },
-                colors: ['#f97316', '#ef4444', '#22c55e', '#3b82f6', '#a855f7'],
-              });
-            }
-            return;
-          }
+          if (results.some((r) => !r)) throw new Error('logSet wrote nothing');
         }
         if (previousMissed) {
+          operation = 'clearMissedDay.onComplete';
           const cleared = await db.clearMissedDay(currentUser, gymId, week, day);
-          if (cleared === false) {
-            const outcome = persistOrQueue({
-              result: null,
-              error: isBrowserOnline() ? null : new TypeError('Failed to fetch'),
-              enqueue: enqueueComplete,
-              toast,
-            });
-            if (outcome === 'fail') {
-              await rollback('clearMissedDay.onComplete', 'clearMissedDay returned false');
-              return;
-            }
-            return;
-          }
+          if (cleared === false) throw new Error('clearMissedDay wrote nothing');
         }
+        operation = 'markWorkoutComplete';
         const result = await db.markWorkoutComplete(currentUser, gymId, week, day, completionType, loggedSets, plannedSets);
-        const outcome = persistOrQueue({ result, enqueue: enqueueComplete, toast });
-        if (outcome === 'fail') {
-          await rollback('markWorkoutComplete', 'markWorkoutComplete returned null');
-          return;
-        }
+        if (!result) throw new Error('markWorkoutComplete wrote nothing');
       }
     } catch (err) {
+      // A queued replay re-sends every missing set, so a partial run is safe to repeat.
       const outcome = persistOrQueue({ error: err, enqueue: enqueueComplete, toast });
-      if (outcome === 'fail') {
-        await rollback('toggleWorkoutComplete', err?.message || 'toggleWorkoutComplete threw');
+      if (outcome !== 'queue') {
+        await rollback(operation, err);
         return;
       }
     }
@@ -396,41 +369,24 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       return true;
     }
 
+    let failure = null;
+    let outcome;
     try {
       const result = await db.logMissedDay(currentUser, gymId, week, day, reason);
-      const outcome = persistOrQueue({ result, enqueue, toast });
-      if (outcome === 'fail') {
-        setMissedWorkouts((prev) => {
-          const next = { ...prev };
-          if (previous === undefined) delete next[key];
-          else next[key] = previous;
-          return next;
-        });
-        await failWrite(
-          'logMissedDay',
-          'logMissedDay returned null',
-          'Could not log that skip. Try again.',
-          { week, day, reason },
-        );
-        return false;
-      }
+      outcome = persistOrQueue({ result, enqueue, toast });
     } catch (error) {
-      const outcome = persistOrQueue({ error, enqueue, toast });
-      if (outcome === 'fail') {
-        setMissedWorkouts((prev) => {
-          const next = { ...prev };
-          if (previous === undefined) delete next[key];
-          else next[key] = previous;
-          return next;
-        });
-        await failWrite(
-          'logMissedDay',
-          error?.message || 'logMissedDay threw',
-          'Could not log that skip. Try again.',
-          { week, day, reason },
-        );
-        return false;
-      }
+      failure = error;
+      outcome = persistOrQueue({ error, enqueue, toast });
+    }
+    if (outcome !== 'ack' && outcome !== 'queue') {
+      setMissedWorkouts((prev) => {
+        const next = { ...prev };
+        if (previous === undefined) delete next[key];
+        else next[key] = previous;
+        return next;
+      });
+      await failWrite('logMissedDay', failure, 'Could not log that skip. Try again.', { week, day, reason });
+      return false;
     }
 
     toast?.success?.(reason
@@ -463,35 +419,19 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       return true;
     }
 
+    let failure = null;
+    let outcome;
     try {
       const ok = await db.clearMissedDay(currentUser, gymId, week, day);
-      const outcome = persistOrQueue({
-        result: ok === false ? null : { ok: true },
-        enqueue,
-        toast,
-      });
-      if (outcome === 'fail') {
-        setMissedWorkouts((prev) => ({ ...prev, [key]: previous }));
-        await failWrite(
-          'clearMissedDay',
-          'clearMissedDay returned false',
-          'Could not undo that skip. Try again.',
-          { week, day },
-        );
-        return false;
-      }
+      outcome = persistOrQueue({ result: ok === false ? null : { ok: true }, enqueue, toast });
     } catch (error) {
-      const outcome = persistOrQueue({ error, enqueue, toast });
-      if (outcome === 'fail') {
-        setMissedWorkouts((prev) => ({ ...prev, [key]: previous }));
-        await failWrite(
-          'clearMissedDay',
-          error?.message || 'clearMissedDay threw',
-          'Could not undo that skip. Try again.',
-          { week, day },
-        );
-        return false;
-      }
+      failure = error;
+      outcome = persistOrQueue({ error, enqueue, toast });
+    }
+    if (outcome !== 'ack' && outcome !== 'queue') {
+      setMissedWorkouts((prev) => ({ ...prev, [key]: previous }));
+      await failWrite('clearMissedDay', failure, 'Could not undo that skip. Try again.', { week, day });
+      return false;
     }
     toast?.success?.(`Cleared skip for ${day}.`);
     return true;
