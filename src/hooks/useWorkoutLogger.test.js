@@ -251,3 +251,84 @@ describe('useWorkoutLogger per-key write ordering', () => {
     expect(requestFlush).not.toHaveBeenCalled();
   });
 });
+
+describe('useWorkoutLogger.toggleWorkoutComplete behind a non-empty queue', () => {
+  const program = { 2: { Monday: { exercises: [{ name: 'Bench', sets: 2, reps: 5, weight_lbs: 185 }] } } };
+  const completeProps = { ...props, workoutProgram: program };
+  const unLog = {
+    type: WRITE_TYPES.LOG_SET,
+    payload: {
+      userId: 'u1', gymId: 'g1', week: 2, day: 'Monday', exerciseIndex: 0, setIndex: 0,
+      exerciseName: 'Bench', entry: { completed: false },
+    },
+  };
+
+  // clearAllMocks keeps implementations, so earlier describes' queue stubs would leak in here.
+  beforeEach(() => {
+    loadQueue.mockImplementation(() => []);
+    enqueueWrite.mockImplementation(() => {});
+  });
+
+  // A stateful queue, so the order the hook leaves in storage is what the test asserts on.
+  function useQueue(initial) {
+    const queued = initial.map((write) => ({ ...write, key: writeKey(write.type, write.payload) }));
+    enqueueWrite.mockImplementation((write) => {
+      const next = { ...write, key: writeKey(write.type, write.payload) };
+      const rest = queued.filter((item) => item.key !== next.key);
+      queued.splice(0, queued.length, ...rest, next);
+    });
+    loadQueue.mockImplementation(() => queued);
+    return queued;
+  }
+
+  it('queues a completion behind a queued un-log of one of its sets instead of sending it', async () => {
+    // Sending logSet directly would let the older queued un-log replay later and undo it.
+    db.logSet.mockResolvedValue({ id: 1 });
+    db.clearMissedDay.mockResolvedValue(true);
+    db.markWorkoutComplete.mockResolvedValue({ ok: true });
+    const queued = useQueue([unLog]);
+    const view = renderHook(() => useWorkoutLogger(completeProps));
+    view.result.current.setMissedWorkouts({ 'u1-2-Monday': { reason: null } });
+
+    await view.result.current.toggleWorkoutComplete(2, 'Monday');
+
+    expect(db.logSet).not.toHaveBeenCalled();
+    expect(db.clearMissedDay).not.toHaveBeenCalled();
+    expect(db.markWorkoutComplete).not.toHaveBeenCalled();
+    expect(queued.map((item) => item.type)).toEqual([WRITE_TYPES.LOG_SET, WRITE_TYPES.MARK_COMPLETE]);
+    expect(queued[1].payload.missingSetLogs).toHaveLength(2);
+    expect(queued[1].payload.clearMissed).toBe(true);
+    expect(requestFlush).toHaveBeenCalledTimes(1);
+    // Optimistic UI as in the offline branch, and no second "saved on this phone" toast.
+    expect(view.result.current.completedWorkouts['u1-2-Monday']).toMatchObject({ type: 'full' });
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('queues an un-complete behind any queued write instead of sending it', async () => {
+    db.unmarkWorkoutComplete.mockResolvedValue(true);
+    const queued = useQueue([unLog]);
+    const view = renderHook(() => useWorkoutLogger(completeProps));
+    view.result.current.setCompletedWorkouts({ 'u1-2-Monday': { type: 'full' } });
+
+    await view.result.current.toggleWorkoutComplete(2, 'Monday');
+
+    expect(db.unmarkWorkoutComplete).not.toHaveBeenCalled();
+    expect(queued.map((item) => item.type)).toEqual([WRITE_TYPES.LOG_SET, WRITE_TYPES.UNMARK_COMPLETE]);
+    expect(requestFlush).toHaveBeenCalledTimes(1);
+    expect(view.result.current.completedWorkouts['u1-2-Monday']).toBeUndefined();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('with an empty queue the completion still goes out directly, once', async () => {
+    db.logSet.mockResolvedValue({ id: 1 });
+    db.markWorkoutComplete.mockResolvedValue({ ok: true });
+    const view = renderHook(() => useWorkoutLogger(completeProps));
+
+    await view.result.current.toggleWorkoutComplete(2, 'Monday');
+
+    expect(db.markWorkoutComplete).toHaveBeenCalledTimes(1);
+    expect(db.logSet).toHaveBeenCalledTimes(2);
+    expect(enqueueWrite).not.toHaveBeenCalled();
+    expect(requestFlush).not.toHaveBeenCalled();
+  });
+});
