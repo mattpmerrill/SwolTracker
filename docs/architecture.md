@@ -544,6 +544,56 @@ and the backfill rules are in [ADR-007](decisions/ADR-007-program-cycles.md).
   program, and leaving a group applies an empty list together with clearing the program.
   All of these go through `applyProgramCycles`.
 
+### The program wrap-up and the review
+
+A program that ends gets a finish line: a card in its last week, a "Program complete" state after
+it, and a review sheet that sums it up. Without this the workout screen would keep offering "plan
+one more week".
+
+- **When to offer it.** `decideProgramWrapUp` (`src/lib/programWrapUp.js`, pure) takes the cycles
+  read's `cyclesLoaded`, the cycle position of the actual current week, that week's
+  `summarizeWeekTraining` result and today's day name. `wrap_up_due`: the final week of a program
+  with every planned day done or skipped, or Thursday or later. `program_complete`: the most recent
+  program has ended, no later program exists and this week has no workouts planned. Anything else,
+  and every answer after a failed cycles read, is `none`. It also says whether the cycle is still
+  unreviewed (`reviewedAt` empty), which makes the card quieter once the review has been opened.
+  `useProgramWrapUp` turns the decision into the text for the card or the state; members get the
+  same card but no planning button.
+- **The weekly prompt steps aside.** `shouldPromptWeekEndReview` (`src/lib/programContinuity.js`)
+  returns false while the lifter is inside a program (`isInsideProgram`: status `active` or
+  `final_week` of a loaded read). The wrap-up is due on exactly the days the prompt would have been,
+  so the two never show together. People on no program, before one, or after one has ended, and
+  anyone whose cycles read failed, keep the old prompt.
+- **One bounded read.** `db.getProgramReviewData(userId, gymId, { fromWeek, toWeek, fromDate, toDate })`
+  (`src/lib/repositories/programReview.js`) runs one parallel wave: set logs (completed sets only,
+  paged by 1000 in the table's unique-key order, at most five pages, `truncated` when still full),
+  completions, missed days, current maxes, `user_maxes` rows inside the dates, the newest 200
+  `user_maxes` rows before them (only to say what a changed max used to be) and block scores. Each
+  carries the user, the gym (the maxes only the user) and the week or date bounds. A failed read
+  answers `null`, so the sheet shows an error with a retry and never "no data". The scores are the
+  one optional part: a failed scores read gives `blockScores: null` and the review says the scores
+  could not be loaded. The planned days come from the program rows already in memory.
+- **The model.** `buildProgramReview` (`src/lib/programReview.js`, pure, loaded only with the
+  sheet) returns everything the sheet shows: sessions planned, done, skipped and not logged with an
+  adherence percentage, one row per week named by `describeProgramWeek`, the main lifts, maxes
+  updated, best block scores, the weekday skipped most and a headline with up to two sentences.
+  Sessions are counted with the same `summarizeWeekTraining` as the strip. A lift's trend comes
+  from `buildStrengthTrends`, the owner of Progress's trend: the best Epley estimate
+  (`epleyE1RM`) per week from the logged weight and reps, only for lifts with a recorded max and
+  only with estimates in at least two weeks. A program still running (up to and including its
+  final week) covers the weeks so far and says "so far".
+- **The sheet.** `ProgramReviewSheet` is its own chunk, loaded by `ProgramReviewHost` on first
+  open. It reads when it opens, never at app start or on a set tap. The overview sheet's "Review"
+  button, the wrap-up card and the "Program complete" state open it through
+  `useProgramReviewLauncher`, which returns focus to the button that was used. An owner who opens
+  the review of a program whose final week has come marks it reviewed once
+  (`db.markProgramCycleReviewed`, then `applyProgramCycles`), after the review has loaded; a failed
+  mark is logged and nothing else. Once the final week has come, the owner's "Plan your next
+  program" (a member sees who chooses instead) calls the `onPlanNextProgram` prop;
+  `AuthenticatedShell` points it at the existing generator for now (4 weeks, from the week after the
+  program, or from this week when that is already past), and the program builder is meant to
+  replace that one line.
+
 ## Coach Board
 
 Asynchronous notes between the user and their AI agent, stored in `agent_messages`

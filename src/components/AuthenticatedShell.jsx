@@ -25,6 +25,7 @@ import PwaInstallHint from './PwaInstallHint';
 import EstimatedPrBanner from './Workout/EstimatedPrBanner';
 import PushOptInPrompt from './PushOptInPrompt';
 import { buildProgramStatus } from '../lib/programOverview';
+import { nextProgramStartWeek } from '../lib/programWrapUp';
 import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStrengthTrends } from '../utils/e1rm';
 
 /**
@@ -63,6 +64,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
     programCycles,
     programCyclesLoaded,
     applyProgramCycles,
+    cyclePosition,
     addEquipment,
     removeEquipment,
     goToPreviousWeek,
@@ -339,6 +341,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             programStartDate,
             programCycles,
             programCyclesLoaded,
+            cyclePosition,
             user,
             groupRole,
             groupLeader,
@@ -352,6 +355,12 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             // From the program overview: the current week lands on today, any other on its Monday.
             onSelectWeek: handleSelectWeek,
             onGenerateWorkout: aiGen.openAiGenerator,
+            // From the program review and the "Program complete" state. For now this opens the
+            // existing generator for a 4-week run; the program builder replaces this one line.
+            onPlanNextProgram: ({ cycle }) => aiGen.openAiGenerator(
+              nextProgramStartWeek({ cycle, actualCurrentWeek }),
+              { weekCount: 4 },
+            ),
             isSetLogged,
             onLogSet: handleLogSet,
             blockScores,
