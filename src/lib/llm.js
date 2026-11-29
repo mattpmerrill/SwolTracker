@@ -2,7 +2,16 @@
 import { logError, ErrorCategory, ErrorSeverity, getUserFriendlyMessage } from './errorService';
 import { supabase } from './supabase';
 
-const TIMEOUT_MS = 65000; // slightly longer than the server-side 60s timeout
+// How long the browser waits per request type. The server gives the provider up to 270 s
+// (api/_llm-core.js), so a request that can run that long must be allowed to, or the tab gives up
+// while the server keeps spending tokens. The small types only fail slowly when something is wrong,
+// so they keep the short limit.
+const DEFAULT_TIMEOUT_MS = 65000;
+const TIMEOUT_MS_BY_REQUEST_TYPE = {
+  weekly: 280000, // just above the server's 270 s
+  program_week: 150000,
+  program_outline: 90000,
+};
 
 /**
  * Categorize LLM-specific errors for user-friendly messages
@@ -10,7 +19,12 @@ const TIMEOUT_MS = 65000; // slightly longer than the server-side 60s timeout
 function categorizeLlmError(error) {
   const message = error.message?.toLowerCase() || '';
 
-  if (message.includes('timeout') || message.includes('abort') || error.name === 'AbortError') {
+  // Codes the server sets for a reply that came back unusable (api/_llm-guard.js).
+  if (error.code === 'llm_truncated') return { type: 'output_truncated', severity: ErrorSeverity.WARNING };
+  if (error.code === 'llm_empty') return { type: 'output_empty', severity: ErrorSeverity.WARNING };
+
+  // 'timed out' is the wording of the error thrown below on abort; it contains neither 'timeout' nor 'abort'.
+  if (message.includes('timeout') || message.includes('timed out') || message.includes('abort') || error.name === 'AbortError') {
     return { type: 'timeout', severity: ErrorSeverity.WARNING };
   }
   if (message.includes('rate limit') || message.includes('429') || message.includes('too many')) {
@@ -31,7 +45,8 @@ function categorizeLlmError(error) {
  * @param {string} provider - 'openai', 'claude', or 'gemini'
  * @param {string} systemPrompt - The system message
  * @param {string} userPrompt - The user message
- * @param {string} requestType - 'onboarding', 'weekly', or 'swap' to select appropriate model
+ * @param {string} requestType - 'onboarding', 'weekly', 'swap', 'program_outline' or 'program_week':
+ *   selects the model, the output budget and the timeout
  * @param {Object} db - Optional database helper for error logging
  * @param {string} userId - Optional user ID for error context
  * @returns {Promise<{content: string, usage: {prompt_tokens: number, completion_tokens: number}, model: string}>}
@@ -39,7 +54,10 @@ function categorizeLlmError(error) {
 export async function generateWithLlm(provider, systemPrompt, userPrompt, requestType = 'weekly', db = null, userId = null) {
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const timeoutMs = Object.hasOwn(TIMEOUT_MS_BY_REQUEST_TYPE, requestType)
+      ? TIMEOUT_MS_BY_REQUEST_TYPE[requestType]
+      : DEFAULT_TIMEOUT_MS;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     // Get auth token for rate limiting
     const headers = { 'Content-Type': 'application/json' };
@@ -69,7 +87,9 @@ export async function generateWithLlm(provider, systemPrompt, userPrompt, reques
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || `LLM request failed: ${response.status}`);
+      const failure = new Error(errorData.error || `LLM request failed: ${response.status}`);
+      failure.code = errorData.code; // set by the server for a cut-off or empty reply
+      throw failure;
     }
 
     return await response.json();
@@ -94,6 +114,7 @@ export async function generateWithLlm(provider, systemPrompt, userPrompt, reques
     enhancedError.originalError = error;
     enhancedError.category = ErrorCategory.LLM;
     enhancedError.errorType = type;
+    enhancedError.code = error.code;
     throw enhancedError;
   }
 }
