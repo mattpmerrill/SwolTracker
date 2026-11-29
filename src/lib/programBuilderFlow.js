@@ -320,7 +320,7 @@ function describeCycleEffect(cycle, { startWeek, endWeek, programStartDate }) {
  * against those would no longer line up with the new workouts. They are not deleted.
  *
  * @returns {{
- *   dateRange: string, plannedWeeks: number[], loggedWeeks: number[], cycles: object[],
+ *   dateRange: string, plannedWeeks: number[], loggedWeeks: number[], cycles: object[], summary: string,
  *   replaceLines: string[], loggedLine: string, confirmSteps: Array<'replace' | 'logged'>,
  * }}
  */
@@ -350,11 +350,20 @@ export function describeTargetRange({ startWeek, weekCount, workoutProgram, cycl
   if (replaceLines.length > 0) confirmSteps.push('replace')
   if (loggedLine) confirmSteps.push('logged')
 
+  // One line for the save area; the full sentences are shown in the confirmation.
+  const replaced = []
+  if (plannedWeeks.length > 0) replaced.push(`${plural(plannedWeeks.length, 'planned week')}`)
+  if (overlapping.length > 0) replaced.push(plural(overlapping.length, 'program'))
+  const summary = replaced.length > 0
+    ? `Replaces ${replaced.join(' and ')}.`
+    : 'Nothing is planned in these weeks, so nothing is replaced.'
+
   return {
     dateRange: describeProgramDates({ programStartDate, startWeek, weekCount }),
     plannedWeeks,
     loggedWeeks,
     cycles: overlapping,
+    summary,
     replaceLines,
     loggedLine,
     confirmSteps,

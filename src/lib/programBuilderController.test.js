@@ -492,8 +492,10 @@ describe('what is shown when the builder is closed and reopened', () => {
     h.controller.editBrief({ notes: 'x' })
     expect(h.states).toHaveLength(0)
     expect(h.state().brief.notes).toBe('x')
+    // Attaching again hands over what changed in between, then reports as usual.
     h.controller.attach()
+    expect(h.states.at(-1).brief.notes).toBe('x')
     h.controller.editBrief({ notes: 'xy' })
-    expect(h.states).toHaveLength(1)
+    expect(h.states.at(-1).brief.notes).toBe('xy')
   })
 })

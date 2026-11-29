@@ -295,6 +295,13 @@ describe('describeTargetRange', () => {
   it('asks for nothing when nothing is in the way', () => {
     const range = describe_()
     expect(range).toMatchObject({ dateRange: 'Nov 30 to Dec 27', plannedWeeks: [], loggedWeeks: [], cycles: [], replaceLines: [], loggedLine: '', confirmSteps: [] })
+    expect(range.summary).toBe('Nothing is planned in these weeks, so nothing is replaced.')
+  })
+
+  it('sums up what is replaced in one line for the save area', () => {
+    expect(describe_({ workoutProgram: planned(10, 11) }).summary).toBe('Replaces 2 planned weeks.')
+    expect(describe_({ workoutProgram: planned(10), cycles: [cycle({ startWeek: 11, weekCount: 2 })] }).summary).toBe('Replaces 1 planned week and 1 program.')
+    expect(describe_({ cycles: [cycle({ startWeek: 11, weekCount: 2 }), cycle({ id: 'z', startWeek: 9, weekCount: 2 })] }).summary).toBe('Replaces 2 programs.')
   })
 
   it('does not count weeks outside the range or weeks with only rest days', () => {

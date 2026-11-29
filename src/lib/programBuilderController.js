@@ -133,6 +133,8 @@ export function createBuilderController({ brief, onChange, getInputs, deps }) {
     /** The hook calls these around mount and unmount. Detaching aborts everything in flight. */
     attach() {
       attached = true
+      // Whatever changed while detached (React mounts, unmounts and mounts a component again in development).
+      onChange(state)
     },
     detach() {
       attached = false
