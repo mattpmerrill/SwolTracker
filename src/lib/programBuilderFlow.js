@@ -576,21 +576,50 @@ export function describePreviewWeeks({ startWeek, weekCount, programStartDate, c
 }
 
 /**
- * Which edges of a sideways-scrolling strip (the week tabs) still have something beyond them, so the
- * screen can fade exactly those edges. A fade that is always on would dim the last tab even when
- * nothing is hidden. A couple of pixels of slack: browsers report fractional scroll positions.
+ * Which edges of a sideways-scrolling strip (the week tabs) still have something beyond them, and how
+ * many items are not fully in view on each side, so the screen can fade and label exactly those
+ * edges. A fade that is always on would dim the last tab even when nothing is hidden. A couple of
+ * pixels of slack: browsers report fractional scroll positions.
+ * `items` are `{ left, width }` measured from the start of the scrolled content; without them the
+ * counts are 0. `inset` is the width of the cue drawn over a hidden edge: an item under it is not
+ * in view either, but only on a side that has the cue.
+ * @returns {{ start: boolean, end: boolean, hiddenStart: number, hiddenEnd: number }}
  */
-export function describeScrollEdges({ scrollLeft, clientWidth, scrollWidth }) {
+export function describeScrollEdges({ scrollLeft, clientWidth, scrollWidth, items = [], inset = 0 }) {
   const slack = 2
-  return { start: scrollLeft > slack, end: scrollLeft + clientWidth < scrollWidth - slack }
+  const visibleEnd = scrollLeft + clientWidth
+  const start = scrollLeft > slack
+  const end = visibleEnd < scrollWidth - slack
+  const from = scrollLeft + (start ? inset : 0) - slack
+  const to = visibleEnd - (end ? inset : 0) + slack
+  return {
+    start,
+    end,
+    hiddenStart: items.filter((item) => item.left < from).length,
+    hiddenEnd: items.filter((item) => item.left + item.width > to).length,
+  }
 }
+
+/**
+ * Where a tap on the strip's arrow takes it: about a page toward the hidden side, with a fifth of the
+ * width kept on screen so the lifter keeps their place, and never past either end.
+ */
+export function scrollLeftByPage({ scrollLeft, clientWidth, scrollWidth, direction }) {
+  const step = clientWidth * 0.8
+  const target = direction === 'end' ? scrollLeft + step : scrollLeft - step
+  return Math.min(Math.max(0, scrollWidth - clientWidth), Math.max(0, target))
+}
+
+// How wide the faded zone at a hidden edge of the week tabs is, in pixels (arrow included), and so how
+// much room a revealed tab keeps from that edge. The screen's mask uses the same number.
+export const STRIP_FADE_PX = 44
 
 /**
  * The scroll position that brings one item of the strip fully into view with `margin` to spare (the
  * fade would otherwise cover it); the current position when it is already clear of both edges.
  * `itemLeft` is measured from the start of the scrolled content, not from the visible edge.
  */
-export function scrollLeftToReveal({ scrollLeft, clientWidth, itemLeft, itemWidth, margin = 40 }) {
+export function scrollLeftToReveal({ scrollLeft, clientWidth, itemLeft, itemWidth, margin = STRIP_FADE_PX }) {
   if (itemLeft - margin < scrollLeft) return Math.max(0, itemLeft - margin)
   if (itemLeft + itemWidth + margin > scrollLeft + clientWidth) return itemLeft + itemWidth + margin - clientWidth
   return scrollLeft

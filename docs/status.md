@@ -18,6 +18,14 @@ merged, nothing pushed).** Five defects the first real run showed; one bullet ea
   percentage showed no note at all. `describeWeekForPreview` now returns the note apart from the load
   (percentage or weight), clipped only past 200 characters; the row shows it under the name, full width,
   wrapping up to 3 lines. Sets x reps stay right-aligned.
+- **The week tabs say they scroll.** At 390 px a 4-week program leaves Week 4 out of sight and Week 3
+  running into the edge, and the plain edge fade did not read as a cue. The strip now fades out over its
+  last 44 px on the side that hides weeks (only there) and shows an arrow with the number of weeks not
+  fully in view ("+2") in the emptied space; a tap scrolls about a page. `describeScrollEdges` returns
+  those counts (a week under the cue counts as not in view) and `scrollLeftByPage` the target. Selecting
+  a tab still scrolls it into view, now with the cue's width as margin. The arrow is not a tab stop (the
+  tabs move with the arrow keys). Edge case not handled: no hysteresis, so none was needed in the
+  browser check, but none is guaranteed for every width.
 
 **The next-program builder (Phase 3, 2026-11-28, branch feat/p3-builder, tasks P3-BUILDER and
 P3-BUILDER-FINISH; not merged, nothing pushed).** Design: the "Next-program generation" and "The

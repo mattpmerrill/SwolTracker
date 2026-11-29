@@ -26,8 +26,10 @@ import {
   resolveTrainingDays,
   resumeFrom,
   savedMessage,
+  scrollLeftByPage,
   scrollLeftToReveal,
   setupTitle,
+  STRIP_FADE_PX,
   weekHasTraining,
   weeksByNumber,
   weekToShowAfterSave,
@@ -610,10 +612,49 @@ describe('the failure screen sentence', () => {
 
 describe('the week tab strip', () => {
   it('fades only the edges that hide something', () => {
-    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: false, end: true })
-    expect(describeScrollEdges({ scrollLeft: 200, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: true, end: true })
-    expect(describeScrollEdges({ scrollLeft: 550, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: true, end: false })
-    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 350 })).toEqual({ start: false, end: false })
+    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 900 })).toMatchObject({ start: false, end: true })
+    expect(describeScrollEdges({ scrollLeft: 200, clientWidth: 350, scrollWidth: 900 })).toMatchObject({ start: true, end: true })
+    expect(describeScrollEdges({ scrollLeft: 550, clientWidth: 350, scrollWidth: 900 })).toMatchObject({ start: true, end: false })
+    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 350 })).toMatchObject({ start: false, end: false })
+  })
+
+  // The phone case: at 390 px the sheet leaves a strip 350 px wide, and four tabs of about 124 px with
+  // 8 px gaps (and 4 px of padding) are 512 px. The first run showed Week 3 running into the edge and
+  // no sign of Week 4, so the strip now says how many weeks are not fully in view on each side.
+  describe('at phone width (350 px strip, four 124 px tabs)', () => {
+    const items = [0, 1, 2, 3].map((i) => ({ left: 4 + i * 132, width: 124 }))
+    const strip = { clientWidth: 350, scrollWidth: 4 + 4 * 132 }
+
+    it('counts the weeks that are not fully in view, on the side that hides them and only there', () => {
+      expect(describeScrollEdges({ ...strip, scrollLeft: 0, items })).toEqual({ start: false, end: true, hiddenStart: 0, hiddenEnd: 2 })
+      // scrolled to the end: Weeks 1 and 2 are the hidden ones, on the start side
+      expect(describeScrollEdges({ ...strip, scrollLeft: 182, items })).toEqual({ start: true, end: false, hiddenStart: 2, hiddenEnd: 0 })
+      // in between, partly hiding Week 1 and Week 4
+      expect(describeScrollEdges({ ...strip, scrollLeft: 60, items })).toEqual({ start: true, end: true, hiddenStart: 1, hiddenEnd: 1 })
+    })
+
+    // The cue is drawn over the last 44 px of the side that hides weeks, so a tab under it is not in view.
+    it('counts a week under the arrow as not in view, on the side that has the arrow only', () => {
+      const tabs = [0, 1, 2, 3].map((i) => ({ left: 4 + i * 114, width: 110 })) // Week 3 ends at 342 of 350
+      const edges = { clientWidth: 350, scrollWidth: 4 + 4 * 114, items: tabs }
+      expect(describeScrollEdges({ ...edges, scrollLeft: 0 }).hiddenEnd).toBe(1)
+      expect(describeScrollEdges({ ...edges, scrollLeft: 0, inset: STRIP_FADE_PX })).toEqual({ start: false, end: true, hiddenStart: 0, hiddenEnd: 2 })
+      // at the end there is no arrow on that side, so Week 4 at the edge counts as in view
+      expect(describeScrollEdges({ ...edges, scrollLeft: 110, inset: STRIP_FADE_PX })).toMatchObject({ start: true, end: false, hiddenEnd: 0 })
+    })
+
+    it('counts nothing when every tab fits', () => {
+      const few = items.slice(0, 2)
+      expect(describeScrollEdges({ clientWidth: 350, scrollWidth: 350, scrollLeft: 0, items: few })).toEqual({ start: false, end: false, hiddenStart: 0, hiddenEnd: 0 })
+    })
+  })
+
+  it('scrolls one page toward the hidden side, keeps a little overlap, and stops at the ends', () => {
+    const strip = { clientWidth: 350, scrollWidth: 900 }
+    expect(scrollLeftByPage({ ...strip, scrollLeft: 0, direction: 'end' })).toBe(280)
+    expect(scrollLeftByPage({ ...strip, scrollLeft: 400, direction: 'end' })).toBe(550)
+    expect(scrollLeftByPage({ ...strip, scrollLeft: 300, direction: 'start' })).toBe(20)
+    expect(scrollLeftByPage({ ...strip, scrollLeft: 100, direction: 'start' })).toBe(0)
   })
 
   it('ignores the fractional pixels browsers report at the ends', () => {
@@ -624,12 +665,12 @@ describe('the week tab strip', () => {
   it('scrolls a hidden selected tab into view, with room for the fade, and leaves a visible one alone', () => {
     const strip = { clientWidth: 350, scrollLeft: 0 }
     // Week 5 starts at 520 and is 120 wide: its right side is beyond the strip.
-    expect(scrollLeftToReveal({ ...strip, itemLeft: 520, itemWidth: 120 })).toBe(520 + 120 + 40 - 350)
+    expect(scrollLeftToReveal({ ...strip, itemLeft: 520, itemWidth: 120 })).toBe(520 + 120 + STRIP_FADE_PX - 350)
     // Already inside, clear of the fade on both sides.
     expect(scrollLeftToReveal({ ...strip, itemLeft: 100, itemWidth: 120 })).toBe(0)
     // Scrolled past the first tab: going back to it scrolls to the start, never below zero.
     expect(scrollLeftToReveal({ clientWidth: 350, scrollLeft: 300, itemLeft: 4, itemWidth: 120 })).toBe(0)
-    expect(scrollLeftToReveal({ clientWidth: 350, scrollLeft: 300, itemLeft: 250, itemWidth: 120 })).toBe(210)
+    expect(scrollLeftToReveal({ clientWidth: 350, scrollLeft: 300, itemLeft: 250, itemWidth: 120 })).toBe(250 - STRIP_FADE_PX)
   })
 })
 
