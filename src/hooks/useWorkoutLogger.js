@@ -33,9 +33,11 @@ function persistOrQueue({ result = null, error = null, enqueue, toast }) {
 }
 
 /**
- * The one ordering rule for all five writes: while the queue holds a write for the same key, a
- * newer write joins the queue (replacing the older one) instead of going out directly. Otherwise
- * the older queued write would replay later and overwrite the newer direct one on the server.
+ * The ordering rule for the single-key writes (set, skip, undo skip): while the queue holds a
+ * write for the same key, a newer write joins the queue (replacing the older one) instead of
+ * going out directly. Otherwise the older queued write would replay later and overwrite the newer
+ * direct one on the server. A completion touches many keys, so toggleWorkoutComplete uses the
+ * broader "anything queued" rule instead.
  * No info toast here: the queue was not empty, so the user has already been told.
  * @returns {boolean} true when the write was queued and the caller must not send it
  */
@@ -317,12 +319,15 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       return;
     }
 
-    const completeQueued = queueBehindPending({
-      type: wasComplete ? WRITE_TYPES.UNMARK_COMPLETE : WRITE_TYPES.MARK_COMPLETE,
-      payload: { userId: currentUser, gymId, week, day },
-      enqueue: enqueueComplete,
-    });
-    if (completeQueued) {
+    // A completion is not a one-key write: it sends a logSet per missing set and may clear a skip,
+    // so the same-key check of queueBehindPending is too narrow. A queued un-log of one of those
+    // sets (or a queued skip this clears) would replay after the direct writes and undo them while
+    // the screen shows the day done. With anything queued, the completion joins the queue instead;
+    // the flush runs in order and the queued completion replays its own set logs, so it lands last.
+    // No info toast: the queue was not empty, so the user has already been told.
+    if (loadQueue().length > 0) {
+      enqueueComplete();
+      requestFlush();
       celebrate();
       return;
     }
