@@ -460,7 +460,14 @@ function describeLoad(exercise) {
     return low === high ? `${high}%` : `${low}% to ${high}%`
   }
   if (typeof exercise.weight_lbs === 'number') return `${exercise.weight_lbs} lb`
-  return typeof exercise.note === 'string' ? exercise.note : ''
+  return typeof exercise.note === 'string' ? clipNote(exercise.note) : ''
+}
+
+// A note can run to 500 characters; the preview is a glance, and the whole note is saved with the week.
+const NOTE_PREVIEW_CHARS = 80
+const clipNote = (note) => {
+  const text = note.trim()
+  return text.length <= NOTE_PREVIEW_CHARS ? text : `${text.slice(0, NOTE_PREVIEW_CHARS - 1).trimEnd()}…`
 }
 
 /**

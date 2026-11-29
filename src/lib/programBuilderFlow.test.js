@@ -1,0 +1,482 @@
+import { describe, expect, it } from 'vitest'
+import { programBriefSchema } from './programBrief'
+import { programContextSchema } from './programGeneration'
+import { generateProgram } from './programBuilder'
+import { restDay } from './programSchema'
+import {
+  announcedProgramName,
+  buildGenerationContext,
+  changeBrief,
+  defaultBriefFor,
+  describeBriefProblems,
+  describeCoachInputs,
+  describeFailure,
+  describePreviewWeeks,
+  describeProgramDates,
+  describeProgress,
+  describeTargetRange,
+  describeWeekForPreview,
+  normalizeInsights,
+  notesLimit,
+  resolvePreviousProgram,
+  resolveTrainingDays,
+  resumeFrom,
+  savedMessage,
+  setupTitle,
+  weekHasTraining,
+  weekToShowAfterSave,
+  withRedoneWeek,
+} from './programBuilderFlow'
+import { makeBrief, makeContext, makeWeek, scriptedLlm } from '../test/programFixtures'
+
+// Program week 1 is Mon Oct 5 2026, so week 9 is Mon Nov 30 and a 4-week program from it ends Sun Dec 27.
+const START = '2026-10-05'
+const cycle = (overrides = {}) => ({
+  id: 'c1', gymId: 'g1', name: 'Strength Base', goal: 'Bigger squat', startWeek: 5, weekCount: 4,
+  source: 'app', createdBy: null, createdAt: null, reviewedAt: null, ...overrides,
+})
+const trained = (step = 0) => makeWeek(step)
+const rest = () => Object.fromEntries(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((d) => [d, restDay()]))
+
+describe('resolvePreviousProgram', () => {
+  const workoutProgram = { 1: trained(0), 2: trained(1), 5: trained(2), 6: trained(3), 7: trained(4), 8: trained(5) }
+
+  it('takes the weeks of the cycle it is given, from memory, with the real length of the program', () => {
+    const previous = resolvePreviousProgram({ cycle: cycle(), cycles: [], workoutProgram, startWeek: 9 })
+    expect(previous).toMatchObject({ name: 'Strength Base', goal: 'Bigger squat', weekCount: 4, cycleId: 'c1' })
+    expect(previous.weeks).toEqual([workoutProgram[5], workoutProgram[6], workoutProgram[7], workoutProgram[8]])
+  })
+
+  it('keeps the program\'s length even when some of its weeks are not in memory', () => {
+    const previous = resolvePreviousProgram({ cycle: cycle(), cycles: [], workoutProgram: { 5: trained() }, startWeek: 9 })
+    expect(previous.weeks).toHaveLength(1)
+    expect(previous.weekCount).toBe(4)
+  })
+
+  it('otherwise takes the most recent cycle that ended before the start week', () => {
+    const cycles = [cycle({ id: 'a', name: 'Older', startWeek: 1, weekCount: 2 }), cycle({ id: 'b', name: 'Newest', startWeek: 5, weekCount: 4 }), cycle({ id: 'c', name: 'Later', startWeek: 9, weekCount: 4 })]
+    expect(resolvePreviousProgram({ cycles, workoutProgram, startWeek: 9 }).name).toBe('Newest')
+    expect(resolvePreviousProgram({ cycles, workoutProgram, startWeek: 5 }).name).toBe('Older')
+  })
+
+  it('does not take a cycle that is still running at the start week', () => {
+    const previous = resolvePreviousProgram({ cycles: [cycle({ startWeek: 5, weekCount: 6 })], workoutProgram: {}, startWeek: 9 })
+    expect(previous).toBeNull()
+  })
+
+  it('otherwise takes the last 4 planned weeks before the start week under a neutral name', () => {
+    const previous = resolvePreviousProgram({ cycles: [], workoutProgram, startWeek: 9 })
+    expect(previous).toMatchObject({ name: 'Your recent training', goal: '', weekCount: 4, cycleId: null })
+    expect(previous.weeks).toEqual([workoutProgram[5], workoutProgram[6], workoutProgram[7], workoutProgram[8]])
+    expect(resolvePreviousProgram({ cycles: [], workoutProgram, startWeek: 3 }).weeks).toEqual([workoutProgram[1], workoutProgram[2]])
+  })
+
+  it('does not count a week with only rest days as planned', () => {
+    expect(resolvePreviousProgram({ cycles: [], workoutProgram: { 1: rest(), 2: rest() }, startWeek: 9 })).toBeNull()
+  })
+
+  it('is null for a first program', () => {
+    expect(resolvePreviousProgram({ cycles: [], workoutProgram: {}, startWeek: 1 })).toBeNull()
+    expect(resolvePreviousProgram({ cycles: undefined, workoutProgram: undefined, startWeek: 4 })).toBeNull()
+  })
+
+  it('ignores garbage in the cycle list', () => {
+    expect(resolvePreviousProgram({ cycles: [null, { startWeek: 'x' }, 7], workoutProgram: {}, startWeek: 9 })).toBeNull()
+  })
+})
+
+describe('training days', () => {
+  const previousProgram = { weeks: [trained()] }
+
+  it('come from the profile, and from the days the previous program trained on when the profile has none', () => {
+    expect(resolveTrainingDays({ profile: { workout_days: ['Tuesday', 'Thursday'] }, previousProgram })).toEqual({ days: ['Tuesday', 'Thursday'], source: 'profile' })
+    expect(resolveTrainingDays({ profile: { workout_days: [] }, previousProgram })).toEqual({ days: ['Monday', 'Wednesday', 'Friday'], source: 'previous_program' })
+    expect(resolveTrainingDays({ profile: {}, previousProgram: null })).toEqual({ days: [], source: 'none' })
+  })
+
+  it('are none when neither says', () => {
+    expect(resolveTrainingDays({ profile: { workout_days: null }, previousProgram: { weeks: [rest()] } }).source).toBe('none')
+  })
+})
+
+describe('buildGenerationContext', () => {
+  const profile = { id: 'u1', name: 'Zelda', fitness_goals: ['strength', 'fat_burn'], workout_days: ['Monday', 'Thursday'] }
+  const profiles = {
+    u1: { ...profile, maxes: { 'Bench Press': 187 } },
+    u2: { id: 'u2', name: 'Orrin', maxes: { Deadlift: 417 } },
+    u3: { id: 'u3', name: '  ', maxes: { Squat: 1 } },
+  }
+  const insights = {
+    history: { summary: 'Completed 11 of 16 sessions.' },
+    overload: { recommendations: [{ message: 'Bench Press: ready to increase by 5 lb' }, { message: '' }, { type: 'x' }] },
+  }
+  const input = (overrides = {}) => ({
+    profile, profiles, equipment: ['Barbell', 'Rack'], previousProgram: { name: 'Prev', goal: 'g', weeks: [trained()], weekCount: 4, cycleId: 'c1' },
+    insights, reviewLines: ['11 of 16 done'], ...overrides,
+  })
+
+  it('makes exactly what programContextSchema takes, with every group member as an athlete', () => {
+    const context = buildGenerationContext(input())
+    const parsed = programContextSchema.parse(context)
+    expect(parsed.profileName).toBe('Zelda')
+    expect(parsed.goals).toEqual(['Strength', 'Fat burn'])
+    expect(parsed.trainingDays).toEqual(['Monday', 'Thursday'])
+    expect(parsed.equipment).toEqual(['Barbell', 'Rack'])
+    expect(parsed.athletes.map((a) => a.name)).toEqual(['Zelda', 'Orrin']) // the nameless one is dropped
+    expect(parsed.athletes[1].maxes).toEqual({ Deadlift: 417 })
+    expect(parsed.trainingHistorySummary).toBe('Completed 11 of 16 sessions.')
+    expect(parsed.overloadRecommendations).toEqual(['Bench Press: ready to increase by 5 lb'])
+    expect(parsed.reviewLines).toEqual(['11 of 16 done'])
+    expect(parsed.previousProgram).toEqual({ name: 'Prev', goal: 'g', weeks: [trained()] })
+  })
+
+  it('falls back to the previous program\'s days when the profile has none', () => {
+    const context = buildGenerationContext(input({ profile: { ...profile, workout_days: [] } }))
+    expect(context.trainingDays).toEqual(['Monday', 'Wednesday', 'Friday'])
+  })
+
+  it('works for a first program with no history, no review and only the lifter themselves', () => {
+    const context = buildGenerationContext({ profile, profiles: {}, equipment: undefined, previousProgram: null, insights: null, reviewLines: undefined })
+    const parsed = programContextSchema.parse(context)
+    expect(parsed.previousProgram).toBeNull()
+    expect(parsed.athletes.map((a) => a.name)).toEqual(['Zelda'])
+    expect(parsed.trainingHistorySummary).toBe('')
+    expect(parsed.reviewLines).toEqual([])
+    expect(parsed.equipment).toEqual([])
+  })
+
+  it('reads a failed insights read as no history', () => {
+    expect(normalizeInsights(null)).toEqual({ summary: '', recommendations: [] })
+    expect(normalizeInsights({ history: {}, overload: { recommendations: 'nope' } })).toEqual({ summary: '', recommendations: [] })
+  })
+})
+
+describe('describeCoachInputs', () => {
+  const context = buildGenerationContext({
+    profile: { name: 'Z', fitness_goals: ['strength'], workout_days: ['Monday', 'Friday'] },
+    profiles: { a: { name: 'Z', maxes: { Squat: 300, Bench: 200 } }, b: { name: 'O', maxes: { Squat: 400 } } },
+    equipment: ['Barbell', 'Rack', 'Bench'],
+    previousProgram: null,
+    insights: { history: { summary: 's' }, overload: { recommendations: [{ message: 'a' }, { message: 'b' }] } },
+    reviewLines: ['a', 'b', 'c'],
+  })
+  const byKey = (list) => Object.fromEntries(list.map((item) => [item.key, item]))
+
+  it('lists what goes to the model, one line each', () => {
+    const items = byKey(describeCoachInputs({ context, trainingDaysSource: 'profile', insightsStatus: 'ready' }))
+    expect(items.goals).toMatchObject({ value: 'Strength', missing: false })
+    expect(items.days).toMatchObject({ value: 'Mon, Fri', missing: false })
+    expect(items.equipment.value).toBe('3 items')
+    expect(items.maxes.value).toBe('2 lifts, for 2 lifters')
+    expect(items.review.value).toBe('3 lines')
+    expect(items.history.value).toBe('Summary of your last 4 weeks')
+    expect(items.overload.value).toBe('2 recommendations')
+  })
+
+  it('flags goals and training days when they are missing, and says where days came from', () => {
+    const bare = buildGenerationContext({ profile: { name: 'Z' }, profiles: {}, equipment: [], previousProgram: null, insights: null, reviewLines: [] })
+    const items = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'failed' }))
+    expect(items.goals).toMatchObject({ value: 'Not set', missing: true })
+    expect(items.days).toMatchObject({ value: 'Not set', missing: true })
+    expect(items.equipment.value).toBe('None listed')
+    expect(items.maxes.value).toBe('None recorded')
+    expect(items.review.value).toMatch(/not opened from a review/);
+    expect(items.history.value).toMatch(/without it/)
+
+    const derived = byKey(describeCoachInputs({ context, trainingDaysSource: 'previous_program', insightsStatus: 'loading' }))
+    expect(derived.days.value).toBe('Mon, Fri (from your last program)')
+    expect(derived.history.value).toMatch(/Reading/)
+  })
+})
+
+describe('defaultBriefFor', () => {
+  const previous = (weekCount, goal = 'Bigger squat') => ({ name: 'P', goal, weeks: [], weekCount })
+
+  it('is as long as the previous program and builds on it, with its goal filled in', () => {
+    expect(defaultBriefFor({ entry: { startWeek: 9 }, previousProgram: previous(6) })).toEqual({
+      direction: 'build_on', goal: 'Bigger squat', weekCount: 6, startWeek: 9, notes: '', forceVariety: false,
+    })
+  })
+
+  it('clamps to a real program, 3 to 12 weeks', () => {
+    expect(defaultBriefFor({ entry: { startWeek: 9 }, previousProgram: previous(1) }).weekCount).toBe(3)
+    expect(defaultBriefFor({ entry: { startWeek: 9 }, previousProgram: previous(2) }).weekCount).toBe(3)
+    expect(defaultBriefFor({ entry: { startWeek: 9 }, previousProgram: previous(40) }).weekCount).toBe(12)
+  })
+
+  it('is 4 weeks for a first program', () => {
+    expect(defaultBriefFor({ entry: { startWeek: 1 }, previousProgram: null })).toMatchObject({ weekCount: 4, goal: '' })
+  })
+
+  it('is a short request when the entry asks for one, and keeps the notes it came with', () => {
+    expect(defaultBriefFor({ entry: { startWeek: 9, weekCount: 1, notes: 'sore knee' }, previousProgram: previous(6) })).toMatchObject({ weekCount: 1, notes: 'sore knee' })
+    expect(defaultBriefFor({ entry: { startWeek: 9, weekCount: 2 }, previousProgram: null }).weekCount).toBe(2)
+  })
+
+  it('produces a request the brief schema accepts', () => {
+    expect(programBriefSchema.safeParse(defaultBriefFor({ entry: { startWeek: 9 }, previousProgram: previous(4) })).success).toBe(true)
+    expect(programBriefSchema.safeParse(defaultBriefFor({ entry: { startWeek: 1, weekCount: 1 }, previousProgram: null })).success).toBe(true)
+  })
+})
+
+describe('changeBrief', () => {
+  const previous = { goal: 'Bigger squat', weekCount: 4 }
+  const brief = { direction: 'change_focus', goal: 'Run a 5k', weekCount: 4, startWeek: 9, notes: '', forceVariety: true }
+
+  it('applies the change and clamps the length to 1..12', () => {
+    expect(changeBrief(brief, { weekCount: 40 }, previous).weekCount).toBe(12)
+    expect(changeBrief(brief, { weekCount: 0 }, previous).weekCount).toBe(1)
+    expect(changeBrief(brief, { notes: 'x' }, previous).notes).toBe('x')
+  })
+
+  it('drops back to build_on with the old goal when the request becomes short', () => {
+    const short = changeBrief(brief, { weekCount: 2 }, previous)
+    expect(short).toMatchObject({ direction: 'build_on', goal: 'Bigger squat', weekCount: 2 })
+  })
+
+  it('clears the more-variety flag on any change that is not itself the flag', () => {
+    expect(changeBrief(brief, { notes: 'x' }, previous).forceVariety).toBe(false)
+    expect(changeBrief(brief, { forceVariety: true }, previous).forceVariety).toBe(true)
+  })
+})
+
+describe('describeBriefProblems', () => {
+  const previous = { goal: 'Bigger squat' }
+  const brief = (patch) => ({ direction: 'change_focus', goal: '', weekCount: 4, startWeek: 9, notes: '', forceVariety: false, ...patch })
+
+  it('needs a goal to change focus, and a different one than the last program\'s', () => {
+    expect(describeBriefProblems(brief({}), previous).goal).toMatch(/what the new program is for/)
+    expect(describeBriefProblems(brief({ goal: '  bigger SQUAT ' }), previous).goal).toMatch(/same goal/)
+    expect(describeBriefProblems(brief({ goal: 'Run a 5k' }), previous)).toEqual({})
+  })
+
+  it('asks for no goal when the lifter builds on the program or has none yet', () => {
+    expect(describeBriefProblems(brief({ direction: 'build_on' }), previous)).toEqual({})
+    expect(describeBriefProblems(brief({ direction: 'change_focus', goal: 'Anything' }), null)).toEqual({})
+  })
+
+  it('limits the notes to what aiNotesSchema allows', () => {
+    expect(notesLimit()).toBe(1000)
+    expect(describeBriefProblems(brief({ direction: 'build_on', notes: 'n'.repeat(1000) }), previous)).toEqual({})
+    expect(describeBriefProblems(brief({ direction: 'build_on', notes: 'n'.repeat(1001) }), previous).notes).toMatch(/1000/)
+  })
+
+  it('says how long the goal may be', () => {
+    expect(describeBriefProblems(brief({ goal: 'g'.repeat(201) }), previous).goal).toMatch(/200/)
+  })
+})
+
+describe('titles and dates', () => {
+  it('names the screen by the length asked for', () => {
+    expect(setupTitle({ weekCount: 1 })).toBe('Plan next week')
+    expect(setupTitle({ weekCount: 2 })).toBe('Plan the next 2 weeks')
+    expect(setupTitle({ weekCount: 3 })).toBe('Plan your next program')
+    expect(setupTitle({ weekCount: 12 })).toBe('Plan your next program')
+  })
+
+  it('writes the dates a program covers, first Monday to last Sunday', () => {
+    expect(describeProgramDates({ programStartDate: START, startWeek: 9, weekCount: 4 })).toBe('Nov 30 to Dec 27')
+    expect(describeProgramDates({ programStartDate: START, startWeek: 9, weekCount: 1 })).toBe('Nov 30 to Dec 6')
+  })
+
+  it('writes nothing it cannot work out', () => {
+    expect(describeProgramDates({ programStartDate: '', startWeek: 9, weekCount: 4 })).toBe('')
+    expect(describeProgramDates({ programStartDate: 'nope', startWeek: 9, weekCount: 4 })).toBe('')
+    expect(describeProgramDates({ programStartDate: START, startWeek: 0, weekCount: 4 })).toBe('')
+  })
+})
+
+describe('describeTargetRange', () => {
+  const planned = (...weeks) => Object.fromEntries(weeks.map((week) => [week, trained(week)]))
+  const describe_ = (overrides = {}) => describeTargetRange({
+    startWeek: 9, weekCount: 4, workoutProgram: {}, cycles: [], actualCurrentWeek: 8, programStartDate: START, ...overrides,
+  })
+
+  it('asks for nothing when nothing is in the way', () => {
+    const range = describe_()
+    expect(range).toMatchObject({ dateRange: 'Nov 30 to Dec 27', plannedWeeks: [], loggedWeeks: [], cycles: [], replaceLines: [], loggedLine: '', confirmSteps: [] })
+  })
+
+  it('does not count weeks outside the range or weeks with only rest days', () => {
+    const range = describe_({ workoutProgram: { ...planned(8, 13), 10: rest() } })
+    expect(range.plannedWeeks).toEqual([])
+    expect(range.confirmSteps).toEqual([])
+  })
+
+  it('asks to replace the workouts already planned in the range, and says how many weeks', () => {
+    const some = describe_({ workoutProgram: planned(10, 11), actualCurrentWeek: 8 })
+    expect(some.replaceLines).toEqual(['The workouts already planned for 2 of these 4 weeks will be replaced.'])
+    expect(some.confirmSteps).toEqual(['replace'])
+    expect(some.loggedLine).toBe('')
+    const all = describe_({ workoutProgram: planned(9, 10, 11, 12) })
+    expect(all.replaceLines).toEqual(['The workouts already planned for all 4 weeks will be replaced.'])
+    expect(describe_({ weekCount: 1, workoutProgram: planned(9) }).replaceLines).toEqual(['The workouts already planned for this week will be replaced.'])
+  })
+
+  it('names the programs in the way and what saving does to each (migration 045)', () => {
+    const range = describe_({
+      cycles: [
+        cycle({ id: 'a', name: 'Before', startWeek: 6, weekCount: 5 }), // 6..10: starts before, runs into the range
+        cycle({ id: 'b', name: 'Inside', startWeek: 11, weekCount: 2 }), // 11..12: wholly inside
+        cycle({ id: 'c', name: 'Beyond', startWeek: 12, weekCount: 4 }), // 12..15: starts inside, runs past the end
+        cycle({ id: 'd', name: 'Untouched', startWeek: 1, weekCount: 4 }),
+      ],
+    })
+    expect(range.cycles.map((c) => c.name)).toEqual(['Before', 'Inside', 'Beyond'])
+    expect(range.replaceLines).toEqual([
+      '"Before" (Nov 9 – Dec 13) will end before this program starts.',
+      '"Inside" (Dec 14 – 27) will no longer be a program.',
+      '"Beyond" (Dec 21 – Jan 17) will no longer be a program. Its weeks after this program stay planned but are no longer part of a program.',
+    ])
+    expect(range.confirmSteps).toEqual(['replace'])
+  })
+
+  it('says a program that is cut short keeps its later weeks, unlabelled', () => {
+    const range = describe_({ startWeek: 9, weekCount: 2, cycles: [cycle({ name: 'Wide', startWeek: 5, weekCount: 8 })] })
+    expect(range.replaceLines[0]).toBe('"Wide" (Nov 2 – Dec 27) will end before this program starts. Its later weeks stay planned but are no longer part of a program.')
+  })
+
+  it('needs a second confirmation when the range includes this week or an earlier one that has workouts', () => {
+    const thisWeek = describe_({ startWeek: 8, workoutProgram: planned(8), actualCurrentWeek: 8 })
+    expect(thisWeek.loggedWeeks).toEqual([8])
+    expect(thisWeek.loggedLine).toMatch(/Sessions you logged in them stay saved, but they will no longer line up with the new workouts/)
+    expect(thisWeek.confirmSteps).toEqual(['replace', 'logged'])
+    const past = describe_({ startWeek: 3, weekCount: 4, workoutProgram: planned(4, 5), actualCurrentWeek: 9 })
+    expect(past.loggedWeeks).toEqual([4, 5])
+    expect(past.confirmSteps).toEqual(['replace', 'logged'])
+  })
+
+  it('does not ask the second question for a past week that has nothing planned, or a future week', () => {
+    expect(describe_({ startWeek: 3, workoutProgram: {}, actualCurrentWeek: 9 }).confirmSteps).toEqual([])
+    expect(describe_({ startWeek: 10, workoutProgram: planned(10), actualCurrentWeek: 8 }).confirmSteps).toEqual(['replace'])
+  })
+
+  it('still names the dates when the current week is unknown', () => {
+    const range = describe_({ actualCurrentWeek: undefined, workoutProgram: planned(9) })
+    expect(range.loggedWeeks).toEqual([])
+    expect(range.dateRange).toBe('Nov 30 to Dec 27')
+  })
+})
+
+describe('progress, saving and failure wording', () => {
+  it('shows progress in weeks written and keeps the program name once it is known', () => {
+    expect(describeProgress({ event: null, programName: '' }, 4)).toMatchObject({ headline: 'Planning the program', fraction: 0, weeksDone: 0 })
+    const outline = { stage: 'outline', weeksDone: 0, weekCount: 4, label: 'Planned: Winter Block' }
+    expect(announcedProgramName(outline)).toBe('Winter Block')
+    expect(describeProgress({ event: outline, programName: 'Winter Block' }, 4)).toMatchObject({ headline: 'Writing the weeks', programName: 'Winter Block' })
+    const week = { stage: 'week', weeksDone: 2, weekCount: 4, label: 'Week 3 of 4 ready' }
+    expect(announcedProgramName(week)).toBe('')
+    // The label says week 3 (two weeks run at once); only two are written.
+    expect(describeProgress({ event: week, programName: 'Winter Block' }, 4)).toEqual({ headline: '2 of 4 weeks ready', programName: 'Winter Block', weeksDone: 2, weekCount: 4, fraction: 0.5 })
+    expect(describeProgress({ event: { stage: 'week', weeksDone: 1, weekCount: 1, label: 'x' }, programName: '' }, 1).headline).toBe('1 of 1 week ready')
+    expect(describeProgress({ event: { stage: 'checking', weeksDone: 4, weekCount: 4, label: 'Checked the weeks against each other and your last program' }, programName: 'x' }, 4).headline).toBe('Checked the weeks against each other and your last program')
+  })
+
+  it('reads the program name out of the real engine\'s outline event', async () => {
+    const events = []
+    await generateProgram({ brief: makeBrief({ weekCount: 4 }), context: makeContext(), llm: scriptedLlm(), onProgress: (event) => events.push(event) })
+    expect(events.map(announcedProgramName).filter(Boolean)).toEqual(['Winter Strength Block'])
+    expect(events.at(-1).stage).toBe('checking')
+    // The count the engine reports is weeks written, which is what the display uses.
+    expect(events.filter((e) => e.stage === 'week').map((e) => e.weeksDone)).toEqual([1, 2, 3, 4])
+  })
+
+  it('writes the save toast with the first Monday', () => {
+    expect(savedMessage({ name: 'Winter Block', weekCount: 4, startWeek: 9, programStartDate: START })).toBe('Winter Block saved: 4 weeks from Nov 30.')
+    expect(savedMessage({ name: 'One-week plan', weekCount: 1, startWeek: 9, programStartDate: START })).toBe('One-week plan saved: 1 week from Nov 30.')
+    expect(savedMessage({ name: 'X', weekCount: 2, startWeek: 9, programStartDate: '' })).toBe('X saved: 2 weeks.')
+  })
+
+  it('shows the first week of the new program only when it is this week or next', () => {
+    expect(weekToShowAfterSave({ startWeek: 8, actualCurrentWeek: 8 })).toBe(8)
+    expect(weekToShowAfterSave({ startWeek: 9, actualCurrentWeek: 8 })).toBe(9)
+    expect(weekToShowAfterSave({ startWeek: 10, actualCurrentWeek: 8 })).toBeNull()
+    expect(weekToShowAfterSave({ startWeek: 3, actualCurrentWeek: 8 })).toBeNull()
+  })
+
+  it('says what a failure kept and whether trying again can work', () => {
+    const failure = { ok: false, stage: 'week', reason: 'timeout', message: 'The AI took too long on week 3. Try again. The weeks that worked are kept.', weeksDone: [{}, {}, null, null], filledRestDays: [[], [], [], []], outline: { name: 'x' } }
+    expect(describeFailure(failure, 4)).toMatchObject({ keptLine: '2 of 4 weeks are written.', canRetry: true, kept: 2, message: failure.message })
+    expect(describeFailure({ ...failure, weeksDone: [null, null, null, null] }, 4).keptLine).toBe('')
+    expect(describeFailure({ ...failure, reason: 'daily_limit' }, 4).canRetry).toBe(false)
+    expect(describeFailure({ ...failure, stage: 'input', reason: 'invalid' }, 4).canRetry).toBe(false)
+    expect(resumeFrom(failure)).toEqual({ outline: { name: 'x' }, weeks: failure.weeksDone, filledRestDays: failure.filledRestDays })
+  })
+})
+
+describe('the preview', () => {
+  it('labels the week tabs with their position, dates and copied flag', () => {
+    const tabs = describePreviewWeeks({ startWeek: 9, weekCount: 3, programStartDate: START, copiedWeeks: [2] })
+    expect(tabs.map((t) => t.title)).toEqual(['Week 1 of 3', 'Week 2 of 3', 'Week 3 of 3'])
+    expect(tabs.map((t) => t.dateRange)).toEqual(['Nov 30 – Dec 6', 'Dec 7 – 13', 'Dec 14 – 20'])
+    expect(tabs.map((t) => t.copied)).toEqual([false, false, true])
+  })
+
+  it('lists training days with exercises, and folds every rest day into one line', () => {
+    const view = describeWeekForPreview(makeWeek(0))
+    expect(view.days.map((d) => d.day)).toEqual(['Monday', 'Wednesday', 'Friday'])
+    expect(view.days[0]).toMatchObject({ focus: 'Upper Push' })
+    expect(view.days[0].exercises[0]).toEqual({ name: 'Bench Press', setsReps: '3 x 6', load: '70% to 74%' })
+    expect(view.days[0].exercises[1]).toEqual({ name: 'Dumbbell Row', setsReps: '3 x 10', load: 'Controlled tempo' })
+    expect(view.restLine).toBe('Rest: Tue, Thu, Sat, Sun')
+    expect(view.filledLine).toBe('')
+  })
+
+  it('shows one number for a flat load, a weight, or the note for work without a percentage', () => {
+    const week = rest()
+    week.Monday = { focus: 'x', exercises: [
+      { name: 'A', sets: 3, reps: '5', percentages: [75, 75, 75] },
+      { name: 'B', sets: 3, reps: '5', weight_lbs: 45 },
+      { name: 'C', sets: 3, reps: 'AMRAP', note: 'Light-moderate DB' },
+    ] }
+    expect(describeWeekForPreview(week).days[0].exercises.map((e) => [e.setsReps, e.load])).toEqual([['3 x 5', '75%'], ['3 x 5', '45 lb'], ['3 x AMRAP', 'Light-moderate DB']])
+  })
+
+  it('clips a long note, which is saved whole with the week', () => {
+    const week = rest()
+    week.Monday = { focus: 'x', exercises: [{ name: 'A', sets: 3, reps: '5', note: 'n'.repeat(500) }] }
+    const { load } = describeWeekForPreview(week).days[0].exercises[0]
+    expect(load).toHaveLength(80)
+    expect(load.endsWith('…')).toBe(true)
+  })
+
+  it('mentions quietly the days the AI left out and the parser filled in as rest', () => {
+    const view = describeWeekForPreview(makeWeek(0), ['Saturday', 'Sunday', 'Monday'])
+    expect(view.filledLine).toBe('Sat, Sun were left empty by the AI and shown as rest.') // Monday trains, so it is not named
+    expect(describeWeekForPreview(makeWeek(0), ['Tuesday']).filledLine).toBe('Tue was left empty by the AI and shown as rest.')
+  })
+
+  it('knows which weeks have training', () => {
+    expect(weekHasTraining(makeWeek(0))).toBe(true)
+    expect(weekHasTraining(rest())).toBe(false)
+    expect(weekHasTraining(undefined)).toBe(false)
+  })
+})
+
+describe('withRedoneWeek: a redone week re-runs the checks', () => {
+  it('replaces that week only and recomputes the copied weeks and the variety line', async () => {
+    const context = makeContext()
+    const generated = await generateProgram({
+      brief: makeBrief({ weekCount: 3 }),
+      context,
+      // Week 3 comes back as an exact copy of week 2, and the engine's one fix attempt fails the same way.
+      llm: scriptedLlm((call) => (call.requestType === 'program_week' && call.weekNumber >= 2 ? JSON.stringify(makeWeek(1)) : undefined), { weekCount: 3 }),
+    })
+    expect(generated.ok).toBe(true)
+    expect(generated.copiedWeeks).toEqual([2])
+    const program = { name: generated.program.name, goal: generated.program.goal, weeks: generated.program.weeks, outline: generated.outline, filledRestDays: generated.filledRestDays, variety: generated.variety, varietyText: generated.varietyText, copiedWeeks: generated.copiedWeeks }
+
+    const fresh = makeWeek(7, { accessories: ['Hammer Curl', 'Leg Press', 'Lat Pulldown'] })
+    const next = withRedoneWeek({ program, weekIndex: 2, week: fresh, filledRestDays: ['Sunday'], context })
+
+    expect(next.weeks[2]).toBe(fresh)
+    expect(next.weeks[0]).toBe(program.weeks[0])
+    expect(next.weeks[1]).toBe(program.weeks[1])
+    expect(next.copiedWeeks).toEqual([])
+    expect(next.filledRestDays[2]).toEqual(['Sunday'])
+    expect(next.varietyText).toEqual(expect.objectContaining({ headline: expect.any(String) }))
+    // The new accessories are not in the previous program, so the share of new work went up.
+    expect(next.variety.accessoryNew).toBeGreaterThan(program.variety.accessoryNew)
+    expect(program.weeks[2]).not.toBe(fresh) // the old program object is left alone
+  })
+})
