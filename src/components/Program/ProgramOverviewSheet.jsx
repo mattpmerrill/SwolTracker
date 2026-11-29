@@ -159,13 +159,15 @@ export default function ProgramOverviewSheet({
     };
   }, []);
 
-  // The current week can sit below the fold of a long program. 'nearest' leaves it alone when it is
-  // already visible, and reduced motion gets an instant jump instead of a smooth scroll.
+  // The current week can sit below the fold of a long program. 'center' puts it mid-sheet: with
+  // 'nearest' a current week that is the last row stopped flush against the bottom edge, where
+  // it read as cut off. A list too short to scroll simply stays put. Reduced motion gets an
+  // instant jump instead of a smooth scroll.
   useEffect(() => {
     const row = dialogRef.current?.querySelector('[data-current-week]');
     if (!row) return;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-    row.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    row.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
   }, []);
 
   const emptyNote = cyclesLoaded
@@ -195,7 +197,8 @@ export default function ProgramOverviewSheet({
             <X aria-hidden="true" className="w-5 h-5" />
           </button>
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+        {/* The bottom padding adds the home-indicator inset, so the last row can scroll clear of the screen edge. */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3">
           {!cycles?.length && <p className="text-sm text-zinc-400">{emptyNote}</p>}
           {groups.length === 0 && <p className="text-sm text-zinc-500">No weeks have been planned yet.</p>}
           {groups.map((group) => (

@@ -44,8 +44,9 @@ export function ProgramProvider({ children, bundle }) {
     setProgramCyclesLoaded(bundle.programCyclesLoaded === true);
   }, [bundle]);
 
-  // One setter for both facts, so a reload cannot update the list and leave `programCyclesLoaded`
-  // describing an older read. `null` (a failed read) means "unknown", like at bootstrap.
+  // The only way to set cycles from outside (the raw state setters stay private). It sets both
+  // facts together, so a reload cannot update the list and leave `programCyclesLoaded` describing
+  // an older read. `null` (a failed read) means "unknown", like at bootstrap.
   const applyProgramCycles = useCallback((rows) => {
     const next = resolveProgramCycles(rows);
     setProgramCycles(next.programCycles);
@@ -164,7 +165,6 @@ export function ProgramProvider({ children, bundle }) {
     maxWeekInProgram,
     programCycles,
     programCyclesLoaded,
-    setProgramCycles,
     applyProgramCycles,
     cyclePosition,
     viewedCyclePosition,

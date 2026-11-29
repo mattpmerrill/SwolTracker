@@ -12,7 +12,8 @@ const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-o
  *   done      solid green bar        partial   amber bar filled to the share done
  *   missed    thin amber line        current   orange bar filled to the share done
  *   upcoming  empty light track      unplanned dashed outline, no track
- * The track is zinc-700: zinc-800 vanished against the zinc-900 card.
+ * The track is zinc-700: zinc-800 vanished against the zinc-900 card. The unplanned outline is
+ * zinc-500 for the same reason: zinc-600 was nearly invisible on that card.
  */
 function Segment({ segment }) {
   const { state, fraction, isCurrent, isViewed } = segment;
@@ -23,7 +24,7 @@ function Segment({ segment }) {
     return <span className={`relative flex-1 h-1.5 flex items-center rounded-full ${marked}`}><span className="h-0.5 w-full rounded-full bg-amber-400" /></span>;
   }
   if (state === 'unplanned') {
-    return <span className={`relative flex-1 h-1.5 rounded-full border border-dashed border-zinc-600 ${marked}`} />;
+    return <span className={`relative flex-1 h-1.5 rounded-full border border-dashed border-zinc-500 ${marked}`} />;
   }
   const fill = {
     done: 'bg-green-400',
@@ -32,8 +33,10 @@ function Segment({ segment }) {
   }[state];
   return (
     <span className={`relative flex-1 h-1.5 rounded-full overflow-hidden bg-zinc-700 ${marked}`}>
+      {/* min-w-2.5: 1 of 4 sessions on a 12-week program is 6px of a 26px segment, which reads as a
+          dot, not as progress. Any done session gets a bar at least this wide. */}
       {fill && fraction > 0 && (
-        <span className={`absolute inset-y-0 left-0 rounded-full ${fill}`} style={{ width: `${Math.round(fraction * 100)}%` }} />
+        <span className={`absolute inset-y-0 left-0 min-w-2.5 rounded-full ${fill}`} style={{ width: `${Math.round(fraction * 100)}%` }} />
       )}
     </span>
   );
@@ -122,7 +125,10 @@ export default function ProgramStrip({
               onGoToCurrentWeek();
               setExpanded(false);
             }}
-            className={`absolute right-10 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold ${FOCUS_RING}`}
+            // The pill looks 32px tall so it does not outweigh the title, but a thumb needs 44px. The
+            // invisible ::before adds 6px above and below (and 4px to the sides). The sides stay
+            // inside the 4.75rem the text reserves and short of the chevron, so it covers no text.
+            className={`absolute right-10 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold before:absolute before:-inset-x-1 before:-inset-y-1.5 ${FOCUS_RING}`}
           >
             Today
           </button>
