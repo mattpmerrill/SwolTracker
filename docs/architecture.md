@@ -15,7 +15,7 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
 | Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores), program cycles (`program-cycle.ts`: "Week 2 of 4" math). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
-| Database | `migrations/` | Numbered SQL files, `001` to `045` (`045-program-cycles.sql` is not applied to production yet). This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
+| Database | `migrations/` | Numbered SQL files, `001` to `046` (`045-program-cycles.sql` and `046-block-scores-grants.sql` are not applied to production yet). This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
 
 `mobile/` (an Expo iOS app) is paused and out of scope. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
 
@@ -684,6 +684,11 @@ role, not only in the SQL editor, because a null `auth.role()` there skips some 
   (comma-separated) overrides them. Never `*`.
 - **New SQL** goes in `migrations/0NN-name.sql` with the next number, is applied to production
   deliberately, and is noted in the PR.
+- **Every new table needs explicit grants.** A new table gets no default privileges for
+  `authenticated`, and RLS only narrows a privilege, so a table without `GRANT ... TO authenticated`
+  answers 42501 to the browser (migration 043 shipped like that; 046 fixed it). Grant exactly what
+  the app uses, or leave the table server-only on purpose. `shared/__tests__/migration-grants.test.ts`
+  fails the build when a migration forgets.
 
 ## Testing
 

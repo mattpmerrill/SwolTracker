@@ -2,6 +2,37 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Block scores were unreadable and unwritable for every signed-in user (2026-11-28, branch
+fix/p3-block-scores-grant, task P3-GRANT; local commits, not pushed, NOT applied to production).**
+- **What was wrong.** Migration 043 created `workout_block_scores` with RLS and four per-user
+  policies but no GRANT. A new table on this project gets no default privileges for `authenticated`
+  (read-only check in production: `has_table_privilege` is false for SELECT and INSERT; only
+  `service_role` holds privileges; the table has 3 rows, written through the MCP server). RLS only
+  narrows a privilege, so Postgres answered 42501 / HTTP 403 to every browser statement before any
+  policy ran. Affected: every signed-in user's block scores, read and write, since 043 was applied
+  (score entry on AMRAP / For Time blocks, the "number to beat", and the program review's best
+  scores). The MCP server (service role) was never affected.
+- **The fix.** `migrations/046-block-scores-grants.sql`: `GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.workout_block_scores TO authenticated`, plus a `REVOKE` of anon access and of TRUNCATE,
+  REFERENCES and TRIGGER so the end state does not depend on default privileges. Idempotent. 043 and
+  its policies are untouched.
+- **Not applied to production; needs Matt's OK.** It adds a privilege the code already assumes, so
+  it can go before or after a deploy. After applying, run read-only: `SELECT
+  has_table_privilege('authenticated', 'public.workout_block_scores', p) FROM unnest(ARRAY['SELECT',
+  'INSERT','UPDATE','DELETE']) AS p;` (expect t, t, t, t) and the same for `'anon'` with SELECT and
+  INSERT (expect f, f); then save a score in the app.
+- **Proof.** A throwaway local Postgres 17 cluster (the harness lives in the task's handoff folder,
+  not in the repo): before 046 `authenticated` got 42501 on SELECT, INSERT, UPDATE and DELETE; after
+  it the owner could read, insert (also the app's upsert), update and delete own rows, a second user
+  saw none of them and changed 0 rows, another user's id and a foreign gym were refused by RLS, anon
+  stayed refused, and a second run changed nothing. Stand-in fixtures, not a production baseline.
+- **Guard.** `shared/__tests__/migration-grants.test.ts` reads `migrations/*.sql` and fails when a
+  migration creates a `public` table, enables RLS and writes a policy not limited to `service_role`,
+  but no migration from that one on grants anything on it to `authenticated`. It would have caught
+  043 (a test case runs it against the file list without 046). Server-only tables and 14 older
+  tables that rely on the old default grants are allow-listed by name, with reasons, in the test;
+  the older tables' production privileges were not re-checked.
+
 **A finished program gets a finish line (2026-11-28, branch feat/phase3-finish-line, task
 P3-REVIEW, commits on `feat/p3-review`; not merged).** Design: the "The program wrap-up and the
 review" subsection of architecture.md.
@@ -32,9 +63,9 @@ review" subsection of architecture.md.
     and anything on a real phone. A lift or max with a long name was not tried at 390 px.
   - **`workout_block_scores` answers 403 ("permission denied", missing GRANT to `authenticated`) for
     the demo account in production** (seen as the review's scores read). Migration 043 has no GRANT,
-    unlike 045. The review shows everything else and says the scores could not be loaded; the fix
-    is a migration, not part of this task. It probably breaks the scored-block UI the same way
-    (not checked).
+    unlike 045. The review shows everything else and says the scores could not be loaded. Fixed in
+    `046-block-scores-grants.sql` (see the entry above; not applied yet). It breaks the scored-block
+    UI the same way (found from the repository code, not looked at in a browser).
   - An AMRAP movement is logged as one set holding its total reps, so a movement with 10 reps or
     fewer in total would be read as a set for the lift trend. Not handled.
   - The wrap-up uses the screen's device-zone `getTodayDayName()`, like the weekly prompt it replaces,
@@ -286,11 +317,12 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
 - An admin panel: usage stats, LLM provider selection, prompt templates, error logs.
 - Env-gated Sentry on web and functions (inert until a DSN is set).
 
-Migrations `001` to `045` are in `migrations/`. They are applied to production by hand, and the
+Migrations `001` to `046` are in `migrations/`. They are applied to production by hand, and the
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
 migration is applied. `042` to `044` are applied (checked read-only against the live database on
 2026-11-28: the trigger `profiles_start_date_write_once` and the tables `workout_block_scores` and
-`chad_checkins` exist). `045-program-cycles.sql` is NOT applied to production.
+`chad_checkins` exist). `045-program-cycles.sql` and `046-block-scores-grants.sql` are NOT applied
+to production.
 
 ## Demo account
 
