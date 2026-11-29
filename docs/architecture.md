@@ -252,9 +252,10 @@ See [ADR-002](decisions/ADR-002-llm-calls-through-api-llm.md).
 When a program ends, the lifter picks what comes next (build on it, change focus, or deload first)
 and the app writes the next program. It does not ask the model for the whole program in one reply:
 real weeks are 1,500 to 3,000 output tokens each, so a 4-week reply would not fit the 8,000-token
-budget (a 4-week request in production came back empty after exactly 8,000). The engine is two plain
-modules with no UI, `src/lib/programGeneration.js` (the request, the prompts, outline parsing) and
-`src/lib/programBuilder.js` (the pipeline and the save).
+budget (a 4-week request in production came back empty after exactly 8,000). The engine is three plain
+modules with no UI: `src/lib/programBrief.js` (the validated request), `src/lib/programGeneration.js`
+(the lifter context, the prompts, outline parsing) and `src/lib/programBuilder.js` (the pipeline and
+the save). None is imported by the app yet, so none is in the entry chunk.
 
 ```
 brief (programBriefSchema) + context (programContextSchema)

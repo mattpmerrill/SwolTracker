@@ -3,7 +3,7 @@ import { PROGRAM_DAYS } from '../../shared/checkin-contract'
 import { exerciseIdentityKey } from '../../shared/exercises'
 import { collectProgramExercises } from '../../shared/program-variety'
 import { restDay } from './programSchema'
-import { PROGRAM_GOAL_MAX, SHORT_PROGRAM_MAX_WEEKS } from './validation'
+import { PROGRAM_GOAL_MAX, SHORT_PROGRAM_MAX_WEEKS } from './programBrief'
 
 /**
  * What the model is told, and how its outline is read. Pure: no network, no React, no database.

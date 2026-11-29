@@ -12,7 +12,8 @@ import {
   trackedLifts,
 } from './programGeneration'
 import { restDay, weekProgramSchema } from './programSchema'
-import { PROGRAM_DIRECTIONS, programBriefSchema, validate } from './validation'
+import { PROGRAM_DIRECTIONS, programBriefSchema } from './programBrief'
+import { validate } from './validation'
 import { makeBrief, makeContext, makeOutline, makeWeek, TRAINING_DAYS } from '../test/programFixtures'
 
 const text = ({ systemPrompt, userPrompt }) => `${systemPrompt}\n${userPrompt}`

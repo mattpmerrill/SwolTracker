@@ -1,7 +1,7 @@
 // Shared fixtures for the next-program generator tests (programGeneration.test.js and
 // programBuilder.test.js): a lifter with distinctive values, valid weeks, and a scripted model.
 import { restDay } from '../lib/programSchema'
-import { programBriefSchema } from '../lib/validation'
+import { programBriefSchema } from '../lib/programBrief'
 import { programContextSchema } from '../lib/programGeneration'
 
 export const TRAINING_DAYS = ['Monday', 'Wednesday', 'Friday']

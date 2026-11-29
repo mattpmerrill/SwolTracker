@@ -10,7 +10,7 @@ import {
   validateOutline,
 } from './programGeneration'
 import { parseGeneratedWeek, weekProgramSchema } from './programSchema'
-import { programBriefSchema } from './validation'
+import { programBriefSchema } from './programBrief'
 import { isNetworkError, WRITE_ERROR_KIND } from './writeErrors'
 
 /**
