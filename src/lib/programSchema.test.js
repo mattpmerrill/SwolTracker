@@ -113,11 +113,34 @@ describe('parseGeneratedWeek', () => {
       ['a rest day written by the model', week({ Thursday: restDay() })],
       ['a null day', week({ Thursday: null })],
       ['an empty exercises list', week({ Thursday: { focus: 'Upper', exercises: [] } })],
-      ['a day without exercises', week({ Thursday: { focus: 'Upper' } })],
     ])('reports %s on a training day', (_label, raw) => {
       const result = parseGeneratedWeek(JSON.stringify(raw), { trainingDays: ['Monday', 'Thursday'] })
       expect(result).toMatchObject({ ok: false, reason: 'missing_training_day' })
       expect(result.issues).toEqual(['Thursday: has no exercises, but this lifter trains on Thursday'])
+    })
+
+    it('checks the shape before the training days', () => {
+      // A day without an exercises list is a shape error, so it is not reported as a missing day.
+      const result = parseGeneratedWeek(JSON.stringify(week({ Thursday: { focus: 'Upper' } })), { trainingDays: ['Monday', 'Thursday'] })
+      expect(result).toMatchObject({ ok: false, reason: 'invalid' })
+      expect(result.issues).toEqual(['Thursday.exercises: must be a list of exercises (use [] for a rest day)'])
+    })
+
+    it('reports lowercase day keys as an unrecognized key, not as an empty training day', () => {
+      const { Monday, ...rest } = week()
+      const result = parseGeneratedWeek(JSON.stringify({ ...rest, monday: Monday }), { trainingDays: ['Monday', 'Thursday'] })
+      expect(result).toMatchObject({ ok: false, reason: 'invalid' })
+      expect(result.issues).toHaveLength(1)
+      expect(result.issues[0]).toMatch(/^<root>: .*"monday"/)
+      expect(result.issues.join('\n')).not.toMatch(/has no exercises/)
+    })
+
+    it('reports the empty training day once the shape is right', () => {
+      const { Monday, ...rest } = week()
+      const lower = parseGeneratedWeek(JSON.stringify({ ...rest, monday: Monday }), { trainingDays: ['Monday'] })
+      expect(lower.reason).toBe('invalid')
+      const fixed = parseGeneratedWeek(JSON.stringify(week({ Monday: restDay() })), { trainingDays: ['Monday'] })
+      expect(fixed).toMatchObject({ ok: false, reason: 'missing_training_day' })
     })
 
     it('reports a day dropped from the reply and caps the lines at 5', () => {

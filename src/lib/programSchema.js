@@ -157,7 +157,9 @@ function resolveTrainingDays(trainingDays) {
  *
  * `options.trainingDays`: day names the lifter trains. A reply that leaves one of them without
  * exercises (including a day filled in as a rest day) is `missing_training_day`. That check runs
- * before schema validation, so a reply with several problems reports the empty training day first.
+ * after schema validation and only on a week that passes it, so a reply with a shape problem (such
+ * as lowercase day keys) reports `invalid` first and the empty training day is reported once the
+ * shape is right.
  *
  * @param {unknown} text
  * @param {{ trainingDays?: string[] }} [options]
@@ -192,7 +194,12 @@ export function parseGeneratedWeek(text, options = {}) {
     }
   }
 
-  const emptyTrainingDays = resolveTrainingDays(options?.trainingDays).filter((d) => !hasExercises(filled[d]))
+  // The shape comes first: a reply with lowercase day keys has its real Monday filled in as a rest
+  // day above, and "Monday has no exercises" would send the model the wrong retry hint.
+  const result = weekProgramSchema.safeParse(filled)
+  if (!result.success) return { ok: false, reason: 'invalid', issues: issueLines(result.error.issues) }
+
+  const emptyTrainingDays = resolveTrainingDays(options?.trainingDays).filter((d) => !hasExercises(result.data[d]))
   if (emptyTrainingDays.length > 0) {
     return {
       ok: false,
@@ -200,8 +207,5 @@ export function parseGeneratedWeek(text, options = {}) {
       issues: emptyTrainingDays.slice(0, MAX_ISSUES).map((d) => `${d}: has no exercises, but this lifter trains on ${d}`),
     }
   }
-
-  const result = weekProgramSchema.safeParse(filled)
-  if (!result.success) return { ok: false, reason: 'invalid', issues: issueLines(result.error.issues) }
   return { ok: true, week: result.data, filledRestDays }
 }
