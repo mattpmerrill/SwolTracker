@@ -2,6 +2,49 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Phase 1 and 2: faster, honest writes and "a program you can see" (2026-11-28, branch
+feat/p2-ui-polish, not yet merged).** Design: [ADR-007](decisions/ADR-007-program-cycles.md) and the
+"Program cycles" and "Offline queue" sections of architecture.md.
+- **Set taps cost one request, not seven** (measured 2026-11: 7 requests to 1 per tap). The
+  overload recommendations no longer refetch on every tap, the context bundle resolves the clock and
+  gym once and is cached, history reads select only the columns they need and are bounded by week.
+- **Write errors are classified and queued.** `src/lib/writeErrors.js` owns the kinds (network,
+  auth, database, ...). Log repositories throw a `RepositoryWriteError` with the real cause, and a
+  network failure queues the write instead of failing it. The offline queue retries on a backoff
+  while online, reconciles by token after a flush, queues a write behind a pending one for the same
+  key (a completion behind anything pending) and shows a sign-in-again state when the session is
+  gone. A failed set save now says why it failed.
+- **Program cycles.** A named run of program weeks per gym, so the app says "Week 2 of 4" instead
+  of "Week 44". Table and atomic create function in `migrations/045-program-cycles.sql`; logic in
+  `shared/program-cycle.ts`; the web label owner is `src/utils/programWeekLabel.js`. The running week
+  number is gone from the workout screen, Progress, Settings, the profile area and the number to
+  beat; it stays in text sent to an agent or to Chad and in coach notes.
+- **Strip and overview.** `ProgramStrip` (week position, one segment per week, week and day
+  controls) replaces the old bottom "This week" section and floating Today button, and a lazy
+  "Your program" sheet lists every program. Settings and the profile area show the same program
+  position, and the agent prompts in Settings now tell an agent to declare a program.
+- **MCP.** 45 tools. New `set_program_cycle` (scope `write:program`); the context bundle and
+  `get_program_overview` report the cycle position. `SKILL.md` has the rules.
+- **Demo seed** (`scripts/demo-seed.mjs`) declares two program cycles for the seeded weeks. It needs
+  migration 045 applied first and has not been run against a database since that change.
+- Known gaps and follow-ups:
+  - **Migration 045 is NOT applied to production.** Until it is, the app loads without cycles (it
+    shows date ranges, never "No program") and `set_program_cycle` cannot read the gym's programs.
+    Apply it before deploying code that writes cycles, and with Matt's OK.
+  - **The in-app generator returns an empty program for 4-week requests in production** (found
+    2026-11-28: HTTP 200 with empty content after 8000 completion tokens). Fix planned next, with the
+    rebuild of the generator modal and `useAiGenerator`.
+  - **The content column has no max width on desktop**; the strip and cards stretch to the window.
+  - **Read functions in the logs repository still swallow errors** and return empty values, so
+    callers cannot tell "no sets" from "could not load". Writes were fixed; reads were not.
+  - **The browser cannot update an existing weekly program row directly** (no UPDATE policy on
+    `workout_programs`). The new `create_program_cycle` function is the supported path for writing a
+    whole program from the browser, and the generator does not use it yet.
+  - The migration 045 backfill only labels weeks written together (within ten minutes); an agent that
+    writes one week at a time gets no cycle until it calls `set_program_cycle`. See ADR-007.
+  - Not looked at in a browser signed in as a real account: the strip, sheet, Progress card, Settings
+    and profile were checked against the demo account with fixture cycles only.
+
 **Chad's weekly check-in on Temporal (2026-10-31, merged in PR #15; shelved 2026-11-02).**
 Design: ADR-006, the "Chad weekly check-in" section of architecture.md, and the contract header in
 `shared/checkin-contract.ts`. Built to learn Temporal hands-on.
@@ -159,7 +202,7 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
 - An admin panel: usage stats, LLM provider selection, prompt templates, error logs.
 - Env-gated Sentry on web and functions (inert until a DSN is set).
 
-Migrations `001` to `040` are in `migrations/` (`040` is written but not yet applied). They are applied to production by hand, and the
+Migrations `001` to `045` are in `migrations/`. `044` is applied; `045` is NOT applied to production; `042` and `043` were written but not applied when last noted (see the entries above; check the live database). They are applied to production by hand, and the
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
 migration is applied. `migrations/042-authoritative-week.sql` is written and not applied (see the
 Aleesha feedback section).
@@ -243,8 +286,10 @@ of AGENTS.md.
   revoke in `SettingsModal.jsx`, key creation in `useAgentOnboarding.js`, and the Realtime channels
   in `useAgentChat.js` and `useAgentOnboarding.js`. The client is also passed down as a `supabase`
   prop.
-- Repositories log to the console and return `[]`, `null` or `false` on error, so callers cannot
-  tell "empty" from "failed".
+- Most repository reads log to the console and return `[]`, `null` or `false` on error, so callers
+  cannot tell "empty" from "failed". The log write paths now throw classified errors, and the
+  program cycles read returns `null` for a failed load (as `blockScores` does), but the read
+  functions in the logs repository still swallow errors.
 - Zod is used for forms and MCP tool inputs, but not everywhere: `api/llm.js` and `api/push.js`
   validate by hand, AI responses are parsed with `JSON.parse` and no schema
   (`useAiGenerator.js`, `useExerciseSwap.js`, `useOnboardingActions.js`), and environment variables
@@ -267,7 +312,7 @@ of AGENTS.md.
 
 **Lint and dependencies**
 
-- `npm run lint` has 17 warnings: 13 `react-hooks/exhaustive-deps` and 4
+- `npm run lint` has 13 warnings (2026-11-28): 9 `react-hooks/exhaustive-deps` and 4
   `react-refresh/only-export-components`. Several react-hooks v7 compiler rules are switched off in
   `eslint.config.js` because they were too noisy. There is no boundary lint rule for the layers.
 - The two packages use different Zod majors and have separate lockfiles (`package-lock.json`,
