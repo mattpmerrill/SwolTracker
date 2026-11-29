@@ -63,6 +63,17 @@ describe('OpenAPI doc — SwolTracker app', () => {
     expect(schema.required).toContain('exercise_index');
   });
 
+  it('publishes set_program_cycle as a write:program tool with the cycle limits in its schema', () => {
+    const post = buildDoc().paths['/tools/set_program_cycle'].post as any;
+    expect(post['x-required-scopes']).toEqual(['write:program']);
+    const schema = post.requestBody.content['application/json'].schema;
+    expect(schema.required.sort()).toEqual(['name', 'start_week', 'week_count']);
+    expect(schema.properties.name).toMatchObject({ type: 'string', minLength: 1, maxLength: 80 });
+    expect(schema.properties.goal.maxLength).toBe(200);
+    expect(schema.properties.week_count).toMatchObject({ type: 'integer', minimum: 1, maximum: 12 });
+    expect(schema.properties.start_week).toMatchObject({ type: 'integer', minimum: 1 });
+  });
+
   it('declares AppToolResult + AppToolError + bearerAuth in components', () => {
     const doc = buildDoc();
     expect(doc.components.schemas.AppToolResult).toBeDefined();

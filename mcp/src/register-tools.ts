@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { normalizeExerciseName, getAllCanonicalNames } from "./exercise-normalizer.js";
 import type { createQueryTools } from "./tools/queries.js";
-import type { createActionTools } from "./tools/actions.js";
+import { SetProgramCycleShape, type createActionTools } from "./tools/actions.js";
 import type { createContextTools } from "./tools/context.js";
 import type { createNaturalLanguageTools } from "./tools/natural-language.js";
 import type { createGenerationTools } from "./tools/generation.js";
@@ -287,6 +287,16 @@ export function registerTools(
         ai_generated,
         ai_notes
       );
+      return { content: [{ type: "text", text: result.message }] };
+    }
+  );
+
+  server.tool(
+    "set_program_cycle",
+    "Declare that a contiguous range of program weeks is one named program (a cycle), so the app can show the lifter \"Week 2 of 4\". Call it once after you plan or write more than one week. Call it again with the new length to extend, rename or end the program early. A range that overlaps exactly one existing program updates it in place; overlapping two or more is refused. Returns which weeks still have no workouts.",
+    SetProgramCycleShape,
+    async (params) => {
+      const result = await actions.set_program_cycle(params);
       return { content: [{ type: "text", text: result.message }] };
     }
   );

@@ -12,7 +12,7 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | Web app | `src/` | React 18 + Vite single-page app in JavaScript, Tailwind v4, installable as a PWA (`public/sw.js`, `public/manifest.webmanifest`). Talks to Supabase with the public anon key and the signed-in user's JWT, so RLS applies. |
 | Functions | `api/` | Vercel serverless functions in JavaScript: the LLM proxy (`llm.js`), the in-app coach (`chad.js`), Chad's weekly check-in (`checkin.js` for the browser, `checkin-worker.js` for the Temporal worker), the MCP endpoint and its siblings (`mcp.js`, `mcp/context.js`, `mcp/skill.js`, `mcp/openapi.js`), web push (`push.js`) and the reminder cron (`cron/reminders.js`). Files starting with `_` are shared helpers, not routes. |
 | Worker | `worker/` | Standalone TypeScript package: the Temporal worker that runs Chad's weekly check-in workflow (`coachLoopWorkflow`, one per opted-in user). Not deployed to Vercel; shelved (not running) since 2026-11-02. Its activities only call `/api/checkin-worker` over HTTP. See [ADR-006](decisions/ADR-006-temporal-chad-checkins.md). |
-| MCP package | `mcp/` | TypeScript package with the agent tool kit: 44 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
+| MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
 | Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
 | Database | `migrations/` | Numbered SQL files, `001` to `040`. This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
@@ -130,7 +130,7 @@ check) or `resolveWritableGymId` (membership plus an `owner` or `leader` role in
 `scope-enforcement`, contract tests per tool family).
 
 Scopes are `read`, `write:logs`, `write:program` and `coach`, declared per tool in
-`sdk-adapter.ts`. Of the 44 tools, 24 need `read`, 13 need `write:logs`, 4 need `write:program`,
+`sdk-adapter.ts`. Of the 45 tools, 24 need `read`, 13 need `write:logs`, 5 need `write:program`,
 1 needs `coach` (`send_coach_message`), and 2 meta tools (`normalize_exercise_name`,
 `list_canonical_exercises`) need none. Keys are created by the `create_api_key` RPC: the raw key
 is shown once, only its hash is stored, a user can hold at most 5 active keys, and new keys carry
@@ -405,6 +405,7 @@ All tables have RLS on. Schema history is in `migrations/`; the tables the app u
 | `gyms`, `gym_members`, `gym_equipment` | a gym is a personal training space or a workout group; `gym_members.role` is constrained to `owner`, `admin`, `member`; the app's `leader`, `member` and `independent` group roles are derived by the `get_group_role` RPC; equipment per gym |
 | `user_maxes` (view `current_user_maxes`) | 1RM records with history; the view returns the current value per lift |
 | `workout_programs` | one row per `(gym_id, week_number)`, the week's program as JSONB keyed by day name |
+| `program_cycles` | a named run of program weeks in one gym ("Strength Base", weeks 45 to 48), so the app and agents can say "Week 2 of 4"; migration 045, not applied yet. Cycle math lives in `shared/program-cycle.ts`; the MCP tool `set_program_cycle` writes it with source `agent` |
 | `workout_logs` | one row per set, unique on `(user_id, gym_id, week_number, day_name, exercise_index, set_index)` |
 | `workout_completions` | a day marked done, with `completion_type` (`full` or `partial`) and logged and planned set counts |
 | `missed_days` | days skipped on purpose, with a reason |

@@ -257,3 +257,188 @@ describe('buildContextBundleFromModules integration', () => {
   });
 });
 
+
+describe('current_program: program cycle position', () => {
+  // Friday 2026-10-09 in America/Denver with start date 2026-06-01 is program week 19.
+  const cycleRow = (over: Record<string, unknown> = {}) => ({
+    id: 'c1',
+    gym_id: 'g1',
+    name: 'Strength Base',
+    goal: 'Add 10 lb to squat',
+    start_week: 18,
+    week_count: 4,
+    source: 'agent',
+    ...over,
+  });
+
+  async function loadCurrentProgram(cycles: { data: unknown; error: unknown } | null) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-09T18:00:00Z'));
+    try {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', {
+        data: { program_start_date: '2026-06-01', timezone: 'America/Denver' },
+        error: null,
+      });
+      sb.respond('gym_members.list', { data: [{ gym_id: 'g1', gyms: { name: 'Home' } }], error: null });
+      sb.respond('workout_programs.single', {
+        data: { program_data: { Friday: { focus: 'Pull', exercises: [{ name: 'Row', sets: 3, reps: 8 }] } } },
+        error: null,
+      });
+      if (cycles) sb.respond('program_cycles.list', cycles);
+      const mod = createContextModules().find((m) => m.key === 'current_program')!;
+      const data = (await mod.load({ supabase: sb as any, userId: 'u1' })) as Record<string, unknown>;
+      return { sb, data, summary: mod.summarize(data) };
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('inside a cycle: position, goal and the "Week 2 of 4" sentence', async () => {
+    const { data, summary } = await loadCurrentProgram({ data: [cycleRow()], error: null });
+    expect(data.cycle).toEqual({
+      name: 'Strength Base',
+      goal: 'Add 10 lb to squat',
+      week_in_cycle: 2,
+      week_count: 4,
+      weeks_left: 2,
+      status: 'active',
+    });
+    expect(data).not.toHaveProperty('last_cycle');
+    expect(summary).toBe(
+      'Today: Week 19 (Mon Oct 5 – Sun Oct 11) Friday — Pull, 1 exercises. Week 2 of 4 of "Strength Base".',
+    );
+  });
+
+  it('in the final week of a cycle', async () => {
+    const { data, summary } = await loadCurrentProgram({
+      data: [cycleRow({ start_week: 16, goal: null })],
+      error: null,
+    });
+    expect(data.cycle).toMatchObject({ goal: null, week_in_cycle: 4, week_count: 4, weeks_left: 0, status: 'final_week' });
+    expect(summary).toContain('Week 4 of 4 of "Strength Base" (final week).');
+  });
+
+  it('in no cycle after one ended: last_cycle tells the coach how long ago', async () => {
+    const { data, summary } = await loadCurrentProgram({
+      data: [cycleRow({ start_week: 14 })], // weeks 14 to 17
+      error: null,
+    });
+    expect(data.cycle).toBeNull();
+    expect(data.last_cycle).toEqual({ name: 'Strength Base', week_count: 4, weeks_since_end: 2 });
+    expect(summary).toContain('Last program "Strength Base" ended 2 weeks ago.');
+  });
+
+  it('says "last week" when the cycle ended the week before', async () => {
+    const { summary } = await loadCurrentProgram({ data: [cycleRow({ start_week: 15 })], error: null });
+    expect(summary).toContain('ended last week.');
+  });
+
+  it('with no cycles at all: cycle is null, there is no last_cycle and the summary is unchanged', async () => {
+    const { data, summary } = await loadCurrentProgram({ data: [], error: null });
+    expect(data.cycle).toBeNull();
+    expect(data).not.toHaveProperty('last_cycle');
+    expect(summary).toBe('Today: Week 19 (Mon Oct 5 – Sun Oct 11) Friday — Pull, 1 exercises.');
+  });
+
+  it('an upcoming cycle is not the current position and not a last_cycle', async () => {
+    const { data } = await loadCurrentProgram({ data: [cycleRow({ start_week: 25 })], error: null });
+    expect(data.cycle).toBeNull();
+    expect(data).not.toHaveProperty('last_cycle');
+  });
+
+  it('keeps the rest of the module when the cycles read returns an error', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { data, summary } = await loadCurrentProgram({
+      data: null,
+      error: { code: '42P01', message: 'relation "program_cycles" does not exist' },
+    });
+    expect(data).toMatchObject({ available: true, focus: 'Pull', exercise_count: 1, gym_id: 'g1', cycle: null });
+    expect(data).not.toHaveProperty('last_cycle');
+    expect(summary).toBe('Today: Week 19 (Mon Oct 5 – Sun Oct 11) Friday — Pull, 1 exercises.');
+    // The provider's message could carry SQL; only the code is logged.
+    expect(warn).toHaveBeenCalledWith('program_cycles read failed (42P01)');
+    warn.mockRestore();
+  });
+
+  it('keeps the rest of the module when the cycles read throws', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-09T18:00:00Z'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', { data: { program_start_date: '2026-06-01', timezone: null }, error: null });
+      sb.respond('gym_members.list', { data: [{ gym_id: 'g1', gyms: { name: 'Home' } }], error: null });
+      sb.respond('workout_programs.single', { data: { program_data: {} }, error: null });
+      const from = sb.from.getMockImplementation()!;
+      sb.from.mockImplementation((table: string) => {
+        if (table === 'program_cycles') throw new Error('network down');
+        return from(table);
+      });
+      const mod = createContextModules().find((m) => m.key === 'current_program')!;
+      const data = (await mod.load({ supabase: sb as any, userId: 'u1' })) as Record<string, unknown>;
+      expect(data).toMatchObject({ available: true, rest_day: true, cycle: null });
+    } finally {
+      vi.useRealTimers();
+      warn.mockRestore();
+    }
+  });
+
+  it('adds the cycle fields on the branch with a gym but no program for the week, and the summary names it', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-09T18:00:00Z'));
+    try {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', { data: { program_start_date: '2026-06-01', timezone: null }, error: null });
+      sb.respond('gym_members.list', { data: [{ gym_id: 'g1', gyms: { name: 'Home' } }], error: null });
+      sb.respond('workout_programs.single', { data: null, error: null });
+      sb.respond('program_cycles.list', { data: [cycleRow({ start_week: 14 })], error: null });
+      const mod = createContextModules().find((m) => m.key === 'current_program')!;
+      const data = (await mod.load({ supabase: sb as any, userId: 'u1' })) as Record<string, unknown>;
+      expect(data).toMatchObject({ available: false, cycle: null, last_cycle: { weeks_since_end: 2 } });
+      expect(mod.summarize(data)).toBe('No active program yet. Last program "Strength Base" ended 2 weeks ago.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads only the columns cycleFromRow needs, scoped to the gym', async () => {
+    const { sb } = await loadCurrentProgram({ data: [], error: null });
+    const cycleCalls = sb.calls.filter(([table]) => table === 'program_cycles').map(([, op, args]) => [op, ...args]);
+    expect(cycleCalls).toContainEqual([
+      'select',
+      'id, gym_id, name, goal, start_week, week_count, source',
+    ]);
+    expect(cycleCalls).toContainEqual(['eq', 'gym_id', 'g1']);
+  });
+
+  it('starts the cycles read before the program read finishes (one parallel step)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-09T18:00:00Z'));
+    try {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', { data: { program_start_date: '2026-06-01', timezone: null }, error: null });
+      sb.respond('gym_members.list', { data: [{ gym_id: 'g1', gyms: { name: 'Home' } }], error: null });
+      const order: string[] = [];
+      const from = sb.from.getMockImplementation()!;
+      sb.from.mockImplementation((table: string) => {
+        const chain = from(table);
+        if (table === 'program_cycles') order.push('cycles requested');
+        if (table === 'workout_programs') {
+          chain.single = vi.fn(async () => {
+            // A sequential implementation would only request the cycles after this resolves.
+            for (let i = 0; i < 10; i += 1) await Promise.resolve();
+            order.push('program read done');
+            return { data: null, error: null };
+          });
+        }
+        return chain;
+      });
+      const mod = createContextModules().find((m) => m.key === 'current_program')!;
+      await mod.load({ supabase: sb as any, userId: 'u1' });
+      expect(order).toEqual(['cycles requested', 'program read done']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

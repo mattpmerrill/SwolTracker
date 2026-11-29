@@ -19,6 +19,16 @@ import {
   isValidBlockScore,
   type BlockScore,
 } from "../../../shared/workout-blocks.js";
+import {
+  CYCLE_MAX_WEEKS,
+  CYCLE_MIN_WEEKS,
+  cycleEndWeek,
+  cycleFromRow,
+  findOverlappingCycles,
+  resolveCyclePosition,
+  type ProgramCycle,
+} from "../../../shared/program-cycle.js";
+import { CYCLE_COLUMNS, errorCodeSuffix, oneLine, presentCycle, readGymCycles } from "../program-cycles.js";
 import type { createQueryTools } from "./queries.js";
 
 // ---------------------------------------------------------------------------
@@ -123,6 +133,24 @@ const WeekProgramSchema = z
     { message: `All 7 days (${REQUIRED_DAYS.join(", ")}) must be present` },
   );
 
+// The one definition of set_program_cycle's input. sdk-adapter.ts and register-tools.ts register
+// this shape and the tool parses it again, so a caller that skips the MCP layer (a contract test,
+// a future in-process caller) gets the same trimming and limits. Empty goal becomes null in the tool.
+export const SetProgramCycleShape = {
+  name: z.string().trim().min(1).max(80).describe("Name of the program, e.g. \"Strength Base\" (1-80 characters)"),
+  goal: z.string().trim().max(200).optional().describe("What the program is for (up to 200 characters). Empty clears it."),
+  start_week: z.number().int().min(1).describe("First program week of the program"),
+  week_count: z
+    .number()
+    .int()
+    .min(CYCLE_MIN_WEEKS)
+    .max(CYCLE_MAX_WEEKS)
+    .describe(`How many weeks the program runs (${CYCLE_MIN_WEEKS}-${CYCLE_MAX_WEEKS})`),
+  gym_id: z.string().uuid().optional().describe("Gym ID (defaults to first gym)"),
+};
+const SetProgramCycleSchema = z.object(SetProgramCycleShape);
+export type SetProgramCycleParams = z.input<typeof SetProgramCycleSchema>;
+
 function formatZodIssues(issues: z.ZodIssue[], limit = 5): string {
   return issues
     .slice(0, limit)
@@ -222,6 +250,17 @@ export function createActionTools(
       throw AppError.forbidden("Only the gym owner can save a workout program.");
     }
     throw AppError.notFound("No gym found.");
+  }
+
+  // A group member owns a personal gym too, so requireWritableGym alone would let them write to a
+  // program they do not follow. Joining a group adds no gym_members row in the leader's gym, so the
+  // leader's program has to be checked explicitly.
+  async function requireProgramEditorGym(gymId?: string): Promise<string> {
+    const leader = await queries.resolveLeaderProgramGym();
+    if (leader && (!gymId || gymId === leader.id)) {
+      throw AppError.forbidden(`You follow ${leader.name}'s program. Only the group leader can change it.`);
+    }
+    return requireWritableGym(gymId);
   }
 
   async function resolveWorkoutSlot(gymId?: string, weekNumber?: number, dayName?: string) {
@@ -851,6 +890,147 @@ export function createActionTools(
     };
   }
 
+  /** "Week 47", "Weeks 47 and 48", "Weeks 47, 48 and 50", "Weeks 45 to 48" (runs of three or more). */
+  function describeWeeks(weeks: number[]): string {
+    const parts: string[] = [];
+    for (let i = 0; i < weeks.length; ) {
+      let j = i;
+      while (j + 1 < weeks.length && weeks[j + 1] === weeks[j] + 1) j += 1;
+      if (j - i >= 2) parts.push(`${weeks[i]} to ${weeks[j]}`);
+      else for (let k = i; k <= j; k += 1) parts.push(String(weeks[k]));
+      i = j + 1;
+    }
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
+    return `${weeks.length === 1 ? "Week" : "Weeks"} ${list}`;
+  }
+
+  const CYCLE_SAVE_FAILED =
+    "Could not save the program. Check it with get_program_overview before trying again.";
+
+  // Declares weeks start_week .. start_week + week_count - 1 as one named program. Every write is a
+  // single statement: the client has no transaction, so a range is never "shortened here, inserted
+  // there". The database's exclusion constraint is the last word on overlap.
+  async function set_program_cycle(params: SetProgramCycleParams): Promise<ToolResult> {
+    const gymId = await requireProgramEditorGym(params.gym_id);
+
+    const parsed = SetProgramCycleSchema.safeParse(params);
+    if (!parsed.success) {
+      throw AppError.invalidArgs(`Invalid program cycle: ${formatZodIssues(parsed.error.issues)}`);
+    }
+    const { name, start_week: startWeek, week_count: weekCount } = parsed.data;
+    const goal = parsed.data.goal ? parsed.data.goal : null;
+    const endWeek = startWeek + weekCount - 1;
+
+    let cycles: ProgramCycle[];
+    let programWeeks: Set<number>;
+    let currentWeek: number;
+    try {
+      // The week numbers that already have workouts and the clock are read with the cycles, so
+      // the answer needs no round trip after the write.
+      const [existing, weeks, clock] = await Promise.all([
+        readGymCycles(supabase, gymId),
+        supabase
+          .from("workout_programs")
+          .select("week_number")
+          .eq("gym_id", gymId)
+          .gte("week_number", startWeek)
+          .lte("week_number", endWeek),
+        resolveUserClock(supabase, userId),
+      ]);
+      if (weeks.error) throw weeks.error;
+      cycles = existing;
+      programWeeks = new Set((weeks.data ?? []).map((row: { week_number: number }) => row.week_number));
+      currentWeek = clock.currentWeek;
+    } catch (error) {
+      console.warn(`set_program_cycle read failed${errorCodeSuffix(error)}`);
+      return { success: false, message: "Could not read this gym's programs right now. Nothing was changed; try again.", data: {} };
+    }
+
+    const overlapping = findOverlappingCycles(cycles, startWeek, weekCount);
+    if (overlapping.length > 1) {
+      const listed = overlapping
+        .map((c) => `"${oneLine(c.name)}" (weeks ${c.startWeek} to ${cycleEndWeek(c)})`)
+        .join(", ");
+      throw AppError.conflict(
+        `Weeks ${startWeek} to ${endWeek} overlap ${overlapping.length} programs: ${listed}. ` +
+          "Set each one separately: call set_program_cycle once per program, with that program's own weeks.",
+        { details: { overlapping_cycles: overlapping.map(presentCycle) } },
+      );
+    }
+
+    const target = overlapping[0];
+    // A backfilled cycle was inferred by the migration; the agent has now named it.
+    const request = target
+      ? supabase
+          .from("program_cycles")
+          .update({
+            name,
+            goal,
+            start_week: startWeek,
+            week_count: weekCount,
+            ...(target.source === "backfill" ? { source: "agent" } : {}),
+          })
+          .eq("id", target.id)
+          .eq("gym_id", gymId)
+      : supabase.from("program_cycles").insert({
+          gym_id: gymId,
+          name,
+          goal,
+          start_week: startWeek,
+          week_count: weekCount,
+          source: "agent",
+          created_by: userId,
+        });
+    const { data, error } = await request.select(CYCLE_COLUMNS).single();
+
+    if (error) {
+      // Another writer got in between the read above and this write.
+      if (error.code === "23P01") {
+        throw AppError.conflict(
+          `Weeks ${startWeek} to ${endWeek} now overlap another program in this gym. ` +
+            "Call get_program_overview to see the current programs, then try again.",
+        );
+      }
+      console.warn(`set_program_cycle write failed${errorCodeSuffix(error)}`);
+      return { success: false, message: CYCLE_SAVE_FAILED, data: {} };
+    }
+    const saved = cycleFromRow(data);
+    if (!saved) {
+      console.warn("set_program_cycle: the saved row could not be read back");
+      return { success: false, message: CYCLE_SAVE_FAILED, data: {} };
+    }
+
+    const weekInCycle = resolveCyclePosition([saved], currentWeek).weekInCycle;
+    const weeksWithoutProgram: number[] = [];
+    for (let week = startWeek; week <= endWeek; week += 1) {
+      if (!programWeeks.has(week)) weeksWithoutProgram.push(week);
+    }
+
+    const span = weekCount === 1 ? `week ${startWeek}` : `weeks ${startWeek} to ${endWeek}`;
+    const sentences = [
+      `${target ? "Updated" : "Saved"} "${oneLine(saved.name)}": ${span} (${weekCount} ${weekCount === 1 ? "week" : "weeks"}).`,
+      weekInCycle !== null
+        ? `You are in week ${weekInCycle} of ${weekCount}.`
+        : `The current week (${currentWeek}) is not in it.`,
+      weeksWithoutProgram.length === 0
+        ? "Every week has workouts."
+        : `${describeWeeks(weeksWithoutProgram)} ${weeksWithoutProgram.length === 1 ? "has" : "have"} no workouts yet.`,
+    ];
+
+    return {
+      success: true,
+      message: sentences.join(" "),
+      data: {
+        cycle: presentCycle(saved),
+        action: target ? "updated" : "created",
+        gym_id: gymId,
+        current_week: currentWeek,
+        week_in_cycle: weekInCycle,
+        weeks_without_program: weeksWithoutProgram,
+      },
+    };
+  }
+
   // Shared body of update_program_day and apply_program_days. It delegates the write to
   // save_workout_program so the gym write check, WeekProgramSchema/DaySchema validation and the
   // upsert stay in one place, and it saves once for the whole set of days.
@@ -862,14 +1042,7 @@ export function createActionTools(
     note: string,
     opts: { gymId?: string; guarded: boolean }
   ): Promise<{ gymId: string; applied: string[]; skipped: SkippedDay[]; save: ToolResult | null }> {
-    // A group member owns a personal gym too, so requireWritableGym alone would let them edit a
-    // program they do not follow. Joining a group adds no gym_members row in the leader's gym,
-    // so the leader's program has to be checked explicitly.
-    const leader = await queries.resolveLeaderProgramGym();
-    if (leader && (!opts.gymId || opts.gymId === leader.id)) {
-      throw AppError.forbidden(`You follow ${leader.name}'s program. Only the group leader can change it.`);
-    }
-    const resolvedGymId = await requireWritableGym(opts.gymId);
+    const resolvedGymId = await requireProgramEditorGym(opts.gymId);
 
     const clock = await resolveUserClock(supabase, userId);
     if (weekNumber < clock.currentWeek) {
@@ -1566,6 +1739,7 @@ export function createActionTools(
     update_max,
     delete_max,
     save_workout_program,
+    set_program_cycle,
     update_program_day,
     apply_program_days,
     substitute_equipment_globally,

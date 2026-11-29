@@ -30,6 +30,17 @@ import {
   getDayBlocks,
   type WorkoutBlock,
 } from "../../../shared/workout-blocks.js";
+import { cycleEndWeek, findCycleForWeek, resolveCyclePosition } from "../../../shared/program-cycle.js";
+import {
+  CYCLE_COLUMNS,
+  oneLine,
+  positionLabel,
+  presentCurrentCycle,
+  presentCycle,
+  presentLastCycle,
+  readGymCyclesOrEmpty,
+  weeksAgo,
+} from "../program-cycles.js";
 
 const BLOCK_SCORE_COLUMNS =
   "gym_id, week_number, day_name, block_id, benchmark, score_type, rounds, reps, time_seconds, capped, note";
@@ -599,18 +610,28 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
     const currentWeek = clock.currentWeek;
     const { fields: weekFields, label: weekLabel } = describeWeek(clock, currentWeek);
 
-    const { data: rows } = await supabase
-      .from("workout_programs")
-      .select("week_number, program_data, ai_notes")
-      .eq("gym_id", resolvedGymId)
-      .order("week_number", { ascending: true });
+    const [{ data: rows }, cycles] = await Promise.all([
+      supabase
+        .from("workout_programs")
+        .select("week_number, program_data, ai_notes")
+        .eq("gym_id", resolvedGymId)
+        .order("week_number", { ascending: true }),
+      readGymCyclesOrEmpty(supabase, resolvedGymId, `${CYCLE_COLUMNS}, reviewed_at`),
+    ]);
+
+    const position = resolveCyclePosition(cycles, currentWeek);
+    const current = presentCurrentCycle(position);
+    const cycleData = {
+      cycles: cycles.map((cycle) => ({ ...presentCycle(cycle), reviewed: cycle.reviewedAt !== null })),
+      current_cycle: current && position.cycle ? { id: position.cycle.id, ...current } : null,
+    };
 
     const programs = (rows as WorkoutProgramRow[] | null) ?? [];
     if (programs.length === 0) {
       return {
         success: true,
         message: `No programs found. Currently ${weekLabel}.`,
-        data: { current_week: currentWeek, total_weeks: 0, weeks: [], gym_id: resolvedGymId, ...weekFields },
+        data: { current_week: currentWeek, total_weeks: 0, weeks: [], gym_id: resolvedGymId, ...cycleData, ...weekFields },
       };
     }
 
@@ -634,12 +655,15 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
         dailySummary[dayName] = { focus: day.focus, exercises: day.exercises.length, sets: daySets };
       }
 
+      const cycle = findCycleForWeek(cycles, row.week_number);
       return {
         week_number: row.week_number,
         total_sets: totalSets,
         total_exercises: totalExercises,
         ai_notes: row.ai_notes,
         days: dailySummary,
+        cycle_id: cycle?.id ?? null,
+        week_in_cycle: cycle ? row.week_number - cycle.startWeek + 1 : null,
       };
     });
 
@@ -653,14 +677,26 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
       return `  Week ${w.week_number}: ${w.total_sets} sets, ${w.total_exercises} exercises — ${dayFocuses}${marker}`;
     });
 
+    const last = presentLastCycle(position);
+    const where = current
+      ? `; ${positionLabel(current)} of "${oneLine(current.name)}"`
+      : last
+        ? `; not in a program, "${oneLine(last.name)}" ended ${weeksAgo(last.weeks_since_end)}`
+        : "";
+    const programLines = cycles.map(
+      (cycle) => `  "${oneLine(cycle.name)}": weeks ${cycle.startWeek} to ${cycleEndWeek(cycle)} (${cycle.weekCount})`,
+    );
+    const programsBlock = programLines.length > 0 ? `\nPrograms:\n${programLines.join("\n")}` : "";
+
     return {
       success: true,
-      message: `Program overview (${programs.length} weeks, currently ${weekLabel}):\n${lines.join("\n")}`,
+      message: `Program overview (${programs.length} weeks, currently ${weekLabel}${where}):\n${lines.join("\n")}${programsBlock}`,
       data: {
         current_week: currentWeek,
         total_weeks: programs.length,
         weeks,
         gym_id: resolvedGymId,
+        ...cycleData,
         ...weekFields,
       },
     };

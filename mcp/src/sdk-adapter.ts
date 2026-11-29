@@ -24,7 +24,7 @@ import {
 } from "@bot-native/sdk";
 import { createEventEmitter } from "./bot-native-shim.js";
 import { createQueryTools } from "./tools/queries.js";
-import { createActionTools } from "./tools/actions.js";
+import { createActionTools, SetProgramCycleShape } from "./tools/actions.js";
 import { createContextTools } from "./tools/context.js";
 import { createNaturalLanguageTools } from "./tools/natural-language.js";
 import { createGenerationTools, type LlmCaller } from "./tools/generation.js";
@@ -377,6 +377,15 @@ export function buildApp(supabase: SupabaseClient, deps?: BuildAppDeps): BotNati
       },
       execute: withKit(async (kit, p: any) =>
         kit.actions.save_workout_program(p.gym_id, p.week_number, p.program_data, p.ai_generated, p.ai_notes)),
+    }),
+    defineTool({
+      name: "set_program_cycle",
+      description: "Declare that a contiguous range of program weeks is one named program (a cycle), so the app can show the lifter \"Week 2 of 4\". Call it once after you plan or write more than one week. Call it again with the new length to extend, rename or end the program early. A range that overlaps exactly one existing program updates it in place; overlapping two or more is refused. Returns which weeks still have no workouts.",
+      category: "action",
+      scopes: ["write:program"],
+      schema: SetProgramCycleShape,
+      execute: withKit(async (kit, p: z.input<z.ZodObject<typeof SetProgramCycleShape>>) =>
+        kit.actions.set_program_cycle(p)),
     }),
     defineTool({
       name: "substitute_equipment_globally",
