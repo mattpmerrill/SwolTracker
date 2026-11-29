@@ -93,6 +93,81 @@ describe('resolvePreviousProgram', () => {
   })
 })
 
+// A lifter whose agent wrote every week on its own trained the last weeks in no program. Those weeks are
+// what they did most recently, so they are "the previous program", not the program that ended before them.
+describe('resolvePreviousProgram: weeks in no program after the last program', () => {
+  const range = (first, last) => Array.from({ length: last - first + 1 }, (_, index) => first + index)
+  const ended = cycle({ id: 'old', name: 'Old Block', goal: 'Base', startWeek: 1, weekCount: 4 })
+  const label = (previous) => (previous ? { name: previous.name, cycleId: previous.cycleId, weekNumbers: previous.weeks.map((week) => week.__week) } : null)
+  // makeWeek has no week number, so tag each one to read back which weeks were picked.
+  const tagged = (numbers, make = trained) => Object.fromEntries(numbers.map((week) => [week, { ...make(week), __week: week }]))
+
+  it.each([
+    {
+      name: 'a program only: that program',
+      cycles: [ended], planned: range(1, 4), startWeek: 5,
+      expected: { name: 'Old Block', cycleId: 'old', weekNumbers: [1, 2, 3, 4] },
+    },
+    {
+      name: 'a program, then 8 weeks in none: the last 4 of those weeks, under the neutral name',
+      cycles: [ended], planned: range(1, 12), startWeek: 13,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [9, 10, 11, 12] },
+    },
+    {
+      name: 'weeks in none, then a program: the program',
+      cycles: [cycle({ id: 'new', name: 'New Block', startWeek: 5, weekCount: 4 })], planned: range(1, 8), startWeek: 9,
+      expected: { name: 'New Block', cycleId: 'new', weekNumbers: [5, 6, 7, 8] },
+    },
+    {
+      name: 'a week with no training between is skipped, and the weeks after the program still win',
+      cycles: [ended], planned: [1, 2, 3, 4, 6, 8], restWeeks: [5, 7], startWeek: 9,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [6, 8] },
+    },
+    {
+      name: 'only weeks with no training after the program: the program',
+      cycles: [ended], planned: [1, 2, 3, 4], restWeeks: [5, 6, 7], startWeek: 8,
+      expected: { name: 'Old Block', cycleId: 'old', weekNumbers: [1, 2, 3, 4] },
+    },
+    {
+      name: 'a week at or after the start week never counts',
+      cycles: [ended], planned: range(1, 12), startWeek: 7,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [5, 6] },
+    },
+    {
+      name: 'the start week right after the program: no week between, so the program',
+      cycles: [ended], planned: range(1, 12), startWeek: 5,
+      expected: { name: 'Old Block', cycleId: 'old', weekNumbers: [1, 2, 3, 4] },
+    },
+    {
+      name: 'a first program (nothing planned before the start week): none',
+      cycles: [], planned: range(3, 6), startWeek: 3,
+      expected: null,
+    },
+    {
+      name: 'a program that has not ended yet is not "last", the weeks before the start week are',
+      cycles: [cycle({ id: 'run', startWeek: 5, weekCount: 6 })], planned: range(1, 8), startWeek: 9,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [5, 6, 7, 8] },
+    },
+  ])('$name', ({ cycles, planned, restWeeks = [], startWeek, expected }) => {
+    const workoutProgram = { ...tagged(planned), ...tagged(restWeeks, rest) }
+    expect(label(resolvePreviousProgram({ cycles, workoutProgram, startWeek }))).toEqual(expected)
+  })
+
+  it('still lets a program the caller names win over weeks in no program', () => {
+    const named = cycle({ id: 'named', name: 'Named Block', startWeek: 1, weekCount: 4 })
+    const workoutProgram = tagged(range(1, 12))
+    expect(label(resolvePreviousProgram({ cycle: named, cycles: [named], workoutProgram, startWeek: 13 }))).toEqual({
+      name: 'Named Block', cycleId: 'named', weekNumbers: [1, 2, 3, 4],
+    })
+  })
+
+  it('never reaches back past the program into the weeks before it', () => {
+    const workoutProgram = tagged(range(1, 14))
+    const previous = resolvePreviousProgram({ cycles: [cycle({ id: 'mid', startWeek: 5, weekCount: 4 })], workoutProgram, startWeek: 11 })
+    expect(label(previous).weekNumbers).toEqual([9, 10])
+  })
+})
+
 describe('training days', () => {
   const previousProgram = { weeks: [trained()] }
 

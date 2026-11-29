@@ -71,9 +71,11 @@ function fromCycle(cycle, workoutProgram) {
 /**
  * The program the new one follows, from what the app has in memory:
  *   1. the cycle the caller names (the review and "Program complete" know which one just ended);
- *   2. otherwise the most recent cycle that ended before `startWeek`;
- *   3. otherwise up to the last 4 planned weeks before `startWeek`, under a neutral name (the weeks
- *      were planned one at a time and belong to no program);
+ *   2. otherwise up to the last 4 planned weeks that come after the most recent cycle that ended
+ *      before `startWeek` (or, with no such cycle, any before `startWeek`), under a neutral name:
+ *      weeks planned one at a time belong to no program, and they are what the lifter trained most
+ *      recently, so they win over an older program;
+ *   3. otherwise the most recent cycle that ended before `startWeek`;
  *   4. otherwise null: this is a first program.
  * @returns {{ name: string, goal: string, weeks: object[], weekCount: number, cycleId: string|null } | null}
  */
@@ -86,14 +88,14 @@ export function resolvePreviousProgram({ cycle = null, cycles = [], workoutProgr
     if (cycleEndWeek(candidate) >= startWeek) continue
     if (!latest || cycleEndWeek(candidate) > cycleEndWeek(latest)) latest = candidate
   }
-  if (latest) return fromCycle(latest, workoutProgram)
 
+  const afterLatest = latest ? cycleEndWeek(latest) : 0
   const planned = Object.keys(workoutProgram ?? {})
     .map(Number)
-    .filter((week) => Number.isInteger(week) && week < startWeek && weekHasTraining(workoutProgram[week]))
+    .filter((week) => Number.isInteger(week) && week > afterLatest && week < startWeek && weekHasTraining(workoutProgram[week]))
     .sort((a, b) => a - b)
     .slice(-NEUTRAL_PREVIOUS_MAX_WEEKS)
-  if (planned.length === 0) return null
+  if (planned.length === 0) return latest ? fromCycle(latest, workoutProgram) : null
   return {
     name: NEUTRAL_PREVIOUS_NAME,
     goal: '',

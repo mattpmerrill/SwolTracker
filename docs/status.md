@@ -2,6 +2,18 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**A front door to the whole-program builder (2026-11-29, branch feat/p3-plan-program-entry, task
+P3-FRONTDOOR; not merged, nothing pushed).** A gym owner whose agent writes one week at a time had no
+direct way to plan a whole program, and the builder compared against a program that ended long ago.
+One bullet per item, added as they land.
+- **The previous program is what was trained most recently.** `resolvePreviousProgram`
+  (`programBuilderFlow.js`) used to prefer the most recent cycle that ended before the start week.
+  Planned weeks that come after that cycle and before the start week (weeks in no program) now win:
+  up to the last 4 of them, under the neutral name "Your recent training". Without such weeks the
+  cycle is used as before, and a cycle the caller names (the review sheet, "Program complete") still
+  wins over everything. Weeks with only rest days are skipped; a week at or after the start week
+  never counts.
+
 **Builder polish after the first real run (2026-11-29, branch fix/p3-builder-polish, task P3-POLISH; not
 merged, nothing pushed).** Five defects the first real run showed; one bullet each, added as they land.
 - **No running week in the program name.** The real model named a program "Phase 2 Rebuild & Overload:

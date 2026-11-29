@@ -331,8 +331,10 @@ entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the en
 - **Members** cannot save a program (the server refuses non-owners). The empty state and Settings
   already show a "following the leader" note for members and the week-end card is owner-only; if a
   member still reaches the builder it shows "Your group leader chooses the next program." and no form.
-- **Previous program.** The given cycle's weeks; else the latest cycle that ended before the start
-  week; else the last 4 planned weeks under a neutral name; else none (a first program). Length
+- **Previous program.** The given cycle's weeks; else the last 4 planned weeks that come after the
+  latest cycle that ended before the start week (or any before it when no cycle ended), under a
+  neutral name, because weeks written one at a time are what the lifter trained most recently; else
+  that latest cycle; else none (a first program). Length
   defaults to the previous program's (3 to 12), 4 for a first one, 1 or 2 for a short request.
 - **Start week.** When the entry's start week is the actual current week (an empty week, or a program
   that ended some weeks ago: `nextProgramStartWeek` is `max(end + 1, current week)`), a program that
