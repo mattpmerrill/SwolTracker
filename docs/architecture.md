@@ -247,6 +247,62 @@ The MCP path defaults to `claude` when no provider is set. Typical call from web
 the user id turns on automatic error logging.
 See [ADR-002](decisions/ADR-002-llm-calls-through-api-llm.md).
 
+### Next-program generation (outline, then weeks)
+
+When a program ends, the lifter picks what comes next (build on it, change focus, or deload first)
+and the app writes the next program. It does not ask the model for the whole program in one reply:
+real weeks are 1,500 to 3,000 output tokens each, so a 4-week reply would not fit the 8,000-token
+budget (a 4-week request in production came back empty after exactly 8,000). The engine is three plain
+modules with no UI: `src/lib/programBrief.js` (the validated request), `src/lib/programGeneration.js`
+(the lifter context, the prompts, outline parsing) and `src/lib/programBuilder.js` (the pipeline and
+the save). None is imported by the app yet, so none is in the entry chunk.
+
+```
+brief (programBriefSchema) + context (programContextSchema)
+  1. outline         one `program_outline` request: name, goal, the split over the lifter's training
+                     days, per week a theme and the main-lift loading, the deload week, the accessories
+                     for the whole program. parseOutline checks the week count and the days.
+  2. week 1          one `program_week` request, alone
+  3. weeks 2..n      one `program_week` request each, two at a time, each written from week 1 as a
+                     compact template; every reply goes through parseGeneratedWeek (src/lib/programSchema.js)
+  4. checks          findCopiedWeeks (a week identical to the one before it is written once more with an
+                     instruction not to repeat it), then scoreProgramVariety against the previous program
+  5. save            saveGeneratedProgram -> db.createProgramCycle: the cycle and every weekly row in one
+                     transaction, or nothing
+```
+
+- **Why the prompts are in code.** The old generator read its prompt from the `prompt_templates`
+  table. The live template had no placeholder for the training-history summary, the overload
+  recommendations, the lifter's goals or training days, so that data never reached the model even
+  though the modal showed it to the lifter. Prompts are now pure functions
+  (`buildOutlinePrompt`, `buildWeekPrompt`) and a test pins that every input (goals, training days,
+  equipment, each athlete's maxes, notes, direction, review lines, history, recommendations, the
+  previous program's exercise names) appears in both. The coaching guidance from the old template is
+  kept as it was. The previous program goes in as exercise names plus its last week's main-lift
+  loading, not as JSON. The field limits the prompt quotes are checked against `weekProgramSchema` in a
+  test, so a limit changed in `programSchema.js` fails a test instead of making the prompt wrong.
+- **Validation and retries.** The model call is injected (`llm(requestType, systemPrompt,
+  userPrompt)`; the real one wraps `generateWithLlm`), so the whole pipeline is tested with a scripted
+  fake. A reply that fails validation, or a request that throws, is asked again once; the retry
+  prompt ends with the exact problems of the first reply. A week gets at most 2 requests, 3 when it
+  is a copied week being fixed. Not retried: the daily limit (HTTP 429 whose sentence says "Daily",
+  shown to the lifter as the server wrote it), an expired session and a cancel. A whole run is capped
+  at one request per outline and missing week plus 4 shared spares, so a model that keeps failing
+  cannot spend the day's allowances (20 outlines, 80 weeks) on one click. A failed run returns
+  `weeksDone` and the outline, and `generateProgram({ resume })` generates only what is missing.
+- **Short requests.** A 1- or 2-week request ("just plan my next week") has no outline request; the
+  outline is made in code and the week prompt asks the model to choose the split.
+- **Variety.** The outline prompt keeps the main lifts (the lifts with a recorded max that the last
+  program trained) and asks for mostly new accessories; "more variety" raises that to two thirds. The
+  result carries the `describeVariety` text and level, and the weeks that still repeat the week
+  before. Nothing is regenerated automatically on a low score; the lifter chooses.
+- **Atomic save.** `saveGeneratedProgram` refuses unless the number of weeks equals the brief's
+  `weekCount` and every week passes `weekProgramSchema`, then calls `db.createProgramCycle` once
+  (source `app`). The old per-week saves could leave weeks 1 and 2 saved and fail on week 3, and a
+  second save of an existing week failed silently because the browser has no UPDATE policy on
+  `workout_programs`. Database errors are mapped to sentences for the lifter (not the gym owner, input
+  rejected with the server's message, no connection, expired session).
+
 ## Chad (in-app coach)
 
 Chad is a chat coach inside the app, separate from the user's own agent and the Coach Board. It runs

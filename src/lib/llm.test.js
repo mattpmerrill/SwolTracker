@@ -122,6 +122,41 @@ describe('errors from the server', () => {
     expect(error.errorType).toBe('rate_limit');
   });
 
+  // The lifter used to see 'Failed to generate your workout' for this, because the sentence has
+  // neither "rate limit" nor "429" in it.
+  it.each([
+    'Daily AI generation limit reached (20/day). Try again tomorrow.',
+    'Daily AI program-week limit reached (80/day). Try again tomorrow.',
+  ])('shows the server sentence for the daily allowance: %s', async (sentence) => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(429, { error: sentence })));
+    const error = await generate('program_outline').catch((e) => e);
+    expect(error.errorType).toBe('daily_limit');
+    expect(error.status).toBe(429);
+    expect(error.message).toBe(sentence);
+    expect(error.originalError.message).toBe(sentence);
+  });
+
+  it('keeps the provider rate limit (also a 429) apart from the daily allowance', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(429, { error: 'The AI service is rate limited. Try again shortly.' })));
+    const error = await generate('program_week').catch((e) => e);
+    expect(error.errorType).toBe('rate_limit');
+    expect(error.status).toBe(429);
+    expect(error.message).toBe('Too many requests. Please wait a moment and try again.');
+  });
+
+  it('carries the HTTP status so a caller can tell an expired session from other failures', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(401, { error: 'Invalid or expired token.' })));
+    const error = await generate('program_week').catch((e) => e);
+    expect(error.status).toBe(401);
+  });
+
+  it('has no status when the request never got an answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    const error = await generate('program_week').catch((e) => e);
+    expect(error.status).toBeUndefined();
+    expect(error.originalError.message).toBe('Failed to fetch');
+  });
+
   it('uses the status when the body has no error', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => { throw new Error('not json'); } })));
     const error = await generate('weekly').catch((e) => e);
