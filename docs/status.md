@@ -13,6 +13,11 @@ merged, nothing pushed).** Five defects the first real run showed; one bullet ea
   and goal ("Weeks 13-16", "(Week 45)", "in Weeks 13 to 16"); durations ("8-Week Base"), phases and rep
   schemes ("Phase 2", "5x5") stay. A name that is only a reference becomes "4-week program", a goal
   falls back to the brief's goal. Themes, notes and focus texts are not cleaned.
+- **The preview shows the whole coaching cue.** An exercise note was cut at about 25 characters on a
+  phone (CSS `truncate` in the right-hand column, and a clip at 80 characters), and a lift with a
+  percentage showed no note at all. `describeWeekForPreview` now returns the note apart from the load
+  (percentage or weight), clipped only past 200 characters; the row shows it under the name, full width,
+  wrapping up to 3 lines. Sets x reps stay right-aligned.
 
 **The next-program builder (Phase 3, 2026-11-28, branch feat/p3-builder, tasks P3-BUILDER and
 P3-BUILDER-FINISH; not merged, nothing pushed).** Design: the "Next-program generation" and "The

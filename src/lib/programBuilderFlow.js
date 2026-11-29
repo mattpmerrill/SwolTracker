@@ -605,14 +605,15 @@ function describeLoad(exercise) {
     const high = Math.max(...percentages)
     return low === high ? `${high}%` : `${low}% to ${high}%`
   }
-  if (typeof exercise.weight_lbs === 'number') return `${exercise.weight_lbs} lb`
-  return typeof exercise.note === 'string' ? clipNote(exercise.note) : ''
+  return typeof exercise.weight_lbs === 'number' ? `${exercise.weight_lbs} lb` : ''
 }
 
-// A note can run to 500 characters; the preview is a glance, and the whole note is saved with the week.
-const NOTE_PREVIEW_CHARS = 80
+// The note is the coaching cue and is shown whole, wrapped by the screen. The prompt asks for under
+// 200 characters; a longer one is clipped here so one runaway note cannot flood the preview (the whole
+// note is saved with the week).
+const NOTE_PREVIEW_CHARS = 200
 const clipNote = (note) => {
-  const text = note.trim()
+  const text = typeof note === 'string' ? note.trim() : ''
   return text.length <= NOTE_PREVIEW_CHARS ? text : `${text.slice(0, NOTE_PREVIEW_CHARS - 1).trimEnd()}…`
 }
 
@@ -620,7 +621,7 @@ const clipNote = (note) => {
  * One generated week as rows for the preview. Training days list their exercises; every rest day is
  * folded into one line, and a day the parser filled in as a rest day (the model left it out) is
  * named separately and quietly.
- * @returns {{ days: Array<{ day: string, focus: string, exercises: Array<{ name: string, setsReps: string, load: string }> }>,
+ * @returns {{ days: Array<{ day: string, focus: string, exercises: Array<{ name: string, setsReps: string, load: string, note: string }> }>,
  *   restLine: string, filledLine: string }}
  */
 export function describeWeekForPreview(week, filledRestDays = []) {
@@ -640,6 +641,7 @@ export function describeWeekForPreview(week, filledRestDays = []) {
         name: exercise.name,
         setsReps: `${exercise.sets} x ${exercise.reps}`,
         load: describeLoad(exercise),
+        note: clipNote(exercise.note),
       })),
     })
   }

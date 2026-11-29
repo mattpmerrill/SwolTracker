@@ -42,12 +42,16 @@ function Day({ day }) {
       <ul className="mt-2 space-y-1">
         {day.exercises.map((exercise, index) => (
           // Names repeat in a day (two sets of the same lift as separate rows), so the position is part of the key.
-          <li key={`${exercise.name}-${index}`} className="flex items-baseline justify-between gap-3 text-sm min-w-0">
-            <span className="min-w-0 text-zinc-100">{exercise.name}</span>
-            <span className="shrink-0 text-right text-zinc-300">
-              {exercise.setsReps}
-              {exercise.load && <span className="block text-xs text-zinc-400 max-w-40 sm:max-w-64 truncate">{exercise.load}</span>}
-            </span>
+          <li key={`${exercise.name}-${index}`} className="min-w-0">
+            <div className="flex items-baseline justify-between gap-3 text-sm min-w-0">
+              <span className="min-w-0 text-zinc-100">{exercise.name}</span>
+              <span className="shrink-0 whitespace-nowrap text-right tabular-nums text-zinc-300">
+                {exercise.setsReps}
+                {exercise.load && <span className="block text-xs text-zinc-400">{exercise.load}</span>}
+              </span>
+            </div>
+            {/* The coaching cue wraps under the name, full width, instead of being cut off in the narrow right column. */}
+            {exercise.note && <p className="mt-0.5 text-xs leading-snug text-zinc-400 break-words line-clamp-3">{exercise.note}</p>}
           </li>
         ))}
       </ul>

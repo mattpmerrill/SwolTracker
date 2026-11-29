@@ -645,28 +645,46 @@ describe('the preview', () => {
     const view = describeWeekForPreview(makeWeek(0))
     expect(view.days.map((d) => d.day)).toEqual(['Monday', 'Wednesday', 'Friday'])
     expect(view.days[0]).toMatchObject({ focus: 'Upper Push' })
-    expect(view.days[0].exercises[0]).toEqual({ name: 'Bench Press', setsReps: '3 x 6', load: '70% to 74%' })
-    expect(view.days[0].exercises[1]).toEqual({ name: 'Dumbbell Row', setsReps: '3 x 10', load: 'Controlled tempo' })
+    expect(view.days[0].exercises[0]).toMatchObject({ name: 'Bench Press', setsReps: '3 x 6', load: '70% to 74%' })
+    expect(view.days[0].exercises[1]).toEqual({ name: 'Dumbbell Row', setsReps: '3 x 10', load: '', note: 'Controlled tempo' })
     expect(view.restLine).toBe('Rest: Tue, Thu, Sat, Sun')
     expect(view.filledLine).toBe('')
   })
 
-  it('shows one number for a flat load, a weight, or the note for work without a percentage', () => {
+  it('shows one number for a flat load or a weight, and keeps the note apart from it', () => {
     const week = rest()
     week.Monday = { focus: 'x', exercises: [
       { name: 'A', sets: 3, reps: '5', percentages: [75, 75, 75] },
       { name: 'B', sets: 3, reps: '5', weight_lbs: 45 },
       { name: 'C', sets: 3, reps: 'AMRAP', note: 'Light-moderate DB' },
     ] }
-    expect(describeWeekForPreview(week).days[0].exercises.map((e) => [e.setsReps, e.load])).toEqual([['3 x 5', '75%'], ['3 x 5', '45 lb'], ['3 x AMRAP', 'Light-moderate DB']])
+    expect(describeWeekForPreview(week).days[0].exercises.map((e) => [e.setsReps, e.load, e.note])).toEqual([
+      ['3 x 5', '75%', ''],
+      ['3 x 5', '45 lb', ''],
+      ['3 x AMRAP', '', 'Light-moderate DB'],
+    ])
   })
 
-  it('clips a long note, which is saved whole with the week', () => {
+  // The note is the coaching cue. On the first real run the preview cut it after about 25
+  // characters, and a lift with a percentage showed no cue at all.
+  it('gives the coaching cue of every exercise, also next to a percentage', () => {
     const week = rest()
-    week.Monday = { focus: 'x', exercises: [{ name: 'A', sets: 3, reps: '5', note: 'n'.repeat(500) }] }
-    const { load } = describeWeekForPreview(week).days[0].exercises[0]
-    expect(load).toHaveLength(80)
-    expect(load.endsWith('…')).toBe(true)
+    const cue = 'First week back: 65-68%, stop 2 reps short of failure. Groove the pause and keep bar speed crisp. 3 min rest.'
+    week.Monday = { focus: 'x', exercises: [{ name: 'Bench Press', sets: 4, reps: '6', percentages: [65, 66, 67, 68], note: cue }] }
+    expect(describeWeekForPreview(week).days[0].exercises[0]).toEqual({ name: 'Bench Press', setsReps: '4 x 6', load: '65% to 68%', note: cue })
+  })
+
+  it('keeps a note of the length the prompt asks for whole, and clips only one past it', () => {
+    const week = rest()
+    const normal = 'Bodyweight, stop 2 reps short of failure. Use band assist if needed. Control the way down and pause at the bottom.'
+    week.Monday = { focus: 'x', exercises: [
+      { name: 'A', sets: 3, reps: '5', note: normal },
+      { name: 'B', sets: 3, reps: '5', note: 'n'.repeat(500) },
+    ] }
+    const [kept, clipped] = describeWeekForPreview(week).days[0].exercises
+    expect(kept.note).toBe(normal)
+    expect(clipped.note).toHaveLength(200)
+    expect(clipped.note.endsWith('…')).toBe(true)
   })
 
   it('mentions quietly the days the AI left out and the parser filled in as rest', () => {
