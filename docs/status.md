@@ -151,7 +151,7 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
   week-end review card that pre-fills the next week's generation from skips, notes and overload.
 - Coach Board with Realtime updates, weekly reviews and program updates from the user's agent,
   post-workout notes, and an agent activity log in Settings.
-- The MCP server: 43 tools, four scopes, `SKILL.md`, a context bundle endpoint and a public OpenAPI
+- The MCP server: 45 tools, four scopes, `SKILL.md`, a context bundle endpoint and a public OpenAPI
   document. See the README section "Bring your own AI agent".
 - Offline set logging through a write queue, an installable PWA, and opt-in push reminders sent by a
   daily cron.
@@ -234,7 +234,7 @@ of AGENTS.md.
 - `shared/` is re-exported through thin shims (`mcp/src/week-calc.ts`,
   `mcp/src/exercise-normalizer.ts`, `src/utils/date.js`, `src/utils/e1rm.js`). They work, but the
   names differ from the originals, so the indirection is easy to trip over.
-- `mcp/src/register-tools.ts` registers the same 43 tools a second time for the local stdio server,
+- `mcp/src/register-tools.ts` registers the same 45 tools a second time for the local stdio server,
   without scopes. The production path is `sdk-adapter.ts` only.
 
 **Data access and validation**
