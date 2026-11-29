@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { PROGRAM_DAYS } from '../../shared/checkin-contract'
 import { exerciseIdentityKey } from '../../shared/exercises'
 import { collectProgramExercises } from '../../shared/program-variety'
-import { restDay } from './programSchema'
+import { FIELD_LIMITS, parseJsonObject, restDay } from './programSchema'
 import { PROGRAM_GOAL_MAX, SHORT_PROGRAM_MAX_WEEKS } from './programBrief'
 
 /**
@@ -17,21 +17,6 @@ import { PROGRAM_GOAL_MAX, SHORT_PROGRAM_MAX_WEEKS } from './programBrief'
  * reply is 1,500 to 3,000 tokens, far under the budget). The pipeline that sends them is
  * programBuilder.js.
  */
-
-// The limits the week rules in the prompt quote. programSchema.js enforces the same numbers but does
-// not export them; programGeneration.test.js checks each one against weekProgramSchema, so a change
-// there fails a test instead of silently making the prompt wrong.
-export const FIELD_LIMITS = Object.freeze({
-  repsChars: 16,
-  nameChars: 100,
-  muscleGroupsChars: 120,
-  noteChars: 500,
-  focusChars: 80,
-  exercisesPerDay: 50,
-  setsMax: 20,
-  percentMin: 1,
-  percentMax: 200,
-})
 
 // The program name and goal end up in program_cycles (name 1..80, goal at most 200: migration 045).
 export const OUTLINE_LIMITS = Object.freeze({
@@ -168,21 +153,6 @@ const MAX_ISSUES = 5
 
 const issueLines = (issues) => issues.slice(0, MAX_ISSUES).map((i) => `${i.path.join('.') || '<root>'}: ${i.message}`)
 
-// Same repairs as parseGeneratedWeek (programSchema.js does not export them): fences anywhere, then
-// the outermost braces, which drops prose around the object.
-function extractJsonObject(text) {
-  const cleaned = typeof text === 'string' ? text.replace(/```(?:json)?/gi, '').trim() : ''
-  if (!cleaned) return { error: 'empty', issues: ['The reply was empty.'] }
-  const first = cleaned.indexOf('{')
-  const last = cleaned.lastIndexOf('}')
-  if (first === -1 || last <= first) return { error: 'not_json', issues: ['The reply has no JSON object.'] }
-  try {
-    return { value: JSON.parse(cleaned.slice(first, last + 1)) }
-  } catch (error) {
-    return { error: 'not_json', issues: [`The reply is not valid JSON: ${error.message}`] }
-  }
-}
-
 /**
  * The checks on an outline object that a schema cannot make: how many weeks, and which days.
  * `weekCount` and `trainingDays` come from the brief and the profile. Returns `null` when fine.
@@ -233,7 +203,7 @@ export function validateOutline(value, options) {
  * @returns {{ ok: true, outline: object } | { ok: false, reason: 'empty' | 'not_json' | 'invalid' | 'wrong_week_count' | 'wrong_training_days', issues: string[] }}
  */
 export function parseOutline(text, options) {
-  const extracted = extractJsonObject(text)
+  const extracted = parseJsonObject(text)
   if (extracted.error) return { ok: false, reason: extracted.error, issues: extracted.issues }
   return validateOutline(extracted.value, options)
 }
@@ -255,9 +225,10 @@ export function buildShortOutline(brief, context) {
       deload,
     }
   })
-  const last = brief.startWeek + brief.weekCount - 1
   return {
-    name: brief.weekCount === 1 ? `Week ${brief.startWeek} plan` : `Weeks ${brief.startWeek}-${last} plan`,
+    // No running week number in the name: the app never shows one to the lifter (a program week is
+    // "Week 2 of 4" or a date range), and a name like "Week 45 plan" would be the one place it did.
+    name: brief.weekCount === 1 ? 'One-week plan' : 'Two-week plan',
     goal: resolveGoal(brief, context),
     split: [],
     weeks,

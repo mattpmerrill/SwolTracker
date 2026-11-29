@@ -13,7 +13,7 @@ import {
   resolveProviderWithFallback,
 } from './_llm-core.js';
 import { setCorsHeaders } from './_mcp-shared.js';
-import { isPromptTooLarge, publicLlmError, rateLimitFor } from './_llm-guard.js';
+import { DAILY_LIMIT_CODE, isPromptTooLarge, publicLlmError, rateLimitFor } from './_llm-guard.js';
 import { captureException, initSentry } from './_sentry.js';
 
 initSentry();
@@ -109,7 +109,7 @@ export default async function handler(req, res) {
     });
 
     if (allowed === false) {
-      return res.status(429).json({ error: limit.message });
+      return res.status(429).json({ error: limit.message, code: DAILY_LIMIT_CODE });
     }
 
     // Per-provider model override from app_settings (request-scoped — never mutate

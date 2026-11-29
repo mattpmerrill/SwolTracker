@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
 import { supabase, db } from '../lib/supabase';
+import ProgramBuilderHost from './Program/ProgramBuilderHost';
 
 // Modals render null while closed, so mount-on-open + lazy keeps them out of
 // the entry chunk without changing close behavior. Each loads once, on demand.
@@ -8,7 +9,6 @@ const AgentChatPanel = lazy(() => import('./AgentChat/AgentChatPanel'));
 const ChadPanel = lazy(() => import('./Chad/ChadPanel'));
 const SettingsModal = lazy(() => import('./Modals/SettingsModal'));
 const EquipmentModal = lazy(() => import('./Modals/EquipmentModal'));
-const AiGeneratorModal = lazy(() => import('./Modals/AiGeneratorModal'));
 const AddLiftModal = lazy(() => import('./Maxes/AddLiftModal'));
 const ProfileArea = lazy(() => import('./Profile/ProfileArea'));
 const AdminArea = lazy(() => import('./admin/AdminArea'));
@@ -31,7 +31,7 @@ export default function AppModals({
   chad,               // hook-returned object from useChadChat
   settings,           // { isOpen, onClose, ...settingsProps }
   equipment,          // { isOpen, name, onNameChange, onAdd, onClose }
-  aiGenerator,        // full aiGen prop bundle
+  programBuilder,     // { entry, onClose, ...the lifter's program data } for ProgramBuilderHost
   addLift,            // { isOpen, name, weight, onNameChange, onWeightChange, onAdd, onClose }
   admin,              // { isOpen, onClose }
   profile,            // profileArea props (or null)
@@ -87,11 +87,8 @@ export default function AppModals({
         </Suspense>
       )}
 
-      {aiGenerator.isOpen && (
-        <Suspense fallback={<OverlayFallback />}>
-          <AiGeneratorModal {...aiGenerator} />
-        </Suspense>
-      )}
+      {/* Renders nothing until an entry point sets `entry`; it has its own lazy chunk and fallback. */}
+      <ProgramBuilderHost {...programBuilder} />
 
       {addLift.isOpen && (
         <Suspense fallback={<OverlayFallback />}>

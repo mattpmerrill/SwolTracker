@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
-import { Loader2, RefreshCw, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Loader2, RefreshCw, X } from 'lucide-react';
 import { useProgram } from '../../contexts';
 import { REVIEW_STATUS, useProgramReviewData } from '../../hooks/useProgramReviewData';
 
@@ -35,11 +35,19 @@ function To() {
   );
 }
 
-// "+15 lb" / "-10 lb" / "no change": the sign is in the text, so color is never the only signal.
-function changeText(change) {
-  if (change > 0) return `+${change} lb`;
-  if (change < 0) return `\u2212${-change} lb`;
-  return 'No change';
+// "+15 lb" / "-10 lb" / "no change": the sign is in the text and an arrow sits beside it, so color is
+// never the only signal. A drop is amber, not red: a lower estimate is information (a lighter block, a
+// deload), not an error.
+function Change({ change }) {
+  if (change === 0) return <span className="ml-2 font-semibold text-zinc-300">No change</span>;
+  const up = change > 0;
+  const Arrow = up ? ArrowUp : ArrowDown;
+  return (
+    <span className={`ml-2 inline-flex items-center gap-0.5 font-semibold ${up ? 'text-green-400' : 'text-amber-300'}`}>
+      <Arrow aria-hidden="true" className="w-3.5 h-3.5" />
+      {up ? `+${change} lb` : `\u2212${-change} lb`}
+    </span>
+  );
 }
 
 function Sessions({ review }) {
@@ -87,20 +95,23 @@ function Lifts({ review }) {
   return (
     <Section title="Main lifts, estimated 1RM">
       {review.lifts.length > 0 ? (
-        <ul className="space-y-3">
-          {review.lifts.map((lift) => (
-            <li key={lift.lift}>
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate text-sm font-semibold text-white">{lift.lift}</span>
-                <span className="shrink-0 text-sm text-zinc-200">
-                  {lift.firstE1rm}<To />{lift.lastE1rm} lb
-                  <span className="ml-2 font-semibold text-white">{changeText(lift.change)}</span>
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400">{lift.firstLabel} to {lift.lastLabel}</p>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="-mt-1 mb-3 text-xs text-zinc-400">{review.liftsExplanation}</p>
+          <ul className="space-y-3">
+            {review.lifts.map((lift) => (
+              <li key={lift.lift}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate text-sm font-semibold text-white">{lift.lift}</span>
+                  <span className="shrink-0 text-sm text-zinc-200">
+                    {lift.firstE1rm}<To />{lift.lastE1rm} lb
+                    <Change change={lift.change} />
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-400">{lift.firstLabel} to {lift.lastLabel}</p>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : (
         <p className="text-sm text-zinc-400">{review.liftsNote}</p>
       )}

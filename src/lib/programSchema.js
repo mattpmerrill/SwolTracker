@@ -23,6 +23,27 @@ const MUSCLE_MAX = 120
 const NOTE_MAX = 500
 const FOCUS_MAX = 80
 const COACH_NOTES_MAX = 1500
+const EXERCISES_PER_DAY_MAX = 50
+const SETS_MAX = 20
+const PERCENT_MIN = 1
+const PERCENT_MAX = 200
+
+/**
+ * The limits of a week, in one place. The schema below enforces them and the generation prompts
+ * (programGeneration.js) quote them to the model, so a number cannot be right in one and stale in
+ * the other. Not used for the limits that only the schema needs (coach notes, weight).
+ */
+export const FIELD_LIMITS = Object.freeze({
+  repsChars: REPS_MAX,
+  nameChars: NAME_MAX,
+  muscleGroupsChars: MUSCLE_MAX,
+  noteChars: NOTE_MAX,
+  focusChars: FOCUS_MAX,
+  exercisesPerDay: EXERCISES_PER_DAY_MAX,
+  setsMax: SETS_MAX,
+  percentMin: PERCENT_MIN,
+  percentMax: PERCENT_MAX,
+})
 const WEIGHT_MAX = 2000
 
 /** The shape the app already uses for a day off (scripts/demo-seed.mjs, src/lib/programOverview.test.js). */
@@ -36,12 +57,12 @@ const maxUnits = (max, message = tooLong(max)) => (schema) => schema.refine((s) 
 
 const exerciseSchema = z.object({
   name: maxUnits(NAME_MAX)(z.string({ error: 'must be text' }).min(1, 'is required')),
-  sets: z.number({ error: 'must be a whole number from 1 to 20' }).int().positive().max(20, 'must be at most 20'),
+  sets: z.number({ error: `must be a whole number from 1 to ${SETS_MAX}` }).int().positive().max(SETS_MAX, `must be at most ${SETS_MAX}`),
   // Text, not a number: "5" is valid, 5 is not. Warm-up schemes belong in `note`.
   reps: maxUnits(REPS_MAX, `${tooLong(REPS_MAX)}; put warm-up schemes and cues in note`)(
     z.string({ error: 'must be text such as "8-10" (a number is not accepted)' }).min(1, 'is required'),
   ),
-  percentages: z.array(z.number().int().min(1).max(200)).max(20).nullable().optional(),
+  percentages: z.array(z.number().int().min(PERCENT_MIN).max(PERCENT_MAX)).max(SETS_MAX).nullable().optional(),
   muscleGroups: maxUnits(MUSCLE_MAX)(z.string()).optional(),
   weight_lbs: z.number().nonnegative().max(WEIGHT_MAX).optional(),
   note: maxUnits(NOTE_MAX)(z.string()).optional(),
@@ -66,7 +87,7 @@ export const programDaySchema = z
     {
       focus: maxUnits(FOCUS_MAX)(z.string()).optional(),
       coach_notes: maxUnits(COACH_NOTES_MAX)(z.string()).optional(),
-      exercises: z.array(exerciseSchema, { error: 'must be a list of exercises (use [] for a rest day)' }).max(50),
+      exercises: z.array(exerciseSchema, { error: 'must be a list of exercises (use [] for a rest day)' }).max(EXERCISES_PER_DAY_MAX),
       blocks: z.array(blockSchema).max(10).optional(),
     },
     { error: 'must be an object with focus and exercises' },
@@ -138,6 +159,24 @@ function outermostObject(text) {
   return first === -1 || last <= first ? null : text.slice(first, last + 1)
 }
 
+/**
+ * The one reader of a model reply that should hold a JSON object (a week here, the outline in
+ * programGeneration.js), so both repair and report a reply the same way. Repairs only fences and
+ * prose around the object. Never throws.
+ * @returns {{ value: unknown } | { error: 'empty' | 'not_json', issues: string[] }}
+ */
+export function parseJsonObject(text) {
+  const cleaned = typeof text === 'string' ? stripFences(text) : ''
+  if (!cleaned) return { error: 'empty', issues: ['The reply was empty.'] }
+  const json = outermostObject(cleaned)
+  if (!json) return { error: 'not_json', issues: ['The reply has no JSON object.'] }
+  try {
+    return { value: JSON.parse(json) }
+  } catch (error) {
+    return { error: 'not_json', issues: [`The reply is not valid JSON: ${error.message}`] }
+  }
+}
+
 const hasExercises = (day) => isPlainObject(day) && Array.isArray(day.exercises) && day.exercises.length > 0
 
 function resolveTrainingDays(trainingDays) {
@@ -167,19 +206,10 @@ function resolveTrainingDays(trainingDays) {
  *   | { ok: false, reason: 'empty' | 'not_json' | 'invalid' | 'missing_training_day', issues: string[] }}
  */
 export function parseGeneratedWeek(text, options = {}) {
-  const cleaned = typeof text === 'string' ? stripFences(text) : ''
-  if (!cleaned) return { ok: false, reason: 'empty', issues: ['The reply was empty.'] }
-  const json = outermostObject(cleaned)
-  if (!json) return { ok: false, reason: 'not_json', issues: ['The reply has no JSON object.'] }
+  const extracted = parseJsonObject(text)
+  if (extracted.error) return { ok: false, reason: extracted.error, issues: extracted.issues }
 
-  let parsed
-  try {
-    parsed = JSON.parse(json)
-  } catch (error) {
-    return { ok: false, reason: 'not_json', issues: [`The reply is not valid JSON: ${error.message}`] }
-  }
-
-  let week = parsed
+  let week = extracted.value
   const keys = Object.keys(week)
   if (keys.length === 1 && WEEK_WRAPPER_KEY_RE.test(keys[0]) && isPlainObject(week[keys[0]])) {
     week = week[keys[0]]

@@ -71,7 +71,8 @@ the code is arranged and how new code should be placed.
   `AuthenticatedShell.jsx`.
 - **Hooks** (`src/hooks/`) own feature behavior: `useAppBootstrap` (initial load), `useSession`,
   `useAppNavigation`, `useWorkoutLogger` (set logging, completion, missed days, offline queueing),
-  `useAiGenerator` and `useExerciseSwap` (LLM flows), `useMaxesActions`, `useProfileActions`,
+  `useProgramBuilder` (the next-program builder; its launcher, `useProgramBuilderLauncher`, is the only
+  part in the entry chunk) and `useExerciseSwap` (LLM flows), `useMaxesActions`, `useProfileActions`,
   `useBuddyActions`, `useAgentChat` (Coach Board), `useAgentOnboarding`, `useSimpleOnboarding`,
   `useOnboardingActions`, `useOfflineSync`, `useOverloadRecommendations` (loads once per
   finished day, not per set tap) and `useAdmin`.
@@ -255,7 +256,7 @@ real weeks are 1,500 to 3,000 output tokens each, so a 4-week reply would not fi
 budget (a 4-week request in production came back empty after exactly 8,000). The engine is three plain
 modules with no UI: `src/lib/programBrief.js` (the validated request), `src/lib/programGeneration.js`
 (the lifter context, the prompts, outline parsing) and `src/lib/programBuilder.js` (the pipeline and
-the save). None is imported by the app yet, so none is in the entry chunk.
+the save). The builder (next subsection) is the only caller, and loads them in its own chunk.
 
 ```
 brief (programBriefSchema) + context (programContextSchema)
@@ -302,6 +303,81 @@ brief (programBriefSchema) + context (programContextSchema)
   second save of an existing week failed silently because the browser has no UPDATE policy on
   `workout_programs`. Database errors are mapped to sentences for the lifter (not the gym owner, input
   rejected with the server's message, no connection, expired session).
+
+### The next-program builder (the only in-app generator)
+
+The screen flow on top of the engine. It replaces `AiGeneratorModal` and `useAiGenerator`, which are
+deleted. The in-app generator no longer reads the `multi_week_workout_generator` prompt template; the
+template and the admin prompt editor stay, because the MCP server and admins still use templates. The
+onboarding generator (`handleGenerateOnboardingWorkout`) is a separate path and is unchanged.
+
+```
+entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the entry arguments, focus return)
+  -> ProgramBuilderHost (entry chunk) -> lazy ProgramBuilder chunk:
+     ProgramBuilder.jsx + builder/*.jsx   thin screens: setup, generating, preview, failure, questions
+     useProgramBuilder.js                 React glue only: state, latest inputs, cleanup
+     programBuilderController.js          effects: context, provider, run, stop, redo, save
+     programBuilderState.js               the reducer: setup > generating > preview > saving > saved,
+                                          failed, cancelled; stale replies are ignored by run id
+     programBuilderFlow.js                every decision in words: previous program, context, defaults,
+                                          what saving replaces, progress and preview text
+     programBrief / programGeneration / programBuilder   the engine
+```
+
+- **Entry points** (all call `programBuilder.open(startWeek, options)`): "Plan your next program" in the
+  review sheet and in the Program complete state (the cycle is the previous program; the review's
+  lines, `reviewLinesFor`, go to the prompt), the empty week and the week-end card (1 week), and
+  Settings (1 week). Focus returns to the button that opened it.
+- **Members** cannot save a program (the server refuses non-owners). The empty state and Settings
+  already show a "following the leader" note for members and the week-end card is owner-only; if a
+  member still reaches the builder it shows "Your group leader chooses the next program." and no form.
+- **Previous program.** The given cycle's weeks; else the latest cycle that ended before the start
+  week; else the last 4 planned weeks under a neutral name; else none (a first program). Length
+  defaults to the previous program's (3 to 12), 4 for a first one, 1 or 2 for a short request.
+- **Start week.** When the entry's start week is the actual current week (an empty week, or a program
+  that ended some weeks ago: `nextProgramStartWeek` is `max(end + 1, current week)`), a program that
+  starts on that Monday would waste days that are already gone. The setup screen then offers "This
+  week (Nov 23 to 29)" and "Next week (Nov 30 to Dec 6)" (`describeStartChoice`). The default is next
+  week from Thursday on (`isLateInWeek`, the day list of the week-end prompt, with the day name from
+  the same `getTodayDayName()` call the workout screen makes) or when this week already has workouts;
+  otherwise this week. A 1- or 2-week request keeps "this week" (the lifter asked for it) unless this
+  week has workouts, and still shows the choice. An entry that already points at a future week shows no
+  choice. The chosen week is `brief.startWeek`, so the dates under the length stepper, the preview's
+  week tabs, `describeTargetRange`, the save, the saved toast and the week shown afterwards all follow
+  it; changing it after a preview exists discards the preview like any other change to the request.
+- **What saving replaces.** `create_program_cycle` (migration 045) overwrites every weekly row in the
+  range (upsert on gym and week), ends a program that starts before the range at the week before it,
+  and supersedes (removes the program record of) any program that starts inside the range; the weeks
+  of a program that extends past the range stay planned but are no longer part of a program.
+  `describeTargetRange` lists the planned weeks and the programs by name and the builder asks before
+  saving. When the range includes this week or an earlier week that has workouts, a second question
+  says that logged workouts stay saved but no longer line up with the new workouts.
+- **The two confirmations** (`describeConfirmation` owns the words). Step 1, "Replace what is
+  planned?": the first line says what is replaced (for example "The workouts already planned for 2 of
+  these 4 weeks will be replaced."), then the programs that are cut or removed, then "<name> will cover
+  <dates>."; buttons "Continue" (or "Save program" when it is the only step) and "Go back". Step 2,
+  "Your logged workouts will not match": the same first line, then "This includes the week of Nov 23,
+  which has workouts already. Sessions you logged in it stay saved, but they will no longer match the
+  new workouts."; buttons "Save anyway" and "Go back".
+- **The failure screen** shows the engine's sentence without its trailing "Try again." (the button under
+  it says that); the engine's own messages are unchanged for the redo of one week. No button for the
+  daily allowance or a request refused before anything was sent.
+- **The week tabs** scroll sideways; the edge that hides weeks fades (`describeScrollEdges`) and the
+  selected tab is scrolled into view (`scrollLeftToReveal`).
+- **Model.** The builder uses the configured provider's `weekly` model through `/api/llm` (no model is
+  chosen in the builder); by the owner's decision of 2026-11-28 that is currently OpenRouter's
+  auto-router. Which model answers is therefore not fixed by this code.
+- **Closing.** Closing during a run or over an unsaved preview asks "Discard this program?". "Stop"
+  aborts the request through the `signal` argument of `generateWithLlm` (a cancel, never a timeout, and
+  not logged). A late reply from a stopped run, or a week redone twice, is ignored by id.
+- **Usage logging.** The builder logs nothing about usage itself: `/api/llm` records every request it
+  serves (success or failure, tokens, model), so a browser-side log would count each request twice.
+  Errors go to `error_logs` through `logError`, never awaited.
+- **Lazy loading.** The entry chunk holds only the launcher and `ProgramBuilderHost`; the engine, the
+  screens and the flow modules are one chunk fetched when the builder first opens.
+- **The 429 for the daily allowance** now carries `code: 'daily_limit'` (api/_llm-guard.js); the
+  browser classifies by that code first and keeps the sentence match only as a fallback for an older
+  server.
 
 ## Chad (in-app coach)
 
@@ -590,9 +666,8 @@ one more week".
   (`db.markProgramCycleReviewed`, then `applyProgramCycles`), after the review has loaded; a failed
   mark is logged and nothing else. Once the final week has come, the owner's "Plan your next
   program" (a member sees who chooses instead) calls the `onPlanNextProgram` prop;
-  `AuthenticatedShell` points it at the existing generator for now (4 weeks, from the week after the
-  program, or from this week when that is already past), and the program builder is meant to
-  replace that one line.
+  `AuthenticatedShell` opens the program builder with that cycle as the previous program, from the
+  week after it (or this week when that is already past), with the review's lines for the prompt.
 
 ## Coach Board
 

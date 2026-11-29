@@ -234,9 +234,10 @@ export default function WorkoutScreen({
   const programReview = useProgramReviewLauncher();
   const onWrapUpCycle = wrapUp.decision.cycle;
   const planNextFromReview = (payload) => {
-    // The generator opens next and takes focus itself, so the review does not give it back.
-    programReview.close({ restoreFocus: false });
-    onPlanNextProgram?.(payload);
+    // The builder opens next and takes focus itself, so the review does not give it back; it hands the
+    // button that opened the review to the builder, which returns focus there when it closes.
+    const opener = programReview.close({ restoreFocus: false });
+    onPlanNextProgram?.({ ...payload, opener });
   };
   const isViewingCurrentWeek = currentWeek === actualCurrentWeek;
 
@@ -306,7 +307,7 @@ export default function WorkoutScreen({
         <ProgramCompleteState
           model={wrapUp.complete}
           onReview={(opener) => programReview.open(onWrapUpCycle, opener)}
-          onPlanNext={() => onPlanNextProgram?.({ cycle: onWrapUpCycle, review: null })}
+          onPlanNext={(event) => onPlanNextProgram?.({ cycle: onWrapUpCycle, review: null, opener: event?.currentTarget })}
         />
       )}
 
@@ -315,7 +316,7 @@ export default function WorkoutScreen({
           weekRange={weekDateRange(programStartDate, currentWeek)}
           groupRole={groupRole}
           groupLeader={groupLeader}
-          onGenerateWorkout={() => onGenerateWorkout(currentWeek, { weekCount: 1 })}
+          onGenerateWorkout={(event) => onGenerateWorkout(currentWeek, { weekCount: 1, opener: event?.currentTarget })}
           onGoToCurrentWeek={onGoToCurrentWeek}
         />
       )}
@@ -488,9 +489,10 @@ export default function WorkoutScreen({
             summary={weekEndSummary}
             overloadCount={overloadCount}
             hasAgentKey={hasAgentKey}
-            onReviewAndGenerate={() => onGenerateWorkout(nextProgramWeek, {
+            onReviewAndGenerate={(event) => onGenerateWorkout(nextProgramWeek, {
               weekCount: 1,
               notes: weekEndNotes,
+              opener: event?.currentTarget,
             })}
             onAskCoach={handleAskCoachForNextWeek}
             onDismiss={() => setDismissedWeekEndReview(nextProgramWeek)}

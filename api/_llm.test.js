@@ -139,6 +139,8 @@ describe('rate limits per operation', () => {
     const res = await call(base({ requestType: 'program_week' }));
     expect(res.statusCode).toBe(429);
     expect(res.body.error).toMatch(/80\/day/);
+    // The browser tells this 429 from the provider's own rate limit by the code, not the sentence.
+    expect(res.body.code).toBe('daily_limit');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
