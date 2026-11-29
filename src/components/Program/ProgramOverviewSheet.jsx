@@ -236,9 +236,11 @@ export default function ProgramOverviewSheet({
             <X aria-hidden="true" className="w-5 h-5" />
           </button>
         </div>
+        {/* The loud action stays under the header instead of in the list: the list scrolls to this week
+            when it opens, which would take a button at its top out of sight. */}
+        {plan.placement === 'top' && <div className="px-4 py-3 shrink-0 border-b border-zinc-800">{planBlock}</div>}
         {/* The bottom padding adds the home-indicator inset, so the last row can scroll clear of the screen edge. */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3">
-          {plan.placement === 'top' && planBlock}
           {!cycles?.length && <p className="text-sm text-zinc-400">{emptyNote}</p>}
           {groups.length === 0 && <p className="text-sm text-zinc-500">No weeks have been planned yet.</p>}
           {groups.map((group) => (

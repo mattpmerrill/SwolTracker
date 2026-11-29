@@ -11,7 +11,8 @@ One bullet per item, added as they land.
   one button that opens the builder at the current week, so the setup's "This week / Next week" choice
   appears and no program is named (the previous program is what resolvePreviousProgram finds). Not on
   a program: "Plan a program" (or "Plan your next program" when one starts later), a full-width orange
-  button above the list. Inside a program: "Plan your next program" as a quiet button below the list.
+  button in a band under the header, outside the scrolling list (the sheet opens scrolled to this
+  week, which hid a button placed at the top of the list; seen in the browser). Inside a program: "Plan your next program" as a quiet button below the list.
   A member sees "Your group leader chooses the next program." in the same place instead. When the
   programs could not be read the sheet cannot say whether one is running, so the owner gets the quiet
   button at the bottom. Opening the builder closes the sheet; focus goes back to "See the whole
