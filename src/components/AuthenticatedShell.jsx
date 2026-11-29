@@ -59,6 +59,8 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
     currentDay,
     setCurrentDay,
     actualCurrentWeek,
+    programCycles,
+    programCyclesLoaded,
     addEquipment,
     removeEquipment,
     goToPreviousWeek,
@@ -309,17 +311,27 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             currentDay,
             actualCurrentWeek,
             programStartDate,
+            programCycles,
+            programCyclesLoaded,
             user,
             groupRole,
             groupLeader,
             groupMembers,
             gymId,
-            exerciseLogSize: Object.keys(exerciseLog).length,
             completedWorkoutCount: totalCompletedWorkouts,
             onPreviousWeek: goToPreviousWeek,
             onNextWeek: goToNextWeek,
             onDayChange: setCurrentDay,
             onGoToCurrentWeek: goToCurrentWeek,
+            // From the program overview: the current week lands on today, any other on its Monday.
+            onSelectWeek: (week) => {
+              if (week === actualCurrentWeek) {
+                goToCurrentWeek();
+                return;
+              }
+              setCurrentWeek(week);
+              setCurrentDay('Monday');
+            },
             onGenerateWorkout: aiGen.openAiGenerator,
             isSetLogged,
             onLogSet: handleLogSet,

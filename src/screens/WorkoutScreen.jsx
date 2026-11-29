@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOverloadRecommendations } from '../hooks/useOverloadRecommendations';
 import {
   shouldPromptWeekEndReview,
@@ -8,13 +7,13 @@ import {
 } from '../lib/programContinuity';
 import { getWeekSessionNotes } from '../lib/sessionNotes';
 import { buildSquadStatuses } from '../lib/squadStatus';
+import { buildProgramStrip } from '../lib/programOverview';
 import { getWeekDates, getTodayDayName } from '../utils/date';
+import { weekDateRange } from '../utils/programWeekLabel';
 import { unlockRestAudio } from '../utils/restCue';
 import { buildDaySections } from '../utils/workoutBlocks';
 import { dayHasLoggedSet, getCoachNotes } from '../utils/blockScoreEntry';
 import {
-  WeekSelector,
-  DaySelector,
   WorkoutFocus,
   ExerciseCard,
   CoachNotesCard,
@@ -25,6 +24,7 @@ import {
   WeekEndReviewCard,
   SquadStrip,
 } from '../components/Workout';
+import { ProgramStrip } from '../components/Program';
 import CoachNoteCard from '../components/AgentChat/CoachNoteCard';
 import CoachBoardEntry from '../components/AgentChat/CoachBoardEntry';
 import ChadEntry from '../components/Chad/ChadEntry';
@@ -42,6 +42,8 @@ export default function WorkoutScreen({
   currentDay,
   actualCurrentWeek,
   programStartDate,
+  programCycles = [],
+  programCyclesLoaded = false,
   user,
   groupRole,
   groupLeader,
@@ -52,6 +54,7 @@ export default function WorkoutScreen({
   onNextWeek,
   onDayChange,
   onGoToCurrentWeek,
+  onSelectWeek,
   onGenerateWorkout,
   isSetLogged,
   onLogSet,
@@ -80,7 +83,6 @@ export default function WorkoutScreen({
   onSendCoachNote,
 }) {
   const [dismissedWeekEndReview, setDismissedWeekEndReview] = useState(null);
-  const [showThisWeek, setShowThisWeek] = useState(false);
   const [sessionRest, setSessionRest] = useState(null);
   const availableWeeks = Object.keys(workoutProgram || {})
     .map((week) => Number(week))
@@ -198,6 +200,39 @@ export default function WorkoutScreen({
     isWorkoutMissed,
   ]);
 
+  // These two depend on completions only, never on the set log, so tapping a set leaves their
+  // identity (and everything memoized on them below and in the overview sheet) alone.
+  const isDayDone = useCallback(
+    (week, day) => isWorkoutComplete(week, day, user?.id),
+    [isWorkoutComplete, user?.id],
+  );
+  const isDayMissed = useCallback(
+    (week, day) => isWorkoutMissed(week, day, user?.id),
+    [isWorkoutMissed, user?.id],
+  );
+
+  const programStrip = useMemo(() => buildProgramStrip({
+    week: currentWeek,
+    actualCurrentWeek,
+    cycles: programCycles,
+    cyclesLoaded: programCyclesLoaded,
+    programStartDate,
+    workoutProgram,
+    isDayDone,
+    viewedDay: currentDay,
+    isViewingToday,
+  }), [
+    currentWeek,
+    actualCurrentWeek,
+    programCycles,
+    programCyclesLoaded,
+    programStartDate,
+    workoutProgram,
+    isDayDone,
+    currentDay,
+    isViewingToday,
+  ]);
+
   const handleAskCoachForNextWeek = async () => {
     const body = weekEndNotes
       ? `Week-end review — please plan Week ${nextProgramWeek}.\n\n${weekEndNotes}`
@@ -207,50 +242,16 @@ export default function WorkoutScreen({
     if (ok !== false) setDismissedWeekEndReview(nextProgramWeek);
   };
 
-  useEffect(() => {
-    if (!isViewingToday) setShowThisWeek(true);
-  }, [isViewingToday]);
-
   const handleRestStart = (payload) => {
     unlockRestAudio();
     setSessionRest({ ...payload, id: Date.now() });
   };
 
-  const weekPicker = (
-    <>
-      <WeekSelector
-        currentWeek={currentWeek}
-        actualCurrentWeek={actualCurrentWeek}
-        weekDates={weekDates}
-        onPreviousWeek={onPreviousWeek}
-        onNextWeek={onNextWeek}
-        workoutProgram={workoutProgram}
-        isWorkoutComplete={isWorkoutComplete}
-        userId={user?.id}
-        minAvailableWeek={minAvailableWeek}
-        maxAvailableWeek={maxAvailableWeek}
-      />
-      <DaySelector
-        currentDay={currentDay}
-        currentWeek={currentWeek}
-        actualCurrentWeek={actualCurrentWeek}
-        weekDates={weekDates}
-        onDayChange={onDayChange}
-        isWorkoutComplete={isWorkoutComplete}
-        isWorkoutPartial={isWorkoutPartial}
-        isWorkoutMissed={isWorkoutMissed}
-        workoutProgram={workoutProgram}
-        userId={user?.id}
-      />
-    </>
-  );
-
   const session = (
     <>
       {!hasWorkoutProgrammed && (
         <NoWorkoutState
-          currentWeek={currentWeek}
-          actualCurrentWeek={actualCurrentWeek}
+          weekRange={weekDateRange(programStartDate, currentWeek)}
           groupRole={groupRole}
           groupLeader={groupLeader}
           onGenerateWorkout={() => onGenerateWorkout(currentWeek, { weekCount: 1 })}
@@ -372,6 +373,36 @@ export default function WorkoutScreen({
 
   return (
     <>
+      <ProgramStrip
+        strip={programStrip}
+        currentWeek={currentWeek}
+        currentDay={currentDay}
+        actualCurrentWeek={actualCurrentWeek}
+        weekDates={weekDates}
+        isViewingToday={isViewingToday}
+        minAvailableWeek={minAvailableWeek}
+        maxAvailableWeek={maxAvailableWeek}
+        onPreviousWeek={onPreviousWeek}
+        onNextWeek={onNextWeek}
+        onDayChange={onDayChange}
+        onGoToCurrentWeek={onGoToCurrentWeek}
+        isWorkoutComplete={isWorkoutComplete}
+        isWorkoutPartial={isWorkoutPartial}
+        isWorkoutMissed={isWorkoutMissed}
+        workoutProgram={workoutProgram}
+        userId={user?.id}
+        overview={{
+          workoutProgram,
+          cycles: programCycles,
+          cyclesLoaded: programCyclesLoaded,
+          actualCurrentWeek,
+          programStartDate,
+          isDayDone,
+          isDayMissed,
+          onSelectWeek,
+        }}
+      />
+
       {checkin?.checkin?.open && <div className="mb-4">{checkinCard}</div>}
       {checkin?.offer && (
         <div className="mb-4">
@@ -391,8 +422,7 @@ export default function WorkoutScreen({
       {showWeekEndReview && weekEndSummary && (
         <div className="mt-6">
           <WeekEndReviewCard
-            currentWeek={actualCurrentWeek}
-            nextWeek={nextProgramWeek}
+            nextWeekRange={weekDateRange(programStartDate, nextProgramWeek)}
             summary={weekEndSummary}
             overloadCount={overloadCount}
             hasAgentKey={hasAgentKey}
@@ -405,28 +435,6 @@ export default function WorkoutScreen({
           />
         </div>
       )}
-
-      <div className="mt-6">
-        <button
-          type="button"
-          onClick={() => setShowThisWeek((open) => !open)}
-          className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-left hover:border-zinc-700 transition-colors"
-          aria-expanded={showThisWeek}
-        >
-          <div>
-            <p className="text-sm font-semibold text-white">This week</p>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              {isViewingToday
-                ? `Week ${currentWeek} · ${currentDay}`
-                : `Viewing Week ${currentWeek} · ${currentDay}`}
-            </p>
-          </div>
-          <ChevronDown
-            className={`w-5 h-5 text-zinc-500 transition-transform ${showThisWeek ? 'rotate-180' : ''}`}
-          />
-        </button>
-        {showThisWeek && <div className="mt-4">{weekPicker}</div>}
-      </div>
 
       {checkin?.checkin && !checkin.checkin.open && (
         <div className="mt-4">
@@ -458,20 +466,6 @@ export default function WorkoutScreen({
           restSeconds={sessionRest.restSeconds}
           onDismiss={() => setSessionRest(null)}
         />
-      )}
-
-      {!isViewingToday && (
-        <button
-          type="button"
-          onClick={() => {
-            onGoToCurrentWeek();
-            setShowThisWeek(false);
-          }}
-          className="float-above-tabbar fixed right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold shadow-lg shadow-orange-500/30 hover:shadow-orange-500/50 hover:scale-105 active:scale-95 transition-all"
-        >
-          <span>↩</span>
-          <span>Today</span>
-        </button>
       )}
     </>
   );

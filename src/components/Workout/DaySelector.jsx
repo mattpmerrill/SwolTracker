@@ -20,7 +20,7 @@ export default function DaySelector({
   const todayDayName = getTodayDayName();
 
   return (
-    <div className="flex gap-2 overflow-x-auto pb-4 -mx-5 px-5 scrollbar-hide">
+    <div className="grid grid-cols-7 gap-1.5 pb-2">
       {DAYS_OF_WEEK.map((day, idx) => {
         const dayDate = new Date(weekDates.start);
         dayDate.setDate(dayDate.getDate() + idx);
@@ -34,8 +34,11 @@ export default function DaySelector({
         return (
           <button
             key={day}
+            type="button"
             onClick={() => onDayChange(day)}
-            className={`relative flex-shrink-0 px-4 py-2.5 rounded-xl font-medium text-sm transition-all ${
+            aria-pressed={isSelected}
+            aria-label={`${day}${isToday ? ', today' : ''}${isDone ? ', done' : ''}${isMissed && !isDone ? ', skipped' : ''}`}
+            className={`relative focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 px-0 py-2 rounded-xl font-medium text-sm text-center transition-all ${
               isSelected
                 ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-lg shadow-orange-500/25'
                 : isToday

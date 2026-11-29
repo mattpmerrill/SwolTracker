@@ -6,8 +6,7 @@ import { Brain, Bot, CalendarCheck, TrendingUp, X } from 'lucide-react';
  * wrapping up; opens the Review + Generate flow for the next week.
  */
 export default function WeekEndReviewCard({
-  currentWeek,
-  nextWeek,
+  nextWeekRange,
   summary,
   overloadCount = 0,
   hasAgentKey = false,
@@ -31,7 +30,7 @@ export default function WeekEndReviewCard({
               Week-end review
             </p>
             <h3 className="text-base font-bold text-white leading-tight">
-              Plan Week {nextWeek} before you lose momentum
+              Plan next week before you lose momentum
             </h3>
           </div>
         </div>
@@ -48,8 +47,8 @@ export default function WeekEndReviewCard({
       </div>
 
       <p className="text-sm text-zinc-400 mb-3">
-        Week {currentWeek} is wrapping up and Week {nextWeek} has no program yet.
-        Review what you actually trained, then generate the next block with that context.
+        This week is wrapping up and next week{nextWeekRange ? ` (${nextWeekRange})` : ''} has
+        no program yet. Review what you actually trained, then generate the next block with that context.
       </p>
 
       <div className="grid grid-cols-3 gap-2 mb-3">
@@ -89,7 +88,7 @@ export default function WeekEndReviewCard({
           className="w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-600 font-semibold hover:opacity-90 transition-all flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20"
         >
           <Bot className="w-5 h-5" />
-          Ask your coach to plan Week {nextWeek}
+          Ask your coach to plan next week{nextWeekRange ? ` (${nextWeekRange})` : ''}
         </button>
       ) : (
         <button
@@ -98,7 +97,7 @@ export default function WeekEndReviewCard({
           className="w-full py-3.5 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 font-semibold hover:opacity-90 transition-all flex items-center justify-center gap-2 shadow-lg shadow-green-500/20"
         >
           <Brain className="w-5 h-5" />
-          Review + Generate Week {nextWeek}
+          Review + Generate next week{nextWeekRange ? ` (${nextWeekRange})` : ''}
         </button>
       )}
 

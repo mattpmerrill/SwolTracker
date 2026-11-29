@@ -42,6 +42,7 @@ describe('buildProgramStrip', () => {
     expect(strip.title).toBe('Week 2 of 4');
     expect(strip.detail).toBe('Nov 23 \u2013 29');
     expect(strip.weekSummary).toEqual({ planned: 3, done: 1 });
+    expect(strip.weekSummaryLabel).toBe('1 of 3 sessions done');
     expect(strip.segmentsLabel).toBe('Week 2 of 4, 1 of 3 sessions done this week');
     expect(strip.segments.map((s) => [s.weekInCycle, s.planned, s.done, s.state])).toEqual([
       [1, 3, 3, 'done'],
@@ -74,7 +75,9 @@ describe('buildProgramStrip', () => {
   it('says nothing planned when the viewed week has no sessions', () => {
     const strip = buildProgramStrip({ ...base, week: 6, actualCurrentWeek: 6 });
     expect(strip.title).toBe('Week 4 of 4');
-    expect(strip.detail).toBe('Final week \u00b7 Dec 7 \u2013 13');
+    expect(strip.eyebrow).toBe('Strength Block \u00b7 Final week');
+    expect(strip.detail).toBe('Dec 7 \u2013 13');
+    expect(strip.weekSummaryLabel).toBe('Nothing planned');
     expect(strip.segmentsLabel).toBe('Week 4 of 4, nothing planned this week');
   });
 

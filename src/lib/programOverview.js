@@ -35,7 +35,7 @@ function plural(count, word) {
 
 /** Small uppercase line above the label; '' when there is nothing honest to say. */
 function describeEyebrow({ kind, cyclesLoaded, position, actualCurrentWeek, programName }) {
-  if (kind === 'in_program') return programName;
+  if (kind === 'in_program') return position.status === 'final_week' ? `${programName} \u00b7 Final week` : programName;
   if (kind === 'no_program') return cyclesLoaded ? 'No program' : '';
   if (position.status === 'upcoming') return 'Before your first program';
   // A later program exists, so "last program finished" would be wrong for this week.
@@ -46,10 +46,8 @@ function describeEyebrow({ kind, cyclesLoaded, position, actualCurrentWeek, prog
   return 'Last program finished';
 }
 
-function describeSegmentsLabel({ title, summary }) {
-  const { planned, done } = summary;
-  if (planned === 0) return `${title}, nothing planned this week`;
-  return `${title}, ${done} of ${planned} sessions done this week`;
+function describeWeekSummary({ planned, done }) {
+  return planned === 0 ? 'Nothing planned' : `${done} of ${planned} sessions done`;
 }
 
 /**
@@ -61,13 +59,14 @@ function describeSegmentsLabel({ title, summary }) {
  *   kind: 'in_program' | 'between' | 'no_program',
  *   eyebrow: string,          // small uppercase line ('' = hide)
  *   title: string,            // bold main label: 'Week 2 of 4' or the date range
- *   detail: string,           // secondary text: date range (+ 'Final week'); '' when title is the range
+ *   detail: string,           // secondary text: the date range; '' when the title already is the range
  *   dateRange: string,
  *   programName: string|null,
  *   viewingLabel: string|null, // 'Viewing Monday' when not viewing today
  *   isCurrentWeek: boolean,
  *   position: object,
  *   weekSummary: { planned: number, done: number },
+ *   weekSummaryLabel: string, // '1 of 3 sessions done' or 'Nothing planned'
  *   segments: Array<{ week, weekInCycle, planned, done, state, fraction: number, isViewed: boolean, isCurrent: boolean }>,
  *   segmentsLabel: string,    // accessible name for the segment group; '' when there are none
  * }}
@@ -118,10 +117,8 @@ export function buildProgramStrip({
     }));
   }
 
-  let detail = '';
-  if (inProgram) {
-    detail = position.status === 'final_week' ? `Final week \u00b7 ${dateRange}` : dateRange;
-  }
+  // The title already is the date range outside a program; saying it twice is noise.
+  const detail = inProgram ? dateRange : '';
 
   return {
     kind,
@@ -135,7 +132,8 @@ export function buildProgramStrip({
     position,
     weekSummary,
     segments,
-    segmentsLabel: inProgram ? describeSegmentsLabel({ title, summary: weekSummary }) : '',
+    weekSummaryLabel: describeWeekSummary(weekSummary),
+    segmentsLabel: inProgram ? `${title}, ${describeWeekSummary(weekSummary).toLowerCase()} this week` : '',
   };
 }
 
