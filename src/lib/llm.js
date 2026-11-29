@@ -23,6 +23,14 @@ function categorizeLlmError(error) {
   if (error.code === 'llm_truncated') return { type: 'output_truncated', severity: ErrorSeverity.WARNING };
   if (error.code === 'llm_empty') return { type: 'output_empty', severity: ErrorSeverity.WARNING };
 
+  // The proxy answers 429 for two different things: the lifter's daily allowance ("Daily AI ...
+  // limit reached (20/day). Try again tomorrow.") and a provider that is rate limited ("The AI
+  // service is rate limited. Try again shortly."). Only the first one means "stop for today", so
+  // the wording decides until the proxy sends a code for it.
+  if (error.status === 429 && /\bdaily\b.*\blimit\b/i.test(error.message || '')) {
+    return { type: 'daily_limit', severity: ErrorSeverity.WARNING };
+  }
+
   // 'timed out' is the wording of the error thrown below on abort; it contains neither 'timeout' nor 'abort'.
   if (message.includes('timeout') || message.includes('timed out') || message.includes('abort') || error.name === 'AbortError') {
     return { type: 'timeout', severity: ErrorSeverity.WARNING };
@@ -50,6 +58,9 @@ function categorizeLlmError(error) {
  * @param {Object} db - Optional database helper for error logging
  * @param {string} userId - Optional user ID for error context
  * @returns {Promise<{content: string, usage: {prompt_tokens: number, completion_tokens: number}, model: string}>}
+ *   On failure throws an Error with `errorType` ('daily_limit', 'rate_limit', 'timeout', 'output_truncated',
+ *   'output_empty', 'invalid_key', 'server_error' or 'default'), the server's `code` for a cut-off or empty
+ *   reply, the HTTP `status` when there was a response, and `originalError`.
  */
 export async function generateWithLlm(provider, systemPrompt, userPrompt, requestType = 'weekly', db = null, userId = null) {
   try {
@@ -89,6 +100,7 @@ export async function generateWithLlm(provider, systemPrompt, userPrompt, reques
       const errorData = await response.json().catch(() => ({}));
       const failure = new Error(errorData.error || `LLM request failed: ${response.status}`);
       failure.code = errorData.code; // set by the server for a cut-off or empty reply
+      failure.status = response.status; // 429 (daily allowance) and 401 (session) need more than the message
       throw failure;
     }
 
@@ -109,12 +121,14 @@ export async function generateWithLlm(provider, systemPrompt, userPrompt, reques
       });
     }
 
-    const userMessage = getUserFriendlyMessage(ErrorCategory.LLM, type);
+    // The daily-limit sentence is written for users and says which allowance ran out, so it is shown as is.
+    const userMessage = type === 'daily_limit' ? error.message : getUserFriendlyMessage(ErrorCategory.LLM, type);
     const enhancedError = new Error(userMessage);
     enhancedError.originalError = error;
     enhancedError.category = ErrorCategory.LLM;
     enhancedError.errorType = type;
     enhancedError.code = error.code;
+    enhancedError.status = error.status;
     throw enhancedError;
   }
 }
