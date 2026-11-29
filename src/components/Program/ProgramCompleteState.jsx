@@ -29,7 +29,7 @@ export default function ProgramCompleteState({ model, onReview, onPlanNext }) {
           type="button"
           data-testid="program-review-open"
           onClick={(event) => onReview(event.currentTarget)}
-          className={`min-h-12 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-6 text-base font-semibold text-white hover:opacity-90 transition-opacity ${FOCUS_RING}`}
+          className={`min-h-12 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 px-6 text-base font-semibold text-white hover:opacity-90 transition-opacity ${FOCUS_RING}`}
         >
           Review your program
         </button>

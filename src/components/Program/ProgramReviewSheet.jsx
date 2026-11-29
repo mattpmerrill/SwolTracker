@@ -46,7 +46,9 @@ function Sessions({ review }) {
   const { sessions } = review;
   return (
     <Section title="Sessions">
-      <dl className="grid grid-cols-4 gap-2">
+      {/* Two by two on a phone: "Not logged" does not fit a quarter of the width, and a label that
+          wraps in one tile pushes its number out of line with the others. */}
+      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Stat label="Done" value={sessions.done} />
         <Stat label="Skipped" value={sessions.skipped} />
         <Stat label={review.unaccountedLabel} value={sessions.unaccounted} />
@@ -256,7 +258,7 @@ export default function ProgramReviewSheet({ cycle, userId, isOwner, onPlanNext,
           {status === REVIEW_STATUS.ERROR && (
             <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-center">
               <p className="text-sm font-semibold text-white">The review could not be loaded</p>
-              <p className="mt-1 text-sm text-zinc-300">Check your connection and try again. Nothing was changed.</p>
+              <p className="mt-1 text-sm text-zinc-300 text-balance">Check your connection and try again. Nothing was changed.</p>
               <button
                 type="button"
                 onClick={retry}
@@ -290,7 +292,7 @@ export default function ProgramReviewSheet({ cycle, userId, isOwner, onPlanNext,
               <button
                 type="button"
                 onClick={() => onPlanNext({ cycle, review })}
-                className={`w-full min-h-12 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-base font-semibold text-white hover:opacity-90 transition-opacity ${FOCUS_RING}`}
+                className={`w-full min-h-12 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 text-base font-semibold text-white hover:opacity-90 transition-opacity ${FOCUS_RING}`}
               >
                 Plan your next program
               </button>
