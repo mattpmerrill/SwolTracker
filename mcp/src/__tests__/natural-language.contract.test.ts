@@ -137,6 +137,16 @@ describe('MCP natural-language contract', () => {
     ).rejects.toThrow(/not valid JSON/);
   });
 
+  it('bulk_log_workout turns a cut-off LLM reply into a clean tool error', async () => {
+    const sb = createMcpMockSupabase();
+    const cutOff = Object.assign(new Error('llm_truncated: raw detail'), { name: 'LlmOutputError', code: 'truncated' });
+    const llm = vi.fn(async () => { throw cutOff; }) as unknown as LlmCaller;
+    const tools = createNaturalLanguageTools(sb, 'u1', {} as any, {} as any, llm);
+    const failure = await tools.bulk_log_workout({ description: 'bench 3x5' }).catch((e) => e);
+    expect(failure).toMatchObject({ name: 'AppError', retryable: false });
+    expect(failure.message).toMatch(/cut off/i);
+  });
+
   it('bulk_log_workout throws when LLM returns empty exercises array', async () => {
     const sb = createMcpMockSupabase();
     const tools = createNaturalLanguageTools(sb, 'u1', {} as any, {} as any, stubLlm({ exercises: [] }));

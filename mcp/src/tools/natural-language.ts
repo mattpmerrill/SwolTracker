@@ -4,7 +4,7 @@ import type { ToolResult, ProgramExercise } from "../types.js";
 import { resolveUserClock } from "../user-clock.js";
 import type { createQueryTools } from "./queries.js";
 import type { createActionTools } from "./actions.js";
-import type { LlmCaller } from "./generation.js";
+import { callLlmForTool, type LlmCaller } from "./generation.js";
 
 type WeightInput = number | "prescribed";
 
@@ -481,7 +481,7 @@ export function createNaturalLanguageTools(
 
     const userPrompt = `Workout description to parse:\n\n${description.trim()}`;
 
-    const llmResult = await callLlm({ systemPrompt, userPrompt, requestType: "onboarding" });
+    const llmResult = await callLlmForTool(callLlm, { systemPrompt, userPrompt, requestType: "onboarding" });
 
     const cleaned = stripJsonFences(llmResult.content || "");
     if (!cleaned) {

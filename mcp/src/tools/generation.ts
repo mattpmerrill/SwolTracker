@@ -26,6 +26,35 @@ export type LlmCaller = (args: {
   requestType?: string;
 }) => Promise<LlmCallResult>;
 
+/**
+ * Call the server LLM and turn "the reply was cut off / had no text" into a tool error the agent can
+ * act on. api/_llm-core.js throws an LlmOutputError for those; mcp/ cannot import from api/, so it is
+ * recognised by name. A bare Error would reach the agent as a retryable `internal` error carrying our
+ * log wording; a cut-off is not retryable (the same budget cuts off again), an empty reply is.
+ */
+export async function callLlmForTool(
+  callLlm: LlmCaller,
+  args: Parameters<LlmCaller>[0]
+): Promise<Awaited<ReturnType<LlmCaller>>> {
+  try {
+    return await callLlm(args);
+  } catch (error) {
+    if (error instanceof Error && error.name === "LlmOutputError") {
+      if ((error as Error & { code?: string }).code === "truncated") {
+        throw AppError.internal(
+          "The AI reply was cut off at its output limit, so nothing was saved. Retrying the same request will be cut off again; ask for a smaller change.",
+          { retryable: false, cause: error }
+        );
+      }
+      throw AppError.internal(
+        "The AI returned an empty reply, so nothing was saved. Try the request again.",
+        { retryable: true, cause: error }
+      );
+    }
+    throw error;
+  }
+}
+
 function stripJsonFences(text: string): string {
   let s = text.replace(/```json/gi, "").replace(/```/g, "").trim();
   const first = s.indexOf("{");
@@ -182,7 +211,7 @@ export function createGenerationTools(
       "All seven days (Monday–Sunday) must be present. Preserve the overall training intent of the week while satisfying the constraints. Do not wrap the response in 'week1' or any other outer key.",
     ].join("\n");
 
-    const llmResult = await callLlm({ systemPrompt, userPrompt, requestType: "weekly" });
+    const llmResult = await callLlmForTool(callLlm, { systemPrompt, userPrompt, requestType: "weekly" });
 
     const cleaned = stripJsonFences(llmResult.content || "");
     if (!cleaned) {
