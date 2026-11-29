@@ -426,6 +426,42 @@ export function describeTargetRange({ startWeek, weekCount, workoutProgram, cycl
   }
 }
 
+/**
+ * The words of one confirmation before the save. Both steps open with what is replaced (the first
+ * of `replaceLines`), because that is what the lifter is agreeing to; the second step then adds the
+ * one consequence the first does not cover (logged sessions that will no longer match). "Go back"
+ * cancels on both; the confirm button says "Continue" when another step follows, and "Save program"
+ * when this is the last one ("Save anyway" on the logged step, which is always last).
+ *
+ * @param {object} args
+ * @param {'replace'|'logged'} args.step
+ * @param {string} args.programName
+ * @param {boolean} args.isLastStep the confirmation after which the program is saved
+ * @param {object} args.target describeTargetRange's result
+ * @returns {{ testId: string, title: string, body: string, lines: string[], confirmLabel: string, cancelLabel: string }}
+ */
+export function describeConfirmation({ step, programName, isLastStep, target }) {
+  const [replaced = '', ...otherReplaced] = target.replaceLines
+  if (step === 'logged') {
+    return {
+      testId: 'builder-confirm-logged',
+      title: 'Your logged workouts will not match',
+      body: replaced,
+      lines: [target.loggedLine, ...otherReplaced].filter(Boolean),
+      confirmLabel: 'Save anyway',
+      cancelLabel: 'Go back',
+    }
+  }
+  return {
+    testId: 'builder-confirm-replace',
+    title: 'Replace what is planned?',
+    body: replaced,
+    lines: [...otherReplaced, target.dateRange ? `${programName} will cover ${target.dateRange}.` : ''].filter(Boolean),
+    confirmLabel: isLastStep ? 'Save program' : 'Continue',
+    cancelLabel: 'Go back',
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // While it is written, and after it is saved
 // ---------------------------------------------------------------------------------------------

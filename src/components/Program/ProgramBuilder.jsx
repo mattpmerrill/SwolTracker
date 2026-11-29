@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { useProgramBuilder } from '../../hooks/useProgramBuilder';
-import { setupTitle } from '../../lib/programBuilderFlow';
+import { describeConfirmation, setupTitle } from '../../lib/programBuilderFlow';
 import { describeDiscard, PHASE } from '../../lib/programBuilderState';
 import { MEMBER_NEXT_PROGRAM_NOTE } from '../../lib/programWrapUp';
 import SetupScreen, { SetupFooter } from './builder/SetupScreen';
@@ -171,25 +171,10 @@ function Flow({ onClose, onOpenProfile, ...props }) {
     const step = state.confirm.steps[state.confirm.index];
     const last = state.confirm.index === state.confirm.steps.length - 1;
     screenKey = `confirm-${state.confirm.index}`;
-    screen = step === 'replace' ? (
+    const words = describeConfirmation({ step, programName: state.program.name, isLastStep: last, target });
+    screen = (
       <QuestionScreen
-        testId="builder-confirm-replace"
-        title="Replace what is planned?"
-        body={`${state.program.name} will cover ${target.dateRange}.`}
-        lines={target.replaceLines}
-        confirmLabel={last ? 'Save program' : 'Continue'}
-        cancelLabel="Go back"
-        onConfirm={actions.confirmStep}
-        onCancel={actions.cancelConfirm}
-        headingRef={headingRef}
-      />
-    ) : (
-      <QuestionScreen
-        testId="builder-confirm-logged"
-        title="Your logged workouts will not match"
-        body={target.loggedLine}
-        confirmLabel="Save anyway"
-        cancelLabel="Go back"
+        {...words}
         onConfirm={actions.confirmStep}
         onCancel={actions.cancelConfirm}
         headingRef={headingRef}

@@ -11,6 +11,7 @@ import {
   defaultBriefFor,
   describeBriefProblems,
   describeCoachInputs,
+  describeConfirmation,
   describeFailure,
   describePreviewWeeks,
   describeProgramDates,
@@ -375,6 +376,53 @@ describe('describeStartChoice', () => {
     expect(range(9)).toMatchObject({ plannedWeeks: [9], loggedWeeks: [], confirmSteps: ['replace'], dateRange: 'Nov 30 to Dec 13' })
     expect(savedMessage({ name: 'X', weekCount: 2, startWeek: 9, programStartDate: START })).toBe('X saved: 2 weeks from Nov 30.')
     expect(weekToShowAfterSave({ startWeek: 9, actualCurrentWeek: 8 })).toBe(9)
+  })
+})
+
+describe('describeConfirmation: what each confirmation screen says', () => {
+  const OLD_BLOCK = { id: 'k', gymId: 'g1', name: 'Old Block', goal: null, startWeek: 6, weekCount: 4, source: 'app', createdBy: null, createdAt: null, reviewedAt: null }
+  const target = (overrides = {}) => describeTargetRange({
+    startWeek: 8, weekCount: 4, workoutProgram: { 8: trained(), 10: trained(1) }, cycles: [], actualCurrentWeek: 8, programStartDate: START, ...overrides,
+  })
+
+  it('opens the first step with what is replaced, then says what the program covers', () => {
+    const range = target()
+    expect(range.confirmSteps).toEqual(['replace', 'logged'])
+    expect(describeConfirmation({ step: 'replace', programName: 'Winter Block', isLastStep: false, target: range })).toEqual({
+      testId: 'builder-confirm-replace',
+      title: 'Replace what is planned?',
+      body: 'The workouts already planned for 2 of these 4 weeks will be replaced.',
+      lines: ['Winter Block will cover Nov 23 to Dec 20.'],
+      confirmLabel: 'Continue',
+      cancelLabel: 'Go back',
+    })
+  })
+
+  it('opens the second step with the same replaced line, then the specific sentence about the logged week', () => {
+    expect(describeConfirmation({ step: 'logged', programName: 'Winter Block', isLastStep: true, target: target() })).toEqual({
+      testId: 'builder-confirm-logged',
+      title: 'Your logged workouts will not match',
+      body: 'The workouts already planned for 2 of these 4 weeks will be replaced.',
+      lines: ['This includes the week of Nov 23, which has workouts already. Sessions you logged in it stay saved, but they will no longer match the new workouts.'],
+      confirmLabel: 'Save anyway',
+      cancelLabel: 'Go back',
+    })
+  })
+
+  it('says "Save program" on a replace step that is the last one, and lists every program that is affected', () => {
+    const range = target({ startWeek: 9, workoutProgram: { 10: trained() }, cycles: [OLD_BLOCK] })
+    expect(range.confirmSteps).toEqual(['replace'])
+    const words = describeConfirmation({ step: 'replace', programName: 'Winter Block', isLastStep: true, target: range })
+    expect(words.body).toBe('The workouts already planned for 1 of these 4 weeks will be replaced.')
+    expect(words.lines[0]).toMatch(/^"Old Block" \(.*\) will end before this program starts\./)
+    expect(words.lines[words.lines.length - 1]).toBe('Winter Block will cover Nov 30 to Dec 27.')
+    expect(words.confirmLabel).toBe('Save program')
+  })
+
+  it('opens with the program that is replaced when no planned week is in the way', () => {
+    const range = target({ workoutProgram: {}, cycles: [OLD_BLOCK] })
+    const words = describeConfirmation({ step: 'replace', programName: 'Winter Block', isLastStep: true, target: range })
+    expect(words.body).toMatch(/^"Old Block" /)
   })
 })
 
