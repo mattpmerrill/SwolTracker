@@ -44,6 +44,7 @@ function groupTitle(group, firstCycleStart) {
  * @returns {Array<{
  *   key: string, cycle: object|null, title: string, progressLabel: string, dateRange: string,
  *   isCurrent: boolean, defaultOpen: boolean, sessionsDone: number, sessionsPlanned: number,
+ *   hasWorkouts: boolean,   // false when none of the weeks has a program row yet (a declared but unwritten program)
  *   weeks: Array<{ week, label, dateRange, isCurrent, hasProgram, planned, done,
  *     days: Array<{ day: string, focus: string, state: 'done'|'missed'|'planned'|'rest' }> }>
  * }>}
@@ -99,6 +100,7 @@ export function buildProgramOverview({
       defaultOpen: isCurrent,
       sessionsDone: weeks.reduce((sum, w) => sum + w.done, 0),
       sessionsPlanned: weeks.reduce((sum, w) => sum + w.planned, 0),
+      hasWorkouts: weeks.some((w) => w.hasProgram),
       weeks,
     };
   });

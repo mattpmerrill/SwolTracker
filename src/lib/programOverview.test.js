@@ -66,6 +66,7 @@ describe('buildProgramStrip', () => {
     expect(strip.title).toBe('Week 1 of 4');
     expect(strip.isCurrentWeek).toBe(false);
     expect(strip.viewingLabel).toBe('Viewing Wednesday');
+    expect(strip.topLine).toBe('Viewing Wednesday \u00b7 Strength Block');
     expect(strip.segmentsLabel).toBe('Week 1 of 4, 3 of 3 sessions done this week');
     expect(strip.segments.filter((s) => s.isViewed).map((s) => s.week)).toEqual([3]);
     expect(strip.segments.filter((s) => s.isCurrent).map((s) => s.week)).toEqual([4]);
@@ -84,6 +85,7 @@ describe('buildProgramStrip', () => {
   it('does not show "Viewing" when the lifter is on today', () => {
     expect(buildProgramStrip({ ...base, viewedDay: 'Monday', isViewingToday: true }).viewingLabel).toBeNull();
     expect(buildProgramStrip(base).viewingLabel).toBeNull();
+    expect(buildProgramStrip(base).topLine).toBe('Strength Block');
   });
 
   it('between programs: a finished program names how long ago, with the date range as the title', () => {

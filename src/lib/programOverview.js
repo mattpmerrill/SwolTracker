@@ -48,6 +48,7 @@ function describeWeekSummary({ planned, done }) {
  * @returns {{
  *   kind: 'in_program' | 'between' | 'no_program',
  *   eyebrow: string,          // small uppercase line ('' = hide)
+ *   topLine: string,          // eyebrow with the viewed day in front, the one small line of the header
  *   title: string,            // bold main label: 'Week 2 of 4' or the date range
  *   detail: string,           // secondary text: the date range; '' when the title already is the range
  *   dateRange: string,
@@ -110,14 +111,20 @@ export function buildProgramStrip({
   // The title already is the date range outside a program; saying it twice is noise.
   const detail = inProgram ? dateRange : '';
 
+  const eyebrow = describeEyebrow({ kind, cyclesLoaded, position, actualCurrentWeek, programName });
+  const viewingLabel = viewedDay && !isViewingToday ? `Viewing ${viewedDay}` : null;
+
   return {
     kind,
-    eyebrow: describeEyebrow({ kind, cyclesLoaded, position, actualCurrentWeek, programName }),
+    eyebrow,
+    // One line that truncates at its end. The viewed day goes first: it is the part the lifter
+    // cannot get anywhere else, while a long program name can lose its tail.
+    topLine: [viewingLabel, eyebrow].filter(Boolean).join(' \u00b7 '),
     title,
     detail,
     dateRange,
     programName,
-    viewingLabel: viewedDay && !isViewingToday ? `Viewing ${viewedDay}` : null,
+    viewingLabel,
     isCurrentWeek: week === actualCurrentWeek,
     position,
     weekSummary,

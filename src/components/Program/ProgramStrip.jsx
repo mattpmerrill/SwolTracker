@@ -7,22 +7,33 @@ const ProgramOverviewSheet = lazy(() => import('./ProgramOverviewSheet'));
 
 const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400';
 
-/** Fill of one week segment. Shape, not just color, tells the states apart. */
+/**
+ * One week of the program. Shape, not just color, tells the six states apart:
+ *   done      solid green bar        partial   amber bar filled to the share done
+ *   missed    thin amber line        current   orange bar filled to the share done
+ *   upcoming  empty light track      unplanned dashed outline, no track
+ * The track is zinc-700: zinc-800 vanished against the zinc-900 card.
+ */
 function Segment({ segment }) {
   const { state, fraction, isCurrent, isViewed } = segment;
   const marked = isCurrent
     ? 'ring-1 ring-orange-400 ring-offset-1 ring-offset-zinc-900'
-    : isViewed ? 'ring-1 ring-zinc-400 ring-offset-1 ring-offset-zinc-900' : '';
-  // A missed week is a thin line, a planned one a bar that fills with the sessions done.
+    : isViewed ? 'ring-1 ring-zinc-300 ring-offset-1 ring-offset-zinc-900' : '';
   if (state === 'missed') {
     return <span className={`relative flex-1 h-1.5 flex items-center rounded-full ${marked}`}><span className="h-0.5 w-full rounded-full bg-amber-400" /></span>;
   }
-  const filled = state === 'done' ? 'bg-green-400' : 'bg-gradient-to-r from-orange-500 to-red-500';
-  const track = state === 'unplanned' ? 'bg-zinc-800/40' : 'bg-zinc-800';
+  if (state === 'unplanned') {
+    return <span className={`relative flex-1 h-1.5 rounded-full border border-dashed border-zinc-600 ${marked}`} />;
+  }
+  const fill = {
+    done: 'bg-green-400',
+    partial: 'bg-amber-400',
+    current: 'bg-gradient-to-r from-orange-500 to-red-500',
+  }[state];
   return (
-    <span className={`relative flex-1 h-1.5 rounded-full overflow-hidden ${track} ${marked}`}>
-      {state !== 'unplanned' && fraction > 0 && (
-        <span className={`absolute inset-y-0 left-0 rounded-full ${filled}`} style={{ width: `${Math.round(fraction * 100)}%` }} />
+    <span className={`relative flex-1 h-1.5 rounded-full overflow-hidden bg-zinc-700 ${marked}`}>
+      {fill && fraction > 0 && (
+        <span className={`absolute inset-y-0 left-0 rounded-full ${fill}`} style={{ width: `${Math.round(fraction * 100)}%` }} />
       )}
     </span>
   );
@@ -58,7 +69,6 @@ export default function ProgramStrip({
   const panelId = useId();
   const overviewButtonRef = useRef(null);
 
-  const detail = [strip.detail, strip.viewingLabel].filter(Boolean).join(' \u00b7 ');
   const eyebrowTone = strip.kind === 'in_program' ? 'text-orange-400' : 'text-zinc-500';
 
   const selectWeek = (week) => {
@@ -75,23 +85,26 @@ export default function ProgramStrip({
   return (
     <section data-testid="program-strip" aria-label="Program" className="mb-4 rounded-2xl bg-zinc-900/70 border border-zinc-800">
       <div className="relative">
+        {/* The chevron is the last thing in the row in every state. The Today pill is laid over the
+            row, to the chevron's left, so the text reserves room for it instead of the chevron moving. */}
         <button
           type="button"
           data-testid="program-strip-toggle"
           onClick={() => setExpanded((open) => !open)}
           aria-expanded={expanded}
           aria-controls={panelId}
-          className={`w-full flex items-center gap-3 pl-4 py-2 text-left rounded-2xl hover:bg-zinc-800/40 transition-colors ${isViewingToday ? 'pr-4' : 'pr-28'} ${FOCUS_RING}`}
+          className={`w-full flex items-center gap-3 pl-4 pr-4 py-2 text-left rounded-2xl hover:bg-zinc-800/40 transition-colors ${FOCUS_RING}`}
         >
-          <span className="min-w-0 flex-1 block">
-            {strip.eyebrow && (
+          <span className={`min-w-0 flex-1 block ${isViewingToday ? '' : 'pr-20'}`}>
+            {strip.topLine && (
               <span className={`block text-[11px] font-semibold uppercase tracking-wider truncate ${eyebrowTone}`}>
-                {strip.eyebrow}
+                {strip.topLine}
               </span>
             )}
-            <span className="flex flex-wrap items-baseline gap-x-2">
-              <span className="text-base font-bold text-white leading-snug">{strip.title}</span>
-              {detail && <span className="text-xs text-zinc-400">{detail}</span>}
+            {/* One line that never wraps: a long date range truncates instead of orphaning a word. */}
+            <span className="flex items-baseline gap-2 min-w-0">
+              <span className="shrink-0 text-base font-bold text-white leading-snug">{strip.title}</span>
+              {strip.detail && <span className="min-w-0 truncate text-xs text-zinc-400">{strip.detail}</span>}
             </span>
           </span>
           <ChevronDown

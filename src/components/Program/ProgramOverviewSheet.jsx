@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { buildProgramOverview } from '../../lib/programOverviewSheet';
 
 const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400';
@@ -16,11 +16,14 @@ const DAY_STATE = {
 function WeekRow({ week, onSelect }) {
   const restDays = week.days.filter((day) => day.state === 'rest');
   return (
-    <li className={`py-3 border-t border-zinc-800/70 first:border-t-0 ${week.isCurrent ? 'bg-orange-500/10 rounded-lg px-2 -mx-2 border-transparent' : ''}`}>
+    <li
+      data-current-week={week.isCurrent || undefined}
+      className={`py-3 border-t border-zinc-800/70 first:border-t-0 ${week.isCurrent ? 'bg-orange-500/10 rounded-lg px-2 -mx-2 border-transparent' : ''}`}
+    >
       <button
         type="button"
         onClick={() => onSelect(week.week)}
-        className={`w-full flex items-center justify-between gap-3 text-left rounded-lg ${FOCUS_RING}`}
+        className={`w-full flex items-center justify-between gap-2 text-left rounded-lg ${FOCUS_RING}`}
       >
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-white">
@@ -31,8 +34,13 @@ function WeekRow({ week, onSelect }) {
             <span className="block text-xs text-zinc-400">{week.dateRange}</span>
           )}
         </span>
-        <span className="shrink-0 text-xs text-zinc-400">
-          {!week.hasProgram ? 'Not planned' : `${week.done}/${week.planned} done`}
+        <span className="shrink-0 flex items-center gap-1 text-xs text-zinc-400">
+          {/* A program whose weeks are not written yet would repeat "Not planned" down the sheet;
+              a quiet dash says the same without the wall of text. */}
+          {week.hasProgram
+            ? `${week.done}/${week.planned} done`
+            : <span role="img" aria-label="Not planned yet" className="text-zinc-600">{'\u2014'}</span>}
+          <ChevronRight aria-hidden="true" className="w-4 h-4 text-zinc-500" />
         </span>
       </button>
       {week.hasProgram && (
@@ -76,7 +84,9 @@ function Group({ group, open, onToggle, onSelectWeek }) {
               {[group.progressLabel, group.dateRange].filter(Boolean).join(' \u00b7 ')}
             </span>
             {group.cycle?.goal && <span className="block text-xs text-zinc-400">{group.cycle.goal}</span>}
-            <span className="block text-xs text-zinc-400">{sessions}</span>
+            <span className="block text-xs text-zinc-400">
+              {group.hasWorkouts ? sessions : 'No workouts are planned for these weeks yet.'}
+            </span>
           </span>
           <ChevronDown aria-hidden="true" className={`w-5 h-5 shrink-0 text-zinc-500 ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -147,6 +157,15 @@ export default function ProgramOverviewSheet({
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
     };
+  }, []);
+
+  // The current week can sit below the fold of a long program. 'nearest' leaves it alone when it is
+  // already visible, and reduced motion gets an instant jump instead of a smooth scroll.
+  useEffect(() => {
+    const row = dialogRef.current?.querySelector('[data-current-week]');
+    if (!row) return;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    row.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
   }, []);
 
   const emptyNote = cyclesLoaded

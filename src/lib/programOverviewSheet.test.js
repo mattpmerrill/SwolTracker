@@ -56,6 +56,9 @@ describe('buildProgramOverview', () => {
     expect(strength.weeks[0].hasProgram).toBe(true);
     // Week 1-4 have no row either but still show under their cycle.
     expect(groups[1].weeks.map((w) => w.hasProgram)).toEqual([false, false, false, false]);
+    // The sheet shows one sentence for a program with no workouts at all, not a row of repeats.
+    expect(strength.hasWorkouts).toBe(true);
+    expect(groups[1].hasWorkouts).toBe(false);
   });
 
   it('labels weeks by position inside a program and by date outside one', () => {
