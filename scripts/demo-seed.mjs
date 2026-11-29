@@ -11,7 +11,8 @@
  * service-role key. Migration 042's write-once trigger blocks the user-session
  * update once history exists, and PostgREST cannot set the allow_redate GUC.
  *
- * Idempotent: every step checks what already exists and skips it.
+ * Idempotent: every step checks what already exists and skips it. The program cycles are the one
+ * exception: they are deleted and re-inserted on every run (they need migration 045 applied).
  *
  * Usage:
  *   DEMO_EMAIL=demo@example.com DEMO_PASSWORD=... \
@@ -68,8 +69,36 @@ const MAX_HISTORY = [
   { weeksAgo: 3, delta: -5 },
 ];
 
+// Program cycles (migration 045) that name the seeded weeks, so the demo shows "Week 4 of 6" instead
+// of a bare running number. The split follows the content: weeks 1-6 ramp the main lifts from 70% to
+// 82%, weeks 7-8 are the 85% peak and the deload. Six weeks, not four, so "today" (week 4) sits
+// mid-program and the strip shows done, current and upcoming weeks in the README screenshots.
+const PROGRAM_CYCLES = [
+  {
+    name: 'Volume Base',
+    goal: 'Build work capacity and bench and squat technique, 70 to 82 percent of 1RM',
+    startWeek: 1,
+    weekCount: 6,
+  },
+  {
+    name: 'Peak and Deload',
+    goal: 'Hit 85 percent for triples, then reset with a light week',
+    startWeek: 7,
+    weekCount: 2,
+  },
+];
+
 const MAIN_PCT = [70, 72, 75, 77, 80, 82, 85, 62];
 const MAIN_REPS = [8, 8, 6, 6, 5, 5, 3, 5];
+
+/** A missing table means migration 045 has not been applied to this database yet. */
+function cycleWriteMessage(error) {
+  const missing = error.code === 'PGRST205' || error.code === '42P01'
+    || /program_cycles/.test(error.message ?? '') && /schema cache|does not exist/.test(error.message ?? '');
+  return missing
+    ? 'the program_cycles table does not exist. Apply migrations/045-program-cycles.sql first, then run the seed again.'
+    : `program_cycles write failed: ${error.message}`;
+}
 
 function fail(message) {
   console.error(`demo-seed: ${message}`);
@@ -328,6 +357,25 @@ async function main() {
       });
       console.log(`Saved ${PROGRAM_WEEKS}-week program`);
     }
+
+    // 4b. Program cycles. Replaced, not merged: the table's exclusion constraint forbids overlapping
+    // cycles, and a re-run after the seeded weeks changed must not leave stale names behind. The demo
+    // user owns this gym, so RLS allows both statements from the user session.
+    const { error: cycleDeleteError } = await supabase.from('program_cycles').delete().eq('gym_id', gymId);
+    if (cycleDeleteError) throw new Error(cycleWriteMessage(cycleDeleteError));
+    const { error: cycleInsertError } = await supabase.from('program_cycles').insert(
+      PROGRAM_CYCLES.map((cycle) => ({
+        gym_id: gymId,
+        name: cycle.name,
+        goal: cycle.goal,
+        start_week: cycle.startWeek,
+        week_count: cycle.weekCount,
+        source: 'app',
+        created_by: userId,
+      })),
+    );
+    if (cycleInsertError) throw new Error(cycleWriteMessage(cycleInsertError));
+    console.log(`Set ${PROGRAM_CYCLES.length} program cycles`);
 
     // 5. Maxes: history straight into user_maxes (RLS, demo user only), newest via the MCP tool
     const { count: maxCount } = await supabase
