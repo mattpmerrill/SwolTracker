@@ -33,10 +33,15 @@ export async function readGymCycles(
     .sort((a, b) => a.startWeek - b.startWeek);
 }
 
+/** " (42P01)" for a log line. A provider message can carry SQL, so only the code is kept. */
+export function errorCodeSuffix(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? ` (${code})` : "";
+}
+
 /**
  * Cycles are an extra on top of the program: a missing table (an environment where migration
  * 045 is not applied yet) or a failed read must not take the bundle or the overview down.
- * Only the error code is logged; a message could carry SQL.
  */
 export async function readGymCyclesOrEmpty(
   supabase: SupabaseClient,
@@ -46,8 +51,7 @@ export async function readGymCyclesOrEmpty(
   try {
     return await readGymCycles(supabase, gymId, columns);
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
-    console.warn(`program_cycles read failed${typeof code === "string" ? ` (${code})` : ""}`);
+    console.warn(`program_cycles read failed${errorCodeSuffix(error)}`);
     return [];
   }
 }
