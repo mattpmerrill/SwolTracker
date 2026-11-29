@@ -4,8 +4,7 @@ import { Brain, Clock } from 'lucide-react';
  * No workout programmed state
  */
 export function NoWorkoutState({
-  currentWeek,
-  _actualCurrentWeek,
+  weekRange,
   groupRole,
   groupLeader,
   onGenerateWorkout,
@@ -47,8 +46,8 @@ export function NoWorkoutState({
       {groupRole === 'member' ? (
         <>
           <p className="text-zinc-400 max-w-sm mx-auto mb-6 leading-relaxed">
-            Week {currentWeek} hasn't been generated yet. Waiting for{' '}
-            {groupLeader?.name} to create this week's program.
+            Nothing is planned for {weekRange || 'this week'} yet. Waiting for{' '}
+            {groupLeader?.name} to plan it.
           </p>
           <div className="flex flex-col gap-3 max-w-xs mx-auto">
             <div className="py-4 px-6 rounded-xl bg-blue-500/20 border border-blue-500/30 text-center">
@@ -70,8 +69,8 @@ export function NoWorkoutState({
       ) : (
         <>
           <p className="text-zinc-400 max-w-sm mx-auto mb-6 leading-relaxed">
-            Week {currentWeek} is uncharted territory! Time to flex those planning
-            muscles. Use the AI Coach to generate a killer program for this week.
+            Nothing is planned for {weekRange || 'this week'} yet. Use the AI Coach to
+            generate a program for it.
           </p>
           <div className="flex flex-col gap-3 max-w-xs mx-auto">
             <button
@@ -79,7 +78,7 @@ export function NoWorkoutState({
               className="py-4 px-6 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 font-semibold hover:opacity-90 transition-all flex items-center justify-center gap-2 shadow-lg shadow-green-500/25"
             >
               <Brain className="w-5 h-5" />
-              Review + Generate Week {currentWeek}
+              Review + Generate{weekRange ? ` (${weekRange})` : ''}
             </button>
             <button
               onClick={onGoToCurrentWeek}

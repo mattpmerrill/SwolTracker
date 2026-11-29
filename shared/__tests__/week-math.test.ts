@@ -4,6 +4,7 @@ import {
   calculateCurrentWeek,
   formatCalendarDate,
   formatWeekRange,
+  formatWeekRangeCompact,
   getTodayDayName,
   getWeekDates,
   isValidTimeZone,
@@ -74,5 +75,14 @@ describe("week math in a user's time zone", () => {
     expect(formatWeekRange(start, end)).toBe("Mon Oct 5 \u2013 Sun Oct 11");
     const prior = getWeekDates("2026-06-01", 18);
     expect(formatWeekRange(prior.start, prior.end)).toBe("Mon Sep 28 \u2013 Sun Oct 4");
+  });
+});
+
+describe("formatWeekRangeCompact", () => {
+  it("drops the repeated month inside one month and keeps it across a month boundary", () => {
+    const sameMonth = getWeekDates("2026-11-02", 4);
+    expect(formatWeekRangeCompact(sameMonth.start, sameMonth.end)).toBe("Nov 23 \u2013 29");
+    const crossing = getWeekDates("2026-11-02", 5);
+    expect(formatWeekRangeCompact(crossing.start, crossing.end)).toBe("Nov 30 \u2013 Dec 6");
   });
 });
