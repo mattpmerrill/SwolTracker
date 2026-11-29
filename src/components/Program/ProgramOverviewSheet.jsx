@@ -65,7 +65,7 @@ function WeekRow({ week, onSelect }) {
   );
 }
 
-function Group({ group, open, onToggle, onSelectWeek }) {
+function Group({ group, open, onToggle, onSelectWeek, onReviewProgram }) {
   const bodyId = useId();
   const sessions = group.sessionsPlanned > 0 ? `${group.sessionsDone} of ${group.sessionsPlanned} sessions done` : 'No sessions planned';
   return (
@@ -91,6 +91,19 @@ function Group({ group, open, onToggle, onSelectWeek }) {
           <ChevronDown aria-hidden="true" className={`w-5 h-5 shrink-0 text-zinc-500 ${open ? 'rotate-180' : ''}`} />
         </button>
       </h3>
+      {group.canReview && (
+        <div className="px-4 pb-3">
+          <button
+            type="button"
+            data-testid="program-review-open"
+            onClick={() => onReviewProgram(group.cycle)}
+            aria-label={`Review ${group.title}`}
+            className={`min-h-11 px-4 rounded-xl border border-zinc-700 bg-zinc-800/60 text-sm font-semibold text-orange-300 hover:bg-zinc-800 hover:text-orange-200 ${FOCUS_RING}`}
+          >
+            Review
+          </button>
+        </div>
+      )}
       {open && (
         <ul id={bodyId} className="px-4 pb-2">
           {group.weeks.map((week) => <WeekRow key={week.week} week={week} onSelect={onSelectWeek} />)}
@@ -114,6 +127,7 @@ export default function ProgramOverviewSheet({
   isDayDone,
   isDayMissed,
   onSelectWeek,
+  onReviewProgram,
   onClose,
 }) {
   const titleId = useId();
@@ -208,6 +222,7 @@ export default function ProgramOverviewSheet({
               open={openOverrides[group.key] ?? group.defaultOpen}
               onToggle={() => setOpenOverrides((prev) => ({ ...prev, [group.key]: !(prev[group.key] ?? group.defaultOpen) }))}
               onSelectWeek={onSelectWeek}
+              onReviewProgram={onReviewProgram}
             />
           ))}
         </div>
