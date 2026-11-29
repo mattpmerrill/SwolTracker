@@ -6,6 +6,7 @@ import {
   isShortProgram,
   parseOutline,
   programContextSchema,
+  resolveGoal,
   trackedLifts,
   validateOutline,
 } from './programGeneration'
@@ -265,7 +266,7 @@ export async function generateProgram({ brief: rawBrief, context: rawContext, ll
   if (isShortProgram(brief)) {
     outline = buildShortOutline(brief, context)
   } else if (resume?.outline) {
-    const checked = validateOutline(resume.outline, { weekCount, trainingDays, direction: brief.direction })
+    const checked = validateOutline(resume.outline, { weekCount, trainingDays, direction: brief.direction, fallbackGoal: resolveGoal(brief, context) })
     if (checked.ok) {
       outline = checked.outline
       outlineIsResumed = true
@@ -302,7 +303,7 @@ export async function generateProgram({ brief: rawBrief, context: rawContext, ll
 
   // 1. The outline
   if (!outline) {
-    const options = { weekCount, trainingDays, direction: brief.direction }
+    const options = { weekCount, trainingDays, direction: brief.direction, fallbackGoal: resolveGoal(brief, context) }
     const result = await requestParsed(run, {
       requestType: 'program_outline',
       attempts: ATTEMPTS_PER_OUTLINE,
@@ -412,7 +413,12 @@ export async function regenerateWeek({ brief: rawBrief, context: rawContext, out
   if (isShortProgram(brief)) {
     outline = buildShortOutline(brief, context)
   } else {
-    const checked = validateOutline(rawOutline, { weekCount: brief.weekCount, trainingDays: context.trainingDays, direction: brief.direction })
+    const checked = validateOutline(rawOutline, {
+      weekCount: brief.weekCount,
+      trainingDays: context.trainingDays,
+      direction: brief.direction,
+      fallbackGoal: resolveGoal(brief, context),
+    })
     if (!checked.ok) return inputFailure('The program outline is missing, so this week cannot be redone.', checked.issues)
     outline = checked.outline
   }

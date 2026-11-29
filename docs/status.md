@@ -2,6 +2,47 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Builder polish after the first real run (2026-11-29, branch fix/p3-builder-polish, task P3-POLISH; not
+merged, nothing pushed).** Five defects the first real run showed; one bullet each, added as they land.
+- **No running week in the program name.** The real model named a program "Phase 2 Rebuild & Overload:
+  Weeks 13-16". The outline and week prompts no longer carry the start week ("program week N"; the
+  week request still says "week 2 of 4"), the outline rules say the name and goal carry no week numbers
+  or dates, and the recent-training summary (which does name past weeks by the running number) comes
+  with a note that those numbers are internal. A guard in `validateOutline`
+  (`src/lib/weekReferences.js`) removes "week"/"weeks"/"wk" plus a number, range or list from the name
+  and goal ("Weeks 13-16", "(Week 45)", "in Weeks 13 to 16"); durations ("8-Week Base"), phases and rep
+  schemes ("Phase 2", "5x5") stay. A name that is only a reference becomes "4-week program", a goal
+  falls back to the brief's goal. Themes, notes and focus texts are not cleaned.
+- **The preview shows the whole coaching cue.** An exercise note was cut at about 25 characters on a
+  phone (CSS `truncate` in the right-hand column, and a clip at 80 characters), and a lift with a
+  percentage showed no note at all. `describeWeekForPreview` now returns the note apart from the load
+  (percentage or weight), clipped only past 200 characters; the row shows it under the name, full width,
+  wrapping up to 3 lines. Sets x reps stay right-aligned.
+- **The week tabs say they scroll.** At 390 px a 4-week program leaves Week 4 out of sight and Week 3
+  running into the edge, and the plain edge fade did not read as a cue. The strip now fades out over its
+  last 44 px on the side that hides weeks (only there) and shows an arrow with the number of weeks not
+  fully in view ("+2") in the emptied space; a tap scrolls about a page. `describeScrollEdges` returns
+  those counts (a week under the cue counts as not in view) and `scrollLeftByPage` the target. Selecting
+  a tab still scrolls it into view, now with the cue's width as margin. The arrow is not a tab stop (the
+  tabs move with the arrow keys).
+- **After a save the workout screen opens on a training day.** It used to open on the new program's
+  first week at today's weekday, which could be a rest day ("Saturday Rest"). `landingAfterSave`
+  (`programBuilderFlow.js`, replaces `weekToShowAfterSave`) picks the day: a program that starts next
+  week opens on its first training day; one that starts this week keeps today if it is a training day,
+  else the next training day of that week, else the first. The hook sets the week and the day
+  (`setCurrentDay` is now passed from `AuthenticatedShell`). A program further away does not move the
+  lifter.
+- **"Program complete" feeds the review to the next program.** Opened from that state the setup said
+  "Review of your last program: None (not opened from a review)" and the model got no review. The
+  builder now reads the review of the program that ended when it opens, only for a request that came
+  with a program but no review (`createBuilderController({ reviewCycle })`, `loadReview`): the same
+  `db.getProgramReviewData` read (arguments from `reviewReadArgs`, now also used by the review sheet's
+  hook) and the same `buildProgramReview` + `reviewLinesFor`. Like the recent-training read, Write
+  waits for it ("Reading your last program..."); a failed read is logged and the program is written
+  without a review, which the setup says. The wrap-up card has no plan button of its own (it opens the
+  review, whose button already passes the lines), so it had no gap. An extra read of the review data
+  happens when the builder opens from "Program complete" (one bounded read; nothing at app start).
+
 **The next-program builder (Phase 3, 2026-11-28, branch feat/p3-builder, tasks P3-BUILDER and
 P3-BUILDER-FINISH; not merged, nothing pushed).** Design: the "Next-program generation" and "The
 next-program builder" subsections of architecture.md.

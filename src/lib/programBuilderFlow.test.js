@@ -20,17 +20,19 @@ import {
   describeStartChoice,
   describeTargetRange,
   describeWeekForPreview,
+  landingAfterSave,
   normalizeInsights,
   notesLimit,
   resolvePreviousProgram,
   resolveTrainingDays,
   resumeFrom,
   savedMessage,
+  scrollLeftByPage,
   scrollLeftToReveal,
   setupTitle,
+  STRIP_FADE_PX,
   weekHasTraining,
   weeksByNumber,
-  weekToShowAfterSave,
   withRedoneWeek,
 } from './programBuilderFlow'
 import { llmError, makeBrief, makeContext, makeWeek, scriptedLlm } from '../test/programFixtures'
@@ -188,6 +190,12 @@ describe('describeCoachInputs', () => {
     expect(items.maxes.value).toBe('None recorded')
     expect(items.review.value).toMatch(/not opened from a review/);
     expect(items.history.value).toMatch(/without it/)
+
+    // the review of the program that ended is read when the builder opens
+    const reading = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'loading' }))
+    expect(reading.review.value).toBe('Reading your last program...')
+    const unread = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'failed' }))
+    expect(unread.review.value).toMatch(/without it/)
 
     const derived = byKey(describeCoachInputs({ context, trainingDaysSource: 'previous_program', insightsStatus: 'loading' }))
     expect(derived.days.value).toBe('Mon, Fri (from your last program)')
@@ -382,7 +390,61 @@ describe('describeStartChoice', () => {
     expect(range(8)).toMatchObject({ plannedWeeks: [8, 9], loggedWeeks: [8], dateRange: 'Nov 23 to Dec 6' })
     expect(range(9)).toMatchObject({ plannedWeeks: [9], loggedWeeks: [], confirmSteps: ['replace'], dateRange: 'Nov 30 to Dec 13' })
     expect(savedMessage({ name: 'X', weekCount: 2, startWeek: 9, programStartDate: START })).toBe('X saved: 2 weeks from Nov 30.')
-    expect(weekToShowAfterSave({ startWeek: 9, actualCurrentWeek: 8 })).toBe(9)
+    expect(landingAfterSave({ startWeek: 9, actualCurrentWeek: 8, todayDayName: 'Sunday', firstWeek: trained() })).toMatchObject({ week: 9 })
+  })
+})
+
+// After a save the workout screen opens on the new program. On the first real run it opened on week 1
+// at today's weekday, which was a rest day ("Saturday Rest").
+describe('landingAfterSave', () => {
+  const week = (...days) => Object.fromEntries(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day) => [
+    day, days.includes(day) ? { focus: 'Train', exercises: [{ name: 'Bench Press', sets: 3, reps: '5' }] } : restDay(),
+  ]))
+  const real = week('Monday', 'Tuesday', 'Thursday', 'Friday') // the real run's split
+  const land = (overrides) => landingAfterSave({ startWeek: 13, actualCurrentWeek: 12, todayDayName: 'Saturday', firstWeek: real, ...overrides })
+
+  describe('a program that starts next week', () => {
+    it('opens its first week on its first training day, not on today\'s weekday', () => {
+      expect(land()).toEqual({ week: 13, day: 'Monday' })
+      expect(land({ todayDayName: 'Wednesday' })).toEqual({ week: 13, day: 'Monday' })
+    })
+
+    it('skips leading rest days of the new week', () => {
+      expect(land({ firstWeek: week('Wednesday', 'Saturday') })).toEqual({ week: 13, day: 'Wednesday' })
+    })
+
+    it('falls back to Monday for a week with nothing planned', () => {
+      expect(land({ firstWeek: week() })).toEqual({ week: 13, day: 'Monday' })
+      expect(land({ firstWeek: null })).toEqual({ week: 13, day: 'Monday' })
+    })
+  })
+
+  describe('a program that starts in the current week', () => {
+    const current = (overrides) => land({ startWeek: 12, actualCurrentWeek: 12, ...overrides })
+
+    it('keeps today when today is a training day', () => {
+      expect(current({ todayDayName: 'Thursday' })).toEqual({ week: 12, day: 'Thursday' })
+    })
+
+    it('moves to the next training day of the week when today is a rest day', () => {
+      expect(current({ todayDayName: 'Wednesday' })).toEqual({ week: 12, day: 'Thursday' })
+      expect(current({ firstWeek: week('Monday', 'Wednesday', 'Friday'), todayDayName: 'Tuesday' })).toEqual({ week: 12, day: 'Wednesday' })
+    })
+
+    it('goes back to the first training day when none remain this week', () => {
+      expect(current({ todayDayName: 'Saturday' })).toEqual({ week: 12, day: 'Monday' })
+      expect(current({ todayDayName: 'Sunday' })).toEqual({ week: 12, day: 'Monday' })
+    })
+
+    it('stays on today when the week has no training day at all, and on a day name it does not know', () => {
+      expect(current({ firstWeek: week(), todayDayName: 'Wednesday' })).toEqual({ week: 12, day: 'Wednesday' })
+      expect(current({ todayDayName: 'someday' })).toEqual({ week: 12, day: 'Monday' })
+    })
+  })
+
+  it('does not move the lifter for a program further away, or one that started in the past', () => {
+    expect(land({ startWeek: 14 })).toBeNull()
+    expect(land({ startWeek: 11 })).toBeNull()
   })
 })
 
@@ -544,13 +606,6 @@ describe('progress, saving and failure wording', () => {
     expect(savedMessage({ name: 'X', weekCount: 2, startWeek: 9, programStartDate: '' })).toBe('X saved: 2 weeks.')
   })
 
-  it('shows the first week of the new program only when it is this week or next', () => {
-    expect(weekToShowAfterSave({ startWeek: 8, actualCurrentWeek: 8 })).toBe(8)
-    expect(weekToShowAfterSave({ startWeek: 9, actualCurrentWeek: 8 })).toBe(9)
-    expect(weekToShowAfterSave({ startWeek: 10, actualCurrentWeek: 8 })).toBeNull()
-    expect(weekToShowAfterSave({ startWeek: 3, actualCurrentWeek: 8 })).toBeNull()
-  })
-
   it('keys the saved weeks by their program week number', () => {
     expect(weeksByNumber({ startWeek: 9, weeks: ['a', 'b'] })).toEqual({ 9: 'a', 10: 'b' })
   })
@@ -610,10 +665,49 @@ describe('the failure screen sentence', () => {
 
 describe('the week tab strip', () => {
   it('fades only the edges that hide something', () => {
-    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: false, end: true })
-    expect(describeScrollEdges({ scrollLeft: 200, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: true, end: true })
-    expect(describeScrollEdges({ scrollLeft: 550, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: true, end: false })
-    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 350 })).toEqual({ start: false, end: false })
+    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 900 })).toMatchObject({ start: false, end: true })
+    expect(describeScrollEdges({ scrollLeft: 200, clientWidth: 350, scrollWidth: 900 })).toMatchObject({ start: true, end: true })
+    expect(describeScrollEdges({ scrollLeft: 550, clientWidth: 350, scrollWidth: 900 })).toMatchObject({ start: true, end: false })
+    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 350 })).toMatchObject({ start: false, end: false })
+  })
+
+  // The phone case: at 390 px the sheet leaves a strip 350 px wide, and four tabs of about 124 px with
+  // 8 px gaps (and 4 px of padding) are 512 px. The first run showed Week 3 running into the edge and
+  // no sign of Week 4, so the strip now says how many weeks are not fully in view on each side.
+  describe('at phone width (350 px strip, four 124 px tabs)', () => {
+    const items = [0, 1, 2, 3].map((i) => ({ left: 4 + i * 132, width: 124 }))
+    const strip = { clientWidth: 350, scrollWidth: 4 + 4 * 132 }
+
+    it('counts the weeks that are not fully in view, on the side that hides them and only there', () => {
+      expect(describeScrollEdges({ ...strip, scrollLeft: 0, items })).toEqual({ start: false, end: true, hiddenStart: 0, hiddenEnd: 2 })
+      // scrolled to the end: Weeks 1 and 2 are the hidden ones, on the start side
+      expect(describeScrollEdges({ ...strip, scrollLeft: 182, items })).toEqual({ start: true, end: false, hiddenStart: 2, hiddenEnd: 0 })
+      // in between, partly hiding Week 1 and Week 4
+      expect(describeScrollEdges({ ...strip, scrollLeft: 60, items })).toEqual({ start: true, end: true, hiddenStart: 1, hiddenEnd: 1 })
+    })
+
+    // The cue is drawn over the last 44 px of the side that hides weeks, so a tab under it is not in view.
+    it('counts a week under the arrow as not in view, on the side that has the arrow only', () => {
+      const tabs = [0, 1, 2, 3].map((i) => ({ left: 4 + i * 114, width: 110 })) // Week 3 ends at 342 of 350
+      const edges = { clientWidth: 350, scrollWidth: 4 + 4 * 114, items: tabs }
+      expect(describeScrollEdges({ ...edges, scrollLeft: 0 }).hiddenEnd).toBe(1)
+      expect(describeScrollEdges({ ...edges, scrollLeft: 0, inset: STRIP_FADE_PX })).toEqual({ start: false, end: true, hiddenStart: 0, hiddenEnd: 2 })
+      // at the end there is no arrow on that side, so Week 4 at the edge counts as in view
+      expect(describeScrollEdges({ ...edges, scrollLeft: 110, inset: STRIP_FADE_PX })).toMatchObject({ start: true, end: false, hiddenEnd: 0 })
+    })
+
+    it('counts nothing when every tab fits', () => {
+      const few = items.slice(0, 2)
+      expect(describeScrollEdges({ clientWidth: 350, scrollWidth: 350, scrollLeft: 0, items: few })).toEqual({ start: false, end: false, hiddenStart: 0, hiddenEnd: 0 })
+    })
+  })
+
+  it('scrolls one page toward the hidden side, keeps a little overlap, and stops at the ends', () => {
+    const strip = { clientWidth: 350, scrollWidth: 900 }
+    expect(scrollLeftByPage({ ...strip, scrollLeft: 0, direction: 'end' })).toBe(280)
+    expect(scrollLeftByPage({ ...strip, scrollLeft: 400, direction: 'end' })).toBe(550)
+    expect(scrollLeftByPage({ ...strip, scrollLeft: 300, direction: 'start' })).toBe(20)
+    expect(scrollLeftByPage({ ...strip, scrollLeft: 100, direction: 'start' })).toBe(0)
   })
 
   it('ignores the fractional pixels browsers report at the ends', () => {
@@ -624,12 +718,12 @@ describe('the week tab strip', () => {
   it('scrolls a hidden selected tab into view, with room for the fade, and leaves a visible one alone', () => {
     const strip = { clientWidth: 350, scrollLeft: 0 }
     // Week 5 starts at 520 and is 120 wide: its right side is beyond the strip.
-    expect(scrollLeftToReveal({ ...strip, itemLeft: 520, itemWidth: 120 })).toBe(520 + 120 + 40 - 350)
+    expect(scrollLeftToReveal({ ...strip, itemLeft: 520, itemWidth: 120 })).toBe(520 + 120 + STRIP_FADE_PX - 350)
     // Already inside, clear of the fade on both sides.
     expect(scrollLeftToReveal({ ...strip, itemLeft: 100, itemWidth: 120 })).toBe(0)
     // Scrolled past the first tab: going back to it scrolls to the start, never below zero.
     expect(scrollLeftToReveal({ clientWidth: 350, scrollLeft: 300, itemLeft: 4, itemWidth: 120 })).toBe(0)
-    expect(scrollLeftToReveal({ clientWidth: 350, scrollLeft: 300, itemLeft: 250, itemWidth: 120 })).toBe(210)
+    expect(scrollLeftToReveal({ clientWidth: 350, scrollLeft: 300, itemLeft: 250, itemWidth: 120 })).toBe(250 - STRIP_FADE_PX)
   })
 })
 
@@ -645,28 +739,46 @@ describe('the preview', () => {
     const view = describeWeekForPreview(makeWeek(0))
     expect(view.days.map((d) => d.day)).toEqual(['Monday', 'Wednesday', 'Friday'])
     expect(view.days[0]).toMatchObject({ focus: 'Upper Push' })
-    expect(view.days[0].exercises[0]).toEqual({ name: 'Bench Press', setsReps: '3 x 6', load: '70% to 74%' })
-    expect(view.days[0].exercises[1]).toEqual({ name: 'Dumbbell Row', setsReps: '3 x 10', load: 'Controlled tempo' })
+    expect(view.days[0].exercises[0]).toMatchObject({ name: 'Bench Press', setsReps: '3 x 6', load: '70% to 74%' })
+    expect(view.days[0].exercises[1]).toEqual({ name: 'Dumbbell Row', setsReps: '3 x 10', load: '', note: 'Controlled tempo' })
     expect(view.restLine).toBe('Rest: Tue, Thu, Sat, Sun')
     expect(view.filledLine).toBe('')
   })
 
-  it('shows one number for a flat load, a weight, or the note for work without a percentage', () => {
+  it('shows one number for a flat load or a weight, and keeps the note apart from it', () => {
     const week = rest()
     week.Monday = { focus: 'x', exercises: [
       { name: 'A', sets: 3, reps: '5', percentages: [75, 75, 75] },
       { name: 'B', sets: 3, reps: '5', weight_lbs: 45 },
       { name: 'C', sets: 3, reps: 'AMRAP', note: 'Light-moderate DB' },
     ] }
-    expect(describeWeekForPreview(week).days[0].exercises.map((e) => [e.setsReps, e.load])).toEqual([['3 x 5', '75%'], ['3 x 5', '45 lb'], ['3 x AMRAP', 'Light-moderate DB']])
+    expect(describeWeekForPreview(week).days[0].exercises.map((e) => [e.setsReps, e.load, e.note])).toEqual([
+      ['3 x 5', '75%', ''],
+      ['3 x 5', '45 lb', ''],
+      ['3 x AMRAP', '', 'Light-moderate DB'],
+    ])
   })
 
-  it('clips a long note, which is saved whole with the week', () => {
+  // The note is the coaching cue. On the first real run the preview cut it after about 25
+  // characters, and a lift with a percentage showed no cue at all.
+  it('gives the coaching cue of every exercise, also next to a percentage', () => {
     const week = rest()
-    week.Monday = { focus: 'x', exercises: [{ name: 'A', sets: 3, reps: '5', note: 'n'.repeat(500) }] }
-    const { load } = describeWeekForPreview(week).days[0].exercises[0]
-    expect(load).toHaveLength(80)
-    expect(load.endsWith('…')).toBe(true)
+    const cue = 'First week back: 65-68%, stop 2 reps short of failure. Groove the pause and keep bar speed crisp. 3 min rest.'
+    week.Monday = { focus: 'x', exercises: [{ name: 'Bench Press', sets: 4, reps: '6', percentages: [65, 66, 67, 68], note: cue }] }
+    expect(describeWeekForPreview(week).days[0].exercises[0]).toEqual({ name: 'Bench Press', setsReps: '4 x 6', load: '65% to 68%', note: cue })
+  })
+
+  it('keeps a note of the length the prompt asks for whole, and clips only one past it', () => {
+    const week = rest()
+    const normal = 'Bodyweight, stop 2 reps short of failure. Use band assist if needed. Control the way down and pause at the bottom.'
+    week.Monday = { focus: 'x', exercises: [
+      { name: 'A', sets: 3, reps: '5', note: normal },
+      { name: 'B', sets: 3, reps: '5', note: 'n'.repeat(500) },
+    ] }
+    const [kept, clipped] = describeWeekForPreview(week).days[0].exercises
+    expect(kept.note).toBe(normal)
+    expect(clipped.note).toHaveLength(200)
+    expect(clipped.note.endsWith('…')).toBe(true)
   })
 
   it('mentions quietly the days the AI left out and the parser filled in as rest', () => {

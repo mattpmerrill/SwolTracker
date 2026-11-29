@@ -137,6 +137,12 @@ export function normalizeInsights(bundle) {
 }
 
 /**
+ * The review lines the prompt carries: the ones the request came with (opened from the review), else
+ * the ones the builder read itself for the program that just ended.
+ */
+export const effectiveReviewLines = ({ given, review }) => (Array.isArray(given) && given.length > 0 ? given : review.lines)
+
+/**
  * The object `programContextSchema` takes (generateProgram validates it again). Athletes are every
  * member of the group: a percentage in the program applies to each lifter's own max.
  * `insights` is what db.getTrainingInsightsBundle returned, or null when that read failed.
@@ -168,9 +174,10 @@ export function buildGenerationContext({ profile, profiles, equipment, previousP
  * @param {object} args.context the object from buildGenerationContext
  * @param {'profile'|'previous_program'|'none'} args.trainingDaysSource
  * @param {'loading'|'ready'|'failed'} args.insightsStatus
+ * @param {'none'|'loading'|'ready'|'failed'} [args.reviewStatus] the builder's own read of the last program's review
  * @returns {Array<{ key: string, label: string, value: string, missing?: boolean }>}
  */
-export function describeCoachInputs({ context, trainingDaysSource, insightsStatus }) {
+export function describeCoachInputs({ context, trainingDaysSource, insightsStatus, reviewStatus = 'none' }) {
   const liftCount = new Set(context.athletes.flatMap((athlete) => Object.keys(athlete.maxes))).size
   const recommendations = context.overloadRecommendations.length
   const insightsText = {
@@ -198,7 +205,10 @@ export function describeCoachInputs({ context, trainingDaysSource, insightsStatu
     {
       key: 'review',
       label: 'Review of your last program',
-      value: context.reviewLines.length > 0 ? plural(context.reviewLines.length, 'line') : 'None (not opened from a review)',
+      value: {
+        loading: 'Reading your last program...',
+        failed: 'Could not be read, so the program is written without it',
+      }[reviewStatus] ?? (context.reviewLines.length > 0 ? plural(context.reviewLines.length, 'line') : 'None (not opened from a review)'),
     },
     {
       key: 'history',
@@ -513,11 +523,27 @@ export function savedMessage({ name, weekCount, startWeek, programStartDate }) {
 }
 
 /**
- * The week to show once the program is saved: its first week when that is this week or next, so the
- * lifter lands on it; null otherwise (a program for the far future should not move them).
+ * Where the workout screen opens once the program is saved: `{ week, day }`, or null when the program
+ * is further away (or past) and the lifter should stay where they are.
+ * - Starts next week: its first week on its first training day. The lifter's weekday of today would
+ *   have been a rest day in a quarter of the cases, and "Saturday Rest" is no way to meet a new program.
+ * - Starts this week: today when it is a training day of the new week, else the next training day
+ *   of that week, else (none remain) its first one.
+ * A week with no training day keeps today's name for the current week and Monday for the next.
+ * `firstWeek` is the program's first stored week; `todayDayName` is the day name the workout screen uses.
+ * @returns {{ week: number, day: string } | null}
  */
-export function weekToShowAfterSave({ startWeek, actualCurrentWeek }) {
-  return startWeek === actualCurrentWeek || startWeek === actualCurrentWeek + 1 ? startWeek : null
+export function landingAfterSave({ startWeek, actualCurrentWeek, todayDayName, firstWeek }) {
+  const isThisWeek = startWeek === actualCurrentWeek
+  if (!isThisWeek && startWeek !== actualCurrentWeek + 1) return null
+
+  const trainingDays = PROGRAM_DAYS.filter((day) => isRecord(firstWeek?.[day]) && Array.isArray(firstWeek[day].exercises) && firstWeek[day].exercises.length > 0)
+  if (!isThisWeek) return { week: startWeek, day: trainingDays[0] ?? PROGRAM_DAYS[0] }
+  if (trainingDays.length === 0) return { week: startWeek, day: todayDayName }
+
+  const today = PROGRAM_DAYS.indexOf(todayDayName)
+  const day = trainingDays.find((candidate) => PROGRAM_DAYS.indexOf(candidate) >= today) ?? trainingDays[0]
+  return { week: startWeek, day }
 }
 
 /**
@@ -576,21 +602,50 @@ export function describePreviewWeeks({ startWeek, weekCount, programStartDate, c
 }
 
 /**
- * Which edges of a sideways-scrolling strip (the week tabs) still have something beyond them, so the
- * screen can fade exactly those edges. A fade that is always on would dim the last tab even when
- * nothing is hidden. A couple of pixels of slack: browsers report fractional scroll positions.
+ * Which edges of a sideways-scrolling strip (the week tabs) still have something beyond them, and how
+ * many items are not fully in view on each side, so the screen can fade and label exactly those
+ * edges. A fade that is always on would dim the last tab even when nothing is hidden. A couple of
+ * pixels of slack: browsers report fractional scroll positions.
+ * `items` are `{ left, width }` measured from the start of the scrolled content; without them the
+ * counts are 0. `inset` is the width of the cue drawn over a hidden edge: an item under it is not
+ * in view either, but only on a side that has the cue.
+ * @returns {{ start: boolean, end: boolean, hiddenStart: number, hiddenEnd: number }}
  */
-export function describeScrollEdges({ scrollLeft, clientWidth, scrollWidth }) {
+export function describeScrollEdges({ scrollLeft, clientWidth, scrollWidth, items = [], inset = 0 }) {
   const slack = 2
-  return { start: scrollLeft > slack, end: scrollLeft + clientWidth < scrollWidth - slack }
+  const visibleEnd = scrollLeft + clientWidth
+  const start = scrollLeft > slack
+  const end = visibleEnd < scrollWidth - slack
+  const from = scrollLeft + (start ? inset : 0) - slack
+  const to = visibleEnd - (end ? inset : 0) + slack
+  return {
+    start,
+    end,
+    hiddenStart: items.filter((item) => item.left < from).length,
+    hiddenEnd: items.filter((item) => item.left + item.width > to).length,
+  }
 }
+
+/**
+ * Where a tap on the strip's arrow takes it: about a page toward the hidden side, with a fifth of the
+ * width kept on screen so the lifter keeps their place, and never past either end.
+ */
+export function scrollLeftByPage({ scrollLeft, clientWidth, scrollWidth, direction }) {
+  const step = clientWidth * 0.8
+  const target = direction === 'end' ? scrollLeft + step : scrollLeft - step
+  return Math.min(Math.max(0, scrollWidth - clientWidth), Math.max(0, target))
+}
+
+// How wide the faded zone at a hidden edge of the week tabs is, in pixels (arrow included), and so how
+// much room a revealed tab keeps from that edge. The screen's mask uses the same number.
+export const STRIP_FADE_PX = 44
 
 /**
  * The scroll position that brings one item of the strip fully into view with `margin` to spare (the
  * fade would otherwise cover it); the current position when it is already clear of both edges.
  * `itemLeft` is measured from the start of the scrolled content, not from the visible edge.
  */
-export function scrollLeftToReveal({ scrollLeft, clientWidth, itemLeft, itemWidth, margin = 40 }) {
+export function scrollLeftToReveal({ scrollLeft, clientWidth, itemLeft, itemWidth, margin = STRIP_FADE_PX }) {
   if (itemLeft - margin < scrollLeft) return Math.max(0, itemLeft - margin)
   if (itemLeft + itemWidth + margin > scrollLeft + clientWidth) return itemLeft + itemWidth + margin - clientWidth
   return scrollLeft
@@ -605,14 +660,15 @@ function describeLoad(exercise) {
     const high = Math.max(...percentages)
     return low === high ? `${high}%` : `${low}% to ${high}%`
   }
-  if (typeof exercise.weight_lbs === 'number') return `${exercise.weight_lbs} lb`
-  return typeof exercise.note === 'string' ? clipNote(exercise.note) : ''
+  return typeof exercise.weight_lbs === 'number' ? `${exercise.weight_lbs} lb` : ''
 }
 
-// A note can run to 500 characters; the preview is a glance, and the whole note is saved with the week.
-const NOTE_PREVIEW_CHARS = 80
+// The note is the coaching cue and is shown whole, wrapped by the screen. The prompt asks for under
+// 200 characters; a longer one is clipped here so one runaway note cannot flood the preview (the whole
+// note is saved with the week).
+const NOTE_PREVIEW_CHARS = 200
 const clipNote = (note) => {
-  const text = note.trim()
+  const text = typeof note === 'string' ? note.trim() : ''
   return text.length <= NOTE_PREVIEW_CHARS ? text : `${text.slice(0, NOTE_PREVIEW_CHARS - 1).trimEnd()}…`
 }
 
@@ -620,7 +676,7 @@ const clipNote = (note) => {
  * One generated week as rows for the preview. Training days list their exercises; every rest day is
  * folded into one line, and a day the parser filled in as a rest day (the model left it out) is
  * named separately and quietly.
- * @returns {{ days: Array<{ day: string, focus: string, exercises: Array<{ name: string, setsReps: string, load: string }> }>,
+ * @returns {{ days: Array<{ day: string, focus: string, exercises: Array<{ name: string, setsReps: string, load: string, note: string }> }>,
  *   restLine: string, filledLine: string }}
  */
 export function describeWeekForPreview(week, filledRestDays = []) {
@@ -640,6 +696,7 @@ export function describeWeekForPreview(week, filledRestDays = []) {
         name: exercise.name,
         setsReps: `${exercise.sets} x ${exercise.reps}`,
         load: describeLoad(exercise),
+        note: clipNote(exercise.note),
       })),
     })
   }

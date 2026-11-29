@@ -59,6 +59,17 @@ describe('generateProgram: a 4-week program', () => {
     expect(result.filledRestDays).toEqual([[], [], [], []])
   })
 
+  // The real first run: the model named the program after the running weeks it was handed.
+  it('saves and announces the program without the running week the model put in its name', async () => {
+    const named = makeOutline(4, { name: 'Phase 2 Rebuild & Overload: Weeks 13-16', goal: 'Weeks 13-16' })
+    const { result, onProgress } = await run({ script: (call) => (call.requestType === 'program_outline' ? JSON.stringify(named) : undefined) })
+
+    expect(result.ok).toBe(true)
+    expect(result.program.name).toBe('Phase 2 Rebuild & Overload')
+    expect(result.program.goal).toBe('build a base')
+    expect(onProgress.mock.calls[0][0].label).toBe('Planned: Phase 2 Rebuild & Overload')
+  })
+
   it('counts requests and tokens, and reports progress after every step', async () => {
     const { result, onProgress } = await run()
 

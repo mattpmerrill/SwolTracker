@@ -12,7 +12,7 @@ const PREVIOUS = { name: 'Autumn Base Block', goal: 'build a base', weeks: makeC
 const PROFILE = { id: 'u1', name: 'Zelda Quill', fitness_goals: ['strength'], workout_days: ['Monday', 'Wednesday', 'Friday'] }
 const BUNDLE = { history: { summary: 'Completed 11 of 16 sessions.' }, overload: { recommendations: [{ message: 'Bench Press: ready to increase by 5 lb' }] } }
 
-function harness({ script, weekCount = 4, previousProgram = PREVIOUS, inputs = {}, dbOverrides = {}, brief } = {}) {
+function harness({ script, weekCount = 4, previousProgram = PREVIOUS, inputs = {}, dbOverrides = {}, brief, reviewCycle = null } = {}) {
   const model = scriptedLlm(script, { weekCount })
   const signals = []
   const generateWithLlm = vi.fn(async (_provider, systemPrompt, userPrompt, requestType, _db, _userId, signal) => {
@@ -47,6 +47,7 @@ function harness({ script, weekCount = 4, previousProgram = PREVIOUS, inputs = {
     brief: brief ?? defaultBriefFor({ entry: { startWeek: 9 }, previousProgram }),
     onChange: (state) => states.push(state),
     getInputs: () => current,
+    reviewCycle,
     deps: { db, generateWithLlm, logError, afterSave },
   })
   controller.attach()
@@ -524,5 +525,72 @@ describe('what is shown when the builder is closed and reopened', () => {
     expect(h.states.at(-1).brief.notes).toBe('x')
     h.controller.editBrief({ notes: 'xy' })
     expect(h.states.at(-1).brief.notes).toBe('xy')
+  })
+})
+
+// Opened from "Program complete", the builder used to say "Review of your last program: None" and wrote
+// without it. The review of the program that ended is read with the same read and the same model the
+// review sheet uses, and feeds the prompt.
+describe('the review of the program that just ended', () => {
+  const ENDED = { id: 'c0', gymId: 'g1', name: 'Autumn Base Block', goal: 'build a base', startWeek: 4, weekCount: 4, source: 'app', createdBy: null, createdAt: null, reviewedAt: null }
+  const trainingWeek = () => Object.fromEntries(['Monday', 'Wednesday', 'Friday'].map((day) => [day, { focus: 'Train', exercises: [{ name: 'Bench Press', sets: 3, reps: '5' }] }]))
+  const DATA = {
+    weeks: [4, 5, 6, 7].map((week) => ({ week_number: week, completed_days: ['Monday', 'Wednesday'], missed_days: [{ day_name: 'Friday', reason: 'travel' }], sets: [] })),
+    maxes: {}, maxRows: [], baselineMaxRows: [], blockScores: [], truncated: false,
+  }
+  const options = (extra = {}) => ({
+    reviewCycle: ENDED,
+    inputs: { reviewLines: [], workoutProgram: { 4: trainingWeek(), 5: trainingWeek(), 6: trainingWeek(), 7: trainingWeek() } },
+    dbOverrides: { getProgramReviewData: vi.fn(async () => DATA) },
+    ...extra,
+  })
+
+  it('reads it once, holds the request until it arrives, and puts its lines in the prompt', async () => {
+    const h = harness(options())
+    expect(h.state().review.status).toBe('loading')
+    await h.controller.loadInsights()
+    expect(h.controller.start()).toBe(false)
+
+    await h.controller.loadReview()
+    await h.controller.loadReview()
+    expect(h.db.getProgramReviewData).toHaveBeenCalledTimes(1)
+    expect(h.db.getProgramReviewData).toHaveBeenCalledWith('u1', 'g1', expect.objectContaining({ fromWeek: 4, toWeek: 7 }))
+    expect(h.state().review.status).toBe('ready')
+    expect(h.state().review.lines[0]).toBe('Last program: Autumn Base Block, goal: build a base.')
+
+    await h.controller.start()
+    const prompt = h.model.calls[0].userPrompt
+    expect(prompt).toContain('Last program: Autumn Base Block, goal: build a base.')
+    expect(prompt).toContain('8 of 12 planned sessions done')
+    expect(prompt).not.toContain('No review available.')
+  })
+
+  it.each([
+    ['answers with nothing', () => null],
+    ['throws', () => { throw new Error('network') }],
+  ])('writes the program without a review, and logs it, when the read %s', async (_name, read) => {
+    const h = harness(options({ dbOverrides: { getProgramReviewData: vi.fn(async () => read()) } }))
+    await h.controller.loadInsights()
+    await h.controller.loadReview()
+    expect(h.state().review).toEqual({ status: 'failed', lines: [] })
+    expect(h.logError).toHaveBeenCalled()
+
+    await h.controller.start()
+    expect(h.state().phase).toBe(PHASE.PREVIEW)
+    expect(h.model.calls[0].userPrompt).toContain('No review available.')
+  })
+
+  it('reads nothing when the review came with the request (opened from the review) or there is no program to review', async () => {
+    const given = harness(options({ reviewCycle: null, inputs: { reviewLines: ['11 of 16 sessions done'] } }))
+    await given.controller.loadReview()
+    expect(given.db.getProgramReviewData).not.toHaveBeenCalled()
+    expect(given.state().review.status).toBe('none')
+
+    const none = harness({ reviewCycle: null, dbOverrides: { getProgramReviewData: vi.fn() } })
+    await none.controller.loadReview()
+    expect(none.db.getProgramReviewData).not.toHaveBeenCalled()
+    expect(none.controller.start()).toBe(false) // still waiting for the insights only
+    await none.controller.loadInsights()
+    expect(none.controller.start()).not.toBe(false)
   })
 })

@@ -257,7 +257,7 @@ describe('the week prompt', () => {
     expect(systemPrompt).toContain('Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday')
     expect(systemPrompt).toContain(JSON.stringify(restDay()))
     expect(systemPrompt).toContain('no "week1" wrapper')
-    expect(userPrompt).toContain('Write week 2 of 4 (program week 22).')
+    expect(userPrompt).toContain('Write week 2 of 4.')
   })
 
   it('marks this week\'s outline row and carries its theme, loading and notes', () => {
@@ -459,6 +459,101 @@ describe('parseOutline', () => {
 
   it('does not trust an outline from a resume any more than one from the model', () => {
     expect(outlineSchema.safeParse(makeOutline(13)).success).toBe(false)
+  })
+})
+
+// The real model named a program "Phase 2 Rebuild & Overload: Weeks 13-16" because the prompt handed
+// it the running program week. A lifter only ever sees "Week 2 of 4" or dates, so the name and goal
+// are cleaned of week references when the outline is read, whatever the prompt said.
+describe('parseOutline: no running week number in the name or goal', () => {
+  const options = { weekCount: 4, trainingDays: TRAINING_DAYS, direction: 'build_on' }
+  const nameOf = (name) => parseOutline(JSON.stringify(makeOutline(4, { name })), options).outline.name
+  const goalOf = (goal, extra = {}) => parseOutline(JSON.stringify(makeOutline(4, { goal })), { ...options, ...extra }).outline.goal
+
+  it.each([
+    // the real reply
+    ['Phase 2 Rebuild & Overload: Weeks 13-16', 'Phase 2 Rebuild & Overload'],
+    ['Strength Block (Weeks 13 to 16)', 'Strength Block'],
+    ['Winter Block [Weeks 44–47] Peak', 'Winter Block Peak'],
+    ['Weeks 13–16: Rebuild', 'Rebuild'],
+    ['Rebuild - Wk 13-16', 'Rebuild'],
+    ['Hypertrophy Block, Weeks 13, 14, 15 & 16', 'Hypertrophy Block'],
+    ['Rebuild in Weeks 13 through 16', 'Rebuild'],
+    ['Week 45 plan', 'Plan'],
+    ['Strength Week 45 Focus', 'Strength Focus'],
+    ['week 9-12 Power Block', 'Power Block'],
+  ])('cleans %j to %j', (raw, expected) => {
+    expect(nameOf(raw)).toBe(expected)
+  })
+
+  // Numbers that are not week references are a name, not a leak: a duration ("8-Week Base"), a
+  // phase, a rep scheme. Only "week"/"weeks"/"wk" followed by a number is removed.
+  it.each(['5x5 Strength', 'Phase 2 Rebuild', '8-Week Base', '4 Week Strength Block', 'Week of Rebuilding', 'Summer 2027 Cut', 'Weekend Warrior 3'])(
+    'leaves %j alone',
+    (name) => {
+      expect(nameOf(name)).toBe(name)
+    },
+  )
+
+  it('never leaves an empty name: a name that is only a week reference becomes "4-week program"', () => {
+    for (const raw of ['Weeks 13-16', 'Week 45', '(Weeks 13 to 16)', 'Wk 13 - 16:']) expect(nameOf(raw)).toBe('4-week program')
+  })
+
+  it('still rejects a name that was empty to begin with, so the model is asked again', () => {
+    const result = parseOutline(JSON.stringify(makeOutline(4, { name: '   ' })), options)
+    expect(result).toMatchObject({ ok: false, reason: 'invalid' })
+    expect(result.issues[0]).toMatch(/^name:/)
+  })
+
+  it('cleans the goal the same way, and tidies the sentence around the reference', () => {
+    expect(goalOf('Rebuild strength over Weeks 13-16 after the layoff.')).toBe('Rebuild strength after the layoff.')
+    expect(goalOf('Build strength (weeks 13-16).')).toBe('Build strength.')
+    expect(goalOf('Add 10 lb to the bench')).toBe('Add 10 lb to the bench')
+  })
+
+  it('gives a goal that was only a week reference the goal the brief asked for', () => {
+    expect(goalOf('Weeks 13-16', { fallbackGoal: 'Run a 5k in March' })).toBe('Run a 5k in March')
+    expect(goalOf('Weeks 13-16')).toBe('General strength and fitness')
+  })
+
+  it('cleans a name cut at the limit by the reference, not rejects it for its length', () => {
+    const long = `${'Strength '.repeat(8).trim()} Weeks 13-16`
+    expect(long.length).toBeGreaterThan(OUTLINE_LIMITS.nameChars)
+    expect(parseOutline(JSON.stringify(makeOutline(4, { name: long })), options).ok).toBe(true)
+  })
+
+  it('does not touch a name that is not text, so the schema still reports it', () => {
+    expect(parseOutline(JSON.stringify(makeOutline(4, { name: 45 })), options)).toMatchObject({ ok: false, reason: 'invalid' })
+  })
+})
+
+describe('the prompts do not hand the model the running program week', () => {
+  const context = makeContext()
+  const outline = makeOutline(4)
+  const brief = makeBrief({ startWeek: 44 })
+  const prompts = {
+    outline: text(buildOutlinePrompt(brief, context)),
+    'first week': text(buildWeekPrompt({ brief, context, outline, weekIndex: 0 })),
+    'later week': text(buildWeekPrompt({ brief, context, outline, weekIndex: 2, templateWeek: makeWeek(0) })),
+  }
+
+  it.each(Object.entries(prompts))('%s prompt carries neither the start week nor a running week number', (_name, prompt) => {
+    expect(prompt).not.toMatch(/program week \d/i)
+    expect(prompt).not.toContain('starting at')
+    for (const running of ['44', '45', '46', '47']) expect(prompt).not.toMatch(new RegExp(`\\bweeks? ${running}\\b`, 'i'))
+  })
+
+  it('still numbers the weeks of the new program from 1, which the week request needs', () => {
+    expect(prompts['later week']).toContain('Write week 3 of 4.')
+  })
+
+  it('tells the outline request that the name and goal carry no week numbers or dates', () => {
+    const system = buildOutlinePrompt(brief, context).systemPrompt
+    expect(system).toMatch(/name and the goal must not contain week numbers or dates/)
+  })
+
+  it('tells the model that week numbers in the recent-training summary are not for the new program', () => {
+    expect(prompts.outline).toMatch(/internal counter/)
   })
 })
 

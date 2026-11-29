@@ -1,16 +1,49 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
-import { describePreviewWeeks, describeScrollEdges, describeWeekForPreview, scrollLeftToReveal } from '../../../lib/programBuilderFlow';
+import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
+import { describePreviewWeeks, describeScrollEdges, describeWeekForPreview, scrollLeftByPage, scrollLeftToReveal, STRIP_FADE_PX } from '../../../lib/programBuilderFlow';
 import { isRedoing } from '../../../lib/programBuilderState';
 import { FOCUS_RING, PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING, SECONDARY_BUTTON } from './styles';
 
-// Whole class strings, so Tailwind finds them. Keyed by "<fade the start>-<fade the end>".
+// Where a tab sits in the strip's scrolled content, which is what the pure scroll functions take.
+const measureTab = (strip, tab) => ({
+  left: tab.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft,
+  width: tab.offsetWidth,
+});
+const measureTabs = (strip, tabs) => tabs.filter(Boolean).map((tab) => measureTab(strip, tab));
+
+// The strip is solid up to STRIP_FADE_PX (44px) from a hidden edge, fades out over the next 16px and is
+// invisible in the last 28px, where the arrow sits: no tab text ever runs into the arrow. Whole class
+// strings, so Tailwind finds them. Keyed by "<fade the start>-<fade the end>".
 const FADE = {
   'false-false': '',
-  'false-true': '[mask-image:linear-gradient(to_right,#000_calc(100%_-_44px),transparent)]',
-  'true-false': '[mask-image:linear-gradient(to_left,#000_calc(100%_-_44px),transparent)]',
-  'true-true': '[mask-image:linear-gradient(to_right,transparent,#000_44px,#000_calc(100%_-_44px),transparent)]',
+  'false-true': '[mask-image:linear-gradient(to_right,#000_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
+  'true-false': '[mask-image:linear-gradient(to_left,#000_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
+  'true-true': '[mask-image:linear-gradient(to_right,transparent_28px,#000_44px,#000_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
 };
+
+const NO_EDGES = { start: false, end: false, hiddenStart: 0, hiddenEnd: 0 };
+
+// The cue at an edge that hides weeks: the strip fades out there (FADE) and an arrow with the number of
+// weeks out of view sits in the empty space. A tap scrolls there. It exists only on the side that hides
+// something. Not a tab stop: the tabs themselves move with the arrow keys. z-10: a masked element is
+// painted as a layer of its own, and the strip would otherwise sit on top of the arrow and take its taps.
+function StripArrow({ side, count, onClick }) {
+  const start = side === 'start';
+  const Icon = start ? ChevronLeft : ChevronRight;
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-hidden="true"
+      data-testid={`builder-weeks-${side}`}
+      onClick={onClick}
+      className={`absolute inset-y-0 z-10 w-7 flex flex-col items-center justify-center text-orange-300 ${start ? 'left-0' : 'right-0'}`}
+    >
+      <Icon className="w-5 h-5" />
+      {count > 0 && <span className="text-xs font-semibold tabular-nums">+{count}</span>}
+    </button>
+  );
+}
 
 function VarietyLine({ program, busy, onMoreVariety }) {
   const { level, headline, detail } = program.varietyText;
@@ -42,12 +75,16 @@ function Day({ day }) {
       <ul className="mt-2 space-y-1">
         {day.exercises.map((exercise, index) => (
           // Names repeat in a day (two sets of the same lift as separate rows), so the position is part of the key.
-          <li key={`${exercise.name}-${index}`} className="flex items-baseline justify-between gap-3 text-sm min-w-0">
-            <span className="min-w-0 text-zinc-100">{exercise.name}</span>
-            <span className="shrink-0 text-right text-zinc-300">
-              {exercise.setsReps}
-              {exercise.load && <span className="block text-xs text-zinc-400 max-w-40 sm:max-w-64 truncate">{exercise.load}</span>}
-            </span>
+          <li key={`${exercise.name}-${index}`} className="min-w-0">
+            <div className="flex items-baseline justify-between gap-3 text-sm min-w-0">
+              <span className="min-w-0 text-zinc-100">{exercise.name}</span>
+              <span className="shrink-0 whitespace-nowrap text-right tabular-nums text-zinc-300">
+                {exercise.setsReps}
+                {exercise.load && <span className="block text-xs text-zinc-400">{exercise.load}</span>}
+              </span>
+            </div>
+            {/* The coaching cue wraps under the name, full width, instead of being cut off in the narrow right column. */}
+            {exercise.note && <p className="mt-0.5 text-xs leading-snug text-zinc-400 break-words line-clamp-3">{exercise.note}</p>}
           </li>
         ))}
       </ul>
@@ -93,7 +130,7 @@ export default function PreviewScreen({ builder, headingRef }) {
   const { state, actions } = builder;
   const { program } = state;
   const [selected, setSelected] = useState(0);
-  const [edges, setEdges] = useState({ start: false, end: false });
+  const [edges, setEdges] = useState(NO_EDGES);
   const tabsId = useId();
   const tabRefs = useRef([]);
   const stripRef = useRef(null);
@@ -104,19 +141,21 @@ export default function PreviewScreen({ builder, headingRef }) {
     copiedWeeks: program.copiedWeeks,
   });
 
-  // The strip scrolls sideways: fade the edges that hide a week, and keep the selected week in view
-  // (an arrow key or a redo can select one that is off to the side).
+  // The strip scrolls sideways: fade and label the edges that hide a week, and keep the selected week
+  // in view (an arrow key or a redo can select one that is off to the side).
   useEffect(() => {
     const strip = stripRef.current;
     if (!strip) return undefined;
     const measure = () => {
-      const next = describeScrollEdges(strip);
-      setEdges((previous) => (previous.start === next.start && previous.end === next.end ? previous : next));
+      const next = describeScrollEdges({ scrollLeft: strip.scrollLeft, clientWidth: strip.clientWidth, scrollWidth: strip.scrollWidth, items: measureTabs(strip, tabRefs.current), inset: STRIP_FADE_PX });
+      setEdges((previous) => (Object.keys(next).every((key) => previous[key] === next[key]) ? previous : next));
     };
     measure();
     strip.addEventListener('scroll', measure, { passive: true });
+    // The tabs too: when the font arrives their width changes, and the strip itself does not resize.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(strip);
+    tabRefs.current.forEach((tab) => tab && observer?.observe(tab));
     return () => {
       strip.removeEventListener('scroll', measure);
       observer?.disconnect();
@@ -126,10 +165,16 @@ export default function PreviewScreen({ builder, headingRef }) {
     const strip = stripRef.current;
     const tab = tabRefs.current[selected];
     if (!strip || !tab) return;
-    const itemLeft = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    const { left: itemLeft } = measureTab(strip, tab);
     // Set directly instead of scrollIntoView: that would also scroll the dialog's body.
     strip.scrollLeft = scrollLeftToReveal({ scrollLeft: strip.scrollLeft, clientWidth: strip.clientWidth, itemLeft, itemWidth: tab.offsetWidth });
   }, [selected]);
+  const scrollStrip = (direction) => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    strip.scrollTo({ left: scrollLeftByPage({ scrollLeft: strip.scrollLeft, clientWidth: strip.clientWidth, scrollWidth: strip.scrollWidth, direction }), behavior: reduced ? 'auto' : 'smooth' });
+  };
   // Arrow keys move between the tabs, as a tablist is expected to.
   const onTabKeyDown = (event) => {
     const last = views.length - 1;
@@ -150,29 +195,33 @@ export default function PreviewScreen({ builder, headingRef }) {
       <VarietyLine program={program} busy={isRedoing(state)} onMoreVariety={actions.moreVariety} />
 
       <div>
-        {/* The fade at an edge says there are more weeks to scroll to on that side. */}
-        <div ref={stripRef} role="tablist" aria-label="Weeks" className={`flex gap-2 overflow-x-auto p-1 ${FADE[`${edges.start}-${edges.end}`]}`} onKeyDown={onTabKeyDown}>
-          {views.map((view) => {
-            const active = view.index === selected;
-            return (
-              <button
-                key={view.index}
-                ref={(node) => { tabRefs.current[view.index] = node; }}
-                type="button"
-                role="tab"
-                id={`${tabsId}-tab-${view.index}`}
-                aria-selected={active}
-                aria-controls={`${tabsId}-panel-${view.index}`}
-                tabIndex={active ? 0 : -1}
-                onClick={() => setSelected(view.index)}
-                className={`shrink-0 min-h-11 rounded-xl border px-3 text-left text-sm font-semibold ${active ? 'border-orange-500 bg-orange-500/10 text-white' : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'} ${FOCUS_RING}`}
-              >
-                <span className="block whitespace-nowrap">{view.title}</span>
-                <span className="block whitespace-nowrap text-xs font-medium text-zinc-400">{view.dateRange}</span>
-                {view.copied && <span className="block whitespace-nowrap text-xs font-medium text-amber-300">Same as the week before</span>}
-              </button>
-            );
-          })}
+        {/* The fade and the arrow at an edge say there are more weeks to scroll to on that side. */}
+        <div className="relative">
+          {edges.start && <StripArrow side="start" count={edges.hiddenStart} onClick={() => scrollStrip('start')} />}
+          {edges.end && <StripArrow side="end" count={edges.hiddenEnd} onClick={() => scrollStrip('end')} />}
+          <div ref={stripRef} role="tablist" aria-label="Weeks" className={`flex gap-2 overflow-x-auto p-1 ${FADE[`${edges.start}-${edges.end}`]}`} onKeyDown={onTabKeyDown}>
+            {views.map((view) => {
+              const active = view.index === selected;
+              return (
+                <button
+                  key={view.index}
+                  ref={(node) => { tabRefs.current[view.index] = node; }}
+                  type="button"
+                  role="tab"
+                  id={`${tabsId}-tab-${view.index}`}
+                  aria-selected={active}
+                  aria-controls={`${tabsId}-panel-${view.index}`}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => setSelected(view.index)}
+                  className={`shrink-0 min-h-11 rounded-xl border px-3 text-left text-sm font-semibold ${active ? 'border-orange-500 bg-orange-500/10 text-white' : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'} ${FOCUS_RING}`}
+                >
+                  <span className="block whitespace-nowrap">{view.title}</span>
+                  <span className="block whitespace-nowrap text-xs font-medium text-zinc-400">{view.dateRange}</span>
+                  {view.copied && <span className="block whitespace-nowrap text-xs font-medium text-amber-300">Same as the week before</span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <WeekPanel
           program={program}

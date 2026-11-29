@@ -496,6 +496,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
           setWorkoutProgram,
           applyProgramCycles,
           setCurrentWeek,
+          setCurrentDay,
           toast,
           // Goals and training days are set in the profile; the builder links there when they are missing.
           onOpenProfile: () => setShowProfile(true),

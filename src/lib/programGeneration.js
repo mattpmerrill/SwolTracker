@@ -4,6 +4,7 @@ import { exerciseIdentityKey } from '../../shared/exercises'
 import { collectProgramExercises } from '../../shared/program-variety'
 import { FIELD_LIMITS, parseJsonObject, restDay } from './programSchema'
 import { PROGRAM_GOAL_MAX, SHORT_PROGRAM_MAX_WEEKS } from './programBrief'
+import { stripWeekReferences } from './weekReferences'
 
 /**
  * What the model is told, and how its outline is read. Pure: no network, no React, no database.
@@ -185,12 +186,32 @@ function outlineProblem(outline, { weekCount, trainingDays = [], direction }) {
   return null
 }
 
+// A name or goal the model wrote with a running week in it ("...: Weeks 13-16") is cleaned, not
+// rejected: a retry costs a request from the 20 a day, and the rest of the outline is fine. A text
+// that was empty to begin with is left for the schema to reject, so the model is asked again.
+function cleanTitle(value, fallback) {
+  if (typeof value !== 'string' || value.trim() === '') return value
+  const cleaned = stripWeekReferences(value)
+  return cleaned === '' ? fallback : cleaned
+}
+
+function withoutWeekReferences(value, { weekCount, fallbackGoal }) {
+  if (!isRecord(value)) return value
+  return {
+    ...value,
+    name: cleanTitle(value.name, `${weekCount}-week program`),
+    goal: cleanTitle(value.goal, clip(fallbackGoal || FALLBACK_GOAL, OUTLINE_LIMITS.goalChars)),
+  }
+}
+
 /**
- * Check an outline object (one parsed here, or one handed back for a resume).
+ * Check an outline object (one parsed here, or one handed back for a resume). The name and the goal
+ * lose any running-week reference first (see weekReferences.js); `options.fallbackGoal` is the goal
+ * used when nothing else is left of the model's.
  * @returns {{ ok: true, outline: object } | { ok: false, reason: string, issues: string[] }}
  */
 export function validateOutline(value, options) {
-  const result = outlineSchema.safeParse(value)
+  const result = outlineSchema.safeParse(withoutWeekReferences(value, options))
   if (!result.success) return { ok: false, reason: 'invalid', issues: issueLines(result.error.issues) }
   const problem = outlineProblem(result.data, options)
   return problem ? { ok: false, ...problem } : { ok: true, outline: result.data }
@@ -199,7 +220,8 @@ export function validateOutline(value, options) {
 /**
  * Turn a model reply into a validated outline. Never throws.
  * `options`: `weekCount` (the outline must have exactly this many weeks), `trainingDays` (the split
- * must use exactly these days) and `direction` ('deload_first' needs week 1 marked as the deload).
+ * must use exactly these days), `direction` ('deload_first' needs week 1 marked as the deload) and
+ * `fallbackGoal` (optional; see validateOutline).
  * @returns {{ ok: true, outline: object } | { ok: false, reason: 'empty' | 'not_json' | 'invalid' | 'wrong_week_count' | 'wrong_training_days', issues: string[] }}
  */
 export function parseOutline(text, options) {
@@ -303,6 +325,7 @@ Reply with ONLY one valid JSON object. No markdown code blocks, no explanation, 
   "weeks": [{"theme": "<short theme>", "loading": "<main-lift loading scheme, for example 4x6 at 72 to 75%>", "deload": false, "notes": "<optional: what rotates or changes this week>"}],
   "accessories": ["<accessory exercise name>"]
 }
+- The name and the goal must not contain week numbers or dates (no "Weeks 3-6", no "Week 9", no months or years): the app shows the lifter the weeks and dates itself. "Winter Strength Block" is the kind of name wanted.
 - "split" has exactly one entry per training day, using exactly the lifter's training days (spelled like ${PROGRAM_DAYS[0]}).
 - "weeks" has exactly ${weekCount} entries, in order. "deload" is true for a deload week.
 - "accessories" lists up to ${OUTLINE_LIMITS.accessories} accessory exercises chosen for the whole program: the lifts that are NOT main lifts. Names only.
@@ -404,6 +427,16 @@ function varietyRule(brief, context) {
   return `Variety rule: keep the main lifts, rotate the rest. ${share} Never hand the lifter the same program again.`
 }
 
+// The summary names past weeks by the app's running week number ("Week 44: ..."). It stays as it is
+// so the lines agree with each other, and the model is told it is not a name for the new program's weeks.
+const HISTORY_WEEK_NOTE =
+  "(The week numbers below are the app's internal counter for the lifter's past weeks. Never write them in your reply: the new program's weeks are only called Week 1, Week 2 and so on.)"
+
+function historyBlock(context) {
+  const summary = clip(context.trainingHistorySummary, CLIP.historyChars)
+  return summary ? `${HISTORY_WEEK_NOTE}\n${summary}` : 'No training history summary available.'
+}
+
 /** The lifter's side of both prompts: every input the generator was given, in one block. */
 function lifterBlock(brief, context) {
   const days = context.trainingDays
@@ -417,12 +450,12 @@ function lifterBlock(brief, context) {
 
   return [
     `## DIRECTION\n${directionLine(brief, context)}`,
-    `## THE LIFTER\n- Name: ${context.profileName}\n- Goals on their profile: ${context.goals.join(', ') || 'none set'}\n- Training days: ${dayLine}\n- Program: ${brief.weekCount} week${brief.weekCount === 1 ? '' : 's'}, starting at program week ${brief.startWeek}`,
+    `## THE LIFTER\n- Name: ${context.profileName}\n- Goals on their profile: ${context.goals.join(', ') || 'none set'}\n- Training days: ${dayLine}\n- Program: ${brief.weekCount} week${brief.weekCount === 1 ? '' : 's'}`,
     `## EQUIPMENT\n${equipment.join(', ') || 'None listed. Stay with bodyweight movements.'}`,
     `## MAXES\n${athletesBlock(context)}\n${mainLiftsBlock(context)}`,
     `## NOTES FROM THE LIFTER\n${brief.notes || 'None'}`,
     `## REVIEW OF THE LAST PROGRAM\n${bulletList(review, 'No review available.')}`,
-    `## RECENT TRAINING\n${clip(context.trainingHistorySummary, CLIP.historyChars) || 'No training history summary available.'}`,
+    `## RECENT TRAINING\n${historyBlock(context)}`,
     `## OVERLOAD RECOMMENDATIONS\n${bulletList(recommendations, 'No overload recommendations right now.')}`,
     `## PREVIOUS PROGRAM\n${previousProgramBlock(context)}`,
     `## VARIETY\n${varietyRule(brief, context)}`,
@@ -523,7 +556,7 @@ export function buildWeekPrompt({ brief, context, outline, weekIndex, templateWe
       : 'Use the training days from the outline split; every other day is the rest day shape.'
 
   const parts = [
-    `Write week ${weekIndex + 1} of ${brief.weekCount} (program week ${brief.startWeek + weekIndex}).`,
+    `Write week ${weekIndex + 1} of ${brief.weekCount}.`,
     `## THE PLAN\n${outlineBlock(outline, weekIndex)}`,
     lifterBlock(brief, context),
     `## THIS WEEK\n${trainingRule}\nTheme: ${row.theme}. Main-lift loading: ${row.loading}.${row.deload ? ' This is the deload week: fewer sets, lighter loads, no failure.' : ''}${row.notes ? ` ${row.notes}` : ''}\nTake the accessory exercises from the plan above. Do not swap in exercises from the previous program.`,
