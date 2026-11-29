@@ -170,6 +170,8 @@ describe('buildProgramStrip: the hint to plan a program', () => {
     ['an owner in a program\'s final week', { cycles: [cycle('c', 'Running', 9, 4)] }, ''],
     ['programs still loading or failed to load', { cyclesLoaded: false, cycles: [] }, ''],
     ['an owner looking at another week', { week: 11 }, ''],
+    // The "Today" pill takes the end of the row then, and a long date range would squeeze the hint.
+    ['an owner looking at another day of this week', { isViewingToday: false, viewedDay: 'Monday' }, ''],
   ])('%s', (_name, overrides, expected) => {
     expect(buildProgramStrip({ ...base, ...overrides }).planHint).toBe(expected);
   });

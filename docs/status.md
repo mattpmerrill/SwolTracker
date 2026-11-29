@@ -21,7 +21,8 @@ One bullet per item, added as they land.
 - **The strip says a program can be planned.** For an owner whose current week is in no program the
   strip's title row ends with an orange "Plan a program" (`buildProgramStrip`'s `planHint`; no second
   row, no new card). Not for a member, not inside a program, not for a week other than the current
-  one, and not while the programs are loading or failed to load. The strip opens its panel when
+  one, not while another day is viewed (the "Today" pill takes the end of the row), and not while
+  the programs are loading or failed to load. The strip opens its panel when
   tapped (its "See the whole program" link opens the sheet), so the hint is a pointer, not a button.
   Checked at 390 px: the date range and the eyebrow are not clipped (the hint is the part that
   yields when the row is tight).

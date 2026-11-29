@@ -132,7 +132,8 @@ export function buildProgramStrip({
     viewingLabel,
     // Only the owner can plan a program, and only a current week outside a program (with the programs
     // read) has something to say: the strip must not claim "no program" while that is unknown.
-    planHint: isOwner === true && cyclesLoaded && !inProgram && week === actualCurrentWeek ? PLAN_PROGRAM_HINT : '',
+    // Not while another day is viewed: the "Today" pill takes the end of the row then.
+    planHint: isOwner === true && cyclesLoaded && !inProgram && week === actualCurrentWeek && isViewingToday ? PLAN_PROGRAM_HINT : '',
     isCurrentWeek: week === actualCurrentWeek,
     position,
     weekSummary,
