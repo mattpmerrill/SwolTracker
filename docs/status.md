@@ -64,9 +64,13 @@ and the "Program cycles, the strip and the overview sheet" section of architectu
 - Known gaps and follow-ups:
   - The Today pill's 44 px touch area (an invisible `::before` on the 32 px pill) was set from the
     CSS and not measured or tapped on a phone.
-  - **Migration 045 is NOT applied to production.** Until it is, the app loads without cycles (it
-    shows date ranges, never "No program") and `set_program_cycle` cannot read the gym's programs.
-    Apply it before deploying code that writes cycles, and with Matt's OK.
+  - **Migration 045 was applied to production on 2026-11-28** (through
+    `supabase db query --linked -f`, after the scratch proof passed again on the same file).
+    Checked afterwards, read-only: 13 backfilled programs in 6 gyms, no overlaps, `workout_programs`
+    unchanged (84 rows, same checksum before and after), RLS and grants as written, and the cycles
+    read answers 200 for the demo account. Not exercised against the live database:
+    `create_program_cycle` and `set_program_cycle` (nothing in production calls them until a
+    program is created).
   - **The in-app generator returns an empty program for 4-week requests in production** (found
     2026-11-28: HTTP 200 with empty content after 8000 completion tokens). Fix planned next, with the
     rebuild of the generator modal and `useAiGenerator`.
@@ -290,7 +294,7 @@ Migrations `001` to `045` are in `migrations/`. They are applied to production b
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
 migration is applied. `042` to `044` are applied (checked read-only against the live database on
 2026-11-28: the trigger `profiles_start_date_write_once` and the tables `workout_block_scores` and
-`chad_checkins` exist). `045-program-cycles.sql` is NOT applied to production.
+`chad_checkins` exist). `045-program-cycles.sql` was applied on 2026-11-28.
 
 ## Demo account
 

@@ -1,6 +1,6 @@
 # ADR-007: Program cycles name a run of program weeks
 
-Status: accepted (2026-11-28). Migration 045 is written and tested, and NOT applied to production yet.
+Status: accepted (2026-11-28). Migration 045 was applied to production on 2026-11-28.
 
 ## Context
 
@@ -78,7 +78,7 @@ a week reads "Week 2 of 4"; a week in no program is named by its dates.
 - **The browser cannot update an existing weekly row directly** (no UPDATE policy on
   `workout_programs`). `create_program_cycle` is the supported browser path for writing a whole
   program at once; the in-app generator does not use it yet.
-- **Migration 045 is not applied to production yet.** Until it is, the app loads without cycles
-  (`programCyclesLoaded` is false), the strip and the cards show date ranges, and `set_program_cycle`
-  reports that it could not read this gym's programs.
+- **When the cycles read fails** (a network error, or a database without migration 045), the app
+  loads without cycles (`programCyclesLoaded` is false), the strip and the cards show date ranges,
+  and `set_program_cycle` reports that it could not read this gym's programs.
 - The tool count goes from 44 to 45.
