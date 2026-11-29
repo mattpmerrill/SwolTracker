@@ -15,7 +15,7 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
 | Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
-| Database | `migrations/` | Numbered SQL files, `001` to `040`. This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
+| Database | `migrations/` | Numbered SQL files, `001` to `044`. This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
 
 `mobile/` (an Expo iOS app) is paused and out of scope. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
 
@@ -48,7 +48,7 @@ the code is arranged and how new code should be placed.
   | `profiles` | profile reads and writes, onboarding fields |
   | `programs` | weekly programs (save, load, all weeks for a gym) |
   | `maxes` | 1RM records and overload recommendations |
-  | `logs` | set logs, completions, missed days, training history |
+  | `logs` | set logs, completions, missed days, training history; its writes throw a classified `RepositoryWriteError` |
   | `insights` + `insightsBuilders` | progress insights and summaries |
   | `gyms` | gym and group membership, equipment |
   | `social` | buddies, buddy requests, groups, user search |
@@ -68,7 +68,8 @@ the code is arranged and how new code should be placed.
   `useAppNavigation`, `useWorkoutLogger` (set logging, completion, missed days, offline queueing),
   `useAiGenerator` and `useExerciseSwap` (LLM flows), `useMaxesActions`, `useProfileActions`,
   `useBuddyActions`, `useAgentChat` (Coach Board), `useAgentOnboarding`, `useSimpleOnboarding`,
-  `useOnboardingActions`, `useOfflineSync` and `useAdmin`.
+  `useOnboardingActions`, `useOfflineSync`, `useOverloadRecommendations` (loads once per
+  finished day, not per set tap) and `useAdmin`.
 - **Routing** uses `react-router-dom`. Tabs are `/workout`, `/maxes`, `/progress`, `/buddies`.
   Overlays are `/settings` and `/admin`. `/onboarding` is the gate. Paths live in
   `src/lib/routes.js` and `useAppNavigation` maps URL to tab. The week and day cursor and the
@@ -91,8 +92,9 @@ Google sign-in (Supabase Auth) -> SessionContext
   -> ProgramProvider / WorkoutLogProvider hydrate from the bundle
 user action (tap a set) -> hook updates UI optimistically
   -> db.logSet -> repository -> supabase-js (anon key + user JWT) -> Postgres, RLS decides
-  -> on failure: roll the UI back, reportWriteFailure (error_logs row + toast)
-  -> on a network failure: the write goes to the offline queue instead (see below)
+  -> db.logSet throws a RepositoryWriteError on failure (kind: network, auth or db)
+  -> network: the write goes to the offline queue instead, roll nothing back (see below)
+  -> auth or db: roll the UI back, reportWriteFailure (error_logs row + toast)
 ```
 
 Bootstrap loads set logs for the most recent 8 calendar weeks only. Completions and missed days
@@ -141,7 +143,7 @@ Sibling endpoints:
 | Endpoint | Auth | Purpose |
 | -------- | ---- | ------- |
 | `POST /api/mcp` | bearer `swol_` key | The MCP server (Streamable HTTP). |
-| `GET/POST /api/mcp/context` | bearer key with `read` | One-call context bundle, 2000-token budget, seven priority-ranked modules (`current_program`, `recent_logs`, `maxes`, `streak`, `unread_coach_notes`, `gym_equipment`, `upcoming_deload`). |
+| `GET/POST /api/mcp/context` | bearer key with `read` | One-call context bundle, 2000-token budget, seven priority-ranked modules (`current_program`, `recent_logs`, `maxes`, `streak`, `unread_coach_notes`, `gym_equipment`, `upcoming_deload`). The modules load in parallel; the user's clock and primary gym are resolved once per build and shared (cached on the per-build deps object, never across requests). |
 | `GET /api/mcp/skill` | none | `SKILL.md` as markdown, or JSON with parsed frontmatter when `Accept: application/json`. |
 | `GET /api/mcp/openapi` | none | OpenAPI 3.1 document generated from the registered tools' Zod schemas and scopes. The tool shapes are not sensitive; calls still need a key. |
 
@@ -298,10 +300,34 @@ Set logs, workout completions, unmarks and missed-day writes can be queued when 
 down (`src/lib/offlineQueue.js`, executed by `src/lib/offlineWrites.js`, driven by
 `src/hooks/useOfflineSync.js`). The queue is in `localStorage` under `swoltracker-offline-queue`.
 Each write has an idempotency key (for a set: user, gym, week, day, exercise index, set index), and
-the last write per key wins. `decideWriteOutcome` returns `ack`, `queue` or `fail`: network errors
-and an offline browser queue the write, a hard database error fails it so it cannot block later
-sets. The queue flushes on the `online` event, when the tab becomes visible, and on mount, and a
-banner shows the pending count.
+the last write per key wins. Each entry also carries a write token that is unique per enqueue.
+
+- **Outcome.** The logs repository throws a `RepositoryWriteError` whose `kind` comes from
+  `src/lib/writeErrors.js`. `decideWriteOutcome` returns `ack`, `queue`, `reauth` or `fail`.
+  A network failure queues the write, and so does an offline browser, even when `navigator.onLine`
+  says the browser is online (a dropped connection or a phone that just woke up). A hard database
+  error fails the write so it cannot block later sets. An auth failure is `reauth`: the repository
+  has already refreshed the session once and replayed the write, so what reaches the hook is a
+  session that could not be refreshed. The hook rolls the set back and tells the lifter to sign in
+  again.
+- **Ordering.** While the queue holds a write for a key, a newer write for that key joins the queue
+  (replacing the older one) instead of going out directly, because the older write would otherwise
+  replay later and overwrite the newer one. A workout completion touches many keys (a `logSet` per
+  missing set and possibly a cleared skip), so it joins the queue behind anything pending, and
+  its replay re-sends its own set logs so it lands last.
+- **Flushing.** The queue flushes on mount, on the `online` event, when the tab becomes visible,
+  and on a retry timer: 5, 15 and 30 seconds, then 60 seconds, while the browser reports online
+  and the tab is visible. The timer exists because a flaky connection queues writes without ever
+  firing `online`. A flush stops at the first network failure, since the writes behind it would
+  fail the same way, and reports why through `blockedBy` (`offline`, `network` or `auth`). After
+  `auth` the timer stays off, because every attempt would call `refreshSession` again; the
+  queued writes are kept and sync after the next flush trigger (tab visible, `online`, reload) once
+  the session works.
+- **Reconcile.** A flush works on a snapshot taken before its requests. When it finishes it
+  re-reads the stored queue and removes only the entries it synced or dropped that are still the
+  same write (matched by token), so a set tapped during the flush survives.
+- **UI.** A banner shows the pending count, and "Sign in again to sync." when the flush was
+  blocked by `auth`.
 
 ## Error handling
 
@@ -331,6 +357,20 @@ banner shows the pending count.
   `db.cleanupOldErrors`.
 - **Optimistic writes roll back.** Hooks snapshot state, update the UI, and restore the snapshot
   if the repository returns a failure value (`null` or `false`) or throws.
+- **Write failures are classified.** The logs repository's writes (`logSet`, `markWorkoutComplete`,
+  `unmarkWorkoutComplete`, `logMissedDay`, `clearMissedDay`) throw a `RepositoryWriteError`
+  (`src/lib/writeErrors.js`) with a `kind` of `network`, `auth` or `db`, the Postgres or PostgREST
+  `code`, and the HTTP `status`. supabase-js resolves `{ error }` instead of throwing, so the
+  repository raises it once and callers read `kind`. `network` is queued (see "Offline queue").
+  `auth` gets one `refreshSession()` and one replay inside the repository (the writes are
+  idempotent upserts or deletes by key); if that still fails, the hook rolls back and the toast says
+  the session expired. `db` rolls back with the usual save-failed toast. A refresh that itself dies
+  on the network is treated as a network failure, not an expired session.
+- **The real cause is logged.** `describeWriteFailure` builds the `error_logs` message as
+  `<operation> failed: <kind> <code>` (for example `logSet failed: db 42501`) and puts `errorKind`,
+  `errorCode`, `errorStatus` and `errorMessage` in the context, so a failure is no longer logged
+  as a bare `returned null`. Read functions in the logs repository still log to the console and
+  return empty values.
 - **Admin visibility.** The admin panel's error-log tab filters by category, severity and resolved
   state, shows stack traces and context, resolves entries, and cleans up resolved entries older
   than 30 days.
