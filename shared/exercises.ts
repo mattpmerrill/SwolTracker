@@ -205,6 +205,51 @@ export function normalizeExerciseName(input: string): string {
     .join(" ");
 }
 
+// Aliases in the table above that name a different movement than their canonical exercise. The
+// table maps them for max tracking, where "hammer curl" counting towards the Dumbbell Curl max is
+// fine; as an identity they would merge two exercises a lifter treats as different. Keys are
+// already in cleaned form (see cleanExerciseName).
+const DISTINCT_FROM_CANONICAL = new Set([
+  "hammer curl",
+  "stiff leg deadlift",
+  "seated cable row",
+  "seated row",
+]);
+
+function cleanExerciseName(input: string): string {
+  return input.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/**
+ * Identity of an exercise for comparing two programs: two names with the same key are the same
+ * exercise. Unlike `normalizeExerciseName` (fuzzy on purpose, to map free-text logs onto tracked
+ * lifts) this never matches by substring or word overlap, so "Goblet Squat" is not "Barbell Back
+ * Squat" and "Trap Bar Deadlift" is not "Deadlift".
+ *
+ * Rules: lowercase, punctuation to spaces, whitespace collapsed. A name that is an exact alias
+ * (cleaned or as typed) of a canonical exercise gets that canonical name's cleaned form, except the
+ * aliases in `DISTINCT_FROM_CANONICAL`. Anything else keeps its cleaned form with a trailing "s"
+ * dropped from the last word when that word is longer than 3 letters and does not end in "ss".
+ * A blank name gives "".
+ */
+export function exerciseIdentityKey(name: string): string {
+  const cleaned = cleanExerciseName(name);
+  if (!cleaned) return "";
+
+  if (!DISTINCT_FROM_CANONICAL.has(cleaned)) {
+    // The raw spelling is tried too: some aliases carry punctuation ("1-arm db row").
+    const canonical = _aliasToCanonical.get(cleaned) ?? _aliasToCanonical.get(name.toLowerCase().trim());
+    if (canonical) return cleanExerciseName(canonical);
+  }
+
+  const words = cleaned.split(" ");
+  const last = words[words.length - 1];
+  if (last.length > 3 && last.endsWith("s") && !last.endsWith("ss")) {
+    words[words.length - 1] = last.slice(0, -1);
+  }
+  return words.join(" ");
+}
+
 /** Returns all canonical exercise names */
 export function getAllCanonicalNames(): string[] {
   return Object.keys(EXERCISE_ALIASES);

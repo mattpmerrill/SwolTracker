@@ -126,7 +126,8 @@ export const ProgramDaySchema = z
     });
   });
 
-const WeekProgramSchema = z
+// Exported so the parity test can pin the web twin (src/lib/programSchema.js) to it.
+export const WeekProgramSchema = z
   .record(z.enum(REQUIRED_DAYS), ProgramDaySchema)
   .refine(
     (w) => REQUIRED_DAYS.every((d) => Object.prototype.hasOwnProperty.call(w, d)),
