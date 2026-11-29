@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { useToast } from './Toast';
 import { useAdmin } from '../hooks/useAdmin';
-import { useAiGenerator } from '../hooks/useAiGenerator';
+import { useProgramBuilderLauncher } from '../hooks/useProgramBuilderLauncher';
 import { useExerciseSwap } from '../hooks/useExerciseSwap';
 import { useAgentChat } from '../hooks/useAgentChat';
 import { useChadChat } from '../hooks/useChadChat';
@@ -25,6 +25,8 @@ import PwaInstallHint from './PwaInstallHint';
 import EstimatedPrBanner from './Workout/EstimatedPrBanner';
 import PushOptInPrompt from './PushOptInPrompt';
 import { buildProgramStatus } from '../lib/programOverview';
+import { nextProgramStartWeek } from '../lib/programWrapUp';
+import { getTodayDayName } from '../utils/date';
 import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStrengthTrends } from '../utils/e1rm';
 
 /**
@@ -63,6 +65,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
     programCycles,
     programCyclesLoaded,
     applyProgramCycles,
+    cyclePosition,
     addEquipment,
     removeEquipment,
     goToPreviousWeek,
@@ -184,16 +187,8 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
     navigate(ROUTES.workout, { replace: true });
   }, [linkKind, linkId, showFromLink, navigate]);
 
-  const aiGen = useAiGenerator({
-    currentUser,
-    profiles,
-    equipment,
-    workoutProgram,
-    gymId,
-    toast,
-    setWorkoutProgram,
-    setCurrentWeek,
-  });
+  // Only the open/close state and the entry arguments live here; the builder itself loads on first open.
+  const programBuilder = useProgramBuilderLauncher();
   const { swapState, requestSwap, clearSwap } = useExerciseSwap({ equipment, currentUser, toast });
   const buddyActions = useBuddyActions({
     currentUser,
@@ -339,6 +334,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             programStartDate,
             programCycles,
             programCyclesLoaded,
+            cyclePosition,
             user,
             groupRole,
             groupLeader,
@@ -351,7 +347,14 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             onGoToCurrentWeek: goToCurrentWeek,
             // From the program overview: the current week lands on today, any other on its Monday.
             onSelectWeek: handleSelectWeek,
-            onGenerateWorkout: aiGen.openAiGenerator,
+            // The empty week and the week-end card: a short request (one week), as before.
+            onGenerateWorkout: programBuilder.open,
+            // From the program review and the "Program complete" state: a whole program that follows
+            // this one, as long as this one was unless the lifter changes it.
+            onPlanNextProgram: ({ cycle, review, opener }) => programBuilder.open(
+              nextProgramStartWeek({ cycle, actualCurrentWeek }),
+              { cycle, review, opener },
+            ),
             isSetLogged,
             onLogSet: handleLogSet,
             blockScores,
@@ -464,7 +467,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             onRefreshStatus: checkin.refreshStatus,
           },
           onClose: closeSettings,
-          onOpenAiGenerator: aiGen.openAiGenerator,
+          onOpenProgramBuilder: programBuilder.open,
           onOpenAdmin: openAdmin,
           onOpenEquipment: () => setShowAddEquipment(true),
           onRemoveEquipment: removeEquipment,
@@ -476,28 +479,27 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
           onAdd: handleAddEquipment,
           onClose: () => setShowAddEquipment(false),
         }}
-        aiGenerator={{
-          isOpen: aiGen.showAiGenerator,
-          generationWeek: aiGen.generationWeek,
+        programBuilder={{
+          entry: programBuilder.entry,
+          userId: currentUser,
+          gymId,
+          groupRole,
+          profile: profiles[currentUser],
           profiles,
           equipment,
           workoutProgram,
-          aiNotes: aiGen.aiNotes,
-          aiLoading: aiGen.aiLoading,
-          aiError: aiGen.aiError,
-          generatedPreview: aiGen.generatedPreview,
-          weekCount: aiGen.weekCount,
-          generationContextLoading: aiGen.generationContextLoading,
-          trainingHistorySummary: aiGen.trainingHistorySummary,
-          overloadRecommendations: aiGen.overloadRecommendations,
-          onWeekCountChange: aiGen.setWeekCount,
-          previewWeek: aiGen.previewWeek,
-          onPreviewWeekChange: aiGen.setPreviewWeek,
-          onNotesChange: aiGen.setAiNotes,
-          onGenerate: aiGen.generateAiWorkout,
-          onConfirm: aiGen.confirmGeneratedWorkout,
-          onRegenerate: () => aiGen.setGeneratedPreview(null),
-          onClose: () => aiGen.setShowAiGenerator(false),
+          cycles: programCycles,
+          actualCurrentWeek,
+          programStartDate,
+          // The same call WorkoutScreen makes for its wrap-up decision, so "late in the week" means one thing.
+          todayDayName: getTodayDayName(),
+          setWorkoutProgram,
+          applyProgramCycles,
+          setCurrentWeek,
+          toast,
+          // Goals and training days are set in the profile; the builder links there when they are missing.
+          onOpenProfile: () => setShowProfile(true),
+          onClose: programBuilder.close,
         }}
         addLift={{
           isOpen: showAddLift,

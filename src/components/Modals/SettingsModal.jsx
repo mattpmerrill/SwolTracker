@@ -23,7 +23,7 @@ export default function SettingsModal({
   supabase,
   checkin,
   onClose,
-  onOpenAiGenerator,
+  onOpenProgramBuilder,
   onOpenAdmin,
   onOpenEquipment,
   onRemoveEquipment,
@@ -81,7 +81,7 @@ export default function SettingsModal({
               onClick={() => {
                 const nextWeek = getNextUnprogrammedWeek();
                 // Phase 3.7: default single week for continuity; modal can bump length
-                onOpenAiGenerator(nextWeek, { weekCount: 1 });
+                onOpenProgramBuilder(nextWeek, { weekCount: 1 });
                 onClose();
               }}
               disabled={currentUser !== userId}

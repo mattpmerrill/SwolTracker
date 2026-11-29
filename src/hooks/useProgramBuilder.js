@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { db } from '../lib/supabase'
+import { generateWithLlm } from '../lib/llm'
+import { logError } from '../lib/errorService'
+import { reloadProgram } from '../lib/reloadProgram'
+import { createBuilderController } from '../lib/programBuilderController'
+import {
+  buildGenerationContext,
+  defaultBriefFor,
+  describeBriefProblems,
+  describeCoachInputs,
+  describeStartChoice,
+  resolvePreviousProgram,
+  resolveTrainingDays,
+  savedMessage,
+  weeksByNumber,
+  weekToShowAfterSave,
+} from '../lib/programBuilderFlow'
+import { reviewLinesFor } from '../lib/programReview'
+import { needsDiscardConfirm, canClose } from '../lib/programBuilderState'
+
+/**
+ * The next-program builder for React: the controller (all the decisions and effects, in
+ * programBuilderController.js) plus what only React can do, which is hold its state, hand it the
+ * lifter's data as it is now, and clean up when the builder closes. Loaded with the builder's chunk.
+ *
+ * @param {object} props
+ * @param {{ startWeek: number, weekCount?: number, notes?: string, cycle?: object, review?: object }} props.entry
+ * @param {string} props.userId
+ * @param {string} props.gymId the gym the program is saved to
+ * @param {object} props.profile the lifter's profile row (goals, training days, name)
+ * @param {object} props.profiles every group member's profile with `maxes`
+ * @param {string[]} props.equipment
+ * @param {object} props.workoutProgram weeks in memory, keyed by program week number
+ * @param {object[]} props.cycles
+ * @param {number} props.actualCurrentWeek
+ * @param {string} props.programStartDate
+ * @param {string} props.todayDayName the lifter's day name, from the clock the workout screen uses
+ * @param {Function} props.setWorkoutProgram
+ * @param {Function} props.applyProgramCycles
+ * @param {Function} props.setCurrentWeek
+ * @param {{ success: Function }} props.toast
+ */
+export function useProgramBuilder({
+  entry, userId, gymId, profile, profiles, equipment, workoutProgram, cycles,
+  actualCurrentWeek, programStartDate, todayDayName, setWorkoutProgram, applyProgramCycles, setCurrentWeek, toast,
+}) {
+  const previousProgram = useMemo(
+    () => resolvePreviousProgram({ cycle: entry.cycle ?? null, cycles, workoutProgram, startWeek: entry.startWeek }),
+    [entry, cycles, workoutProgram],
+  )
+  const reviewLines = useMemo(() => reviewLinesFor(entry.review ?? null), [entry.review])
+  // This week or next, when the entry points at the week that is already under way. The default it
+  // holds is read once, for the first request; the options only label the two choices.
+  const startChoice = useMemo(
+    () => describeStartChoice({ entry, actualCurrentWeek, todayDayName, workoutProgram, programStartDate }),
+    [entry, actualCurrentWeek, todayDayName, workoutProgram, programStartDate],
+  )
+
+  // What the controller reads each time it needs the lifter's data: always the latest render's.
+  const inputs = {
+    userId, gymId, profile, profiles, equipment, previousProgram, reviewLines, workoutProgram, cycles,
+    actualCurrentWeek, programStartDate,
+  }
+  const inputsRef = useRef(inputs)
+  inputsRef.current = inputs
+  const effects = { setWorkoutProgram, applyProgramCycles, setCurrentWeek, toast, programStartDate, actualCurrentWeek }
+  const effectsRef = useRef(effects)
+  effectsRef.current = effects
+
+  const [state, setState] = useState(null)
+  const controllerRef = useRef(null)
+  if (!controllerRef.current) {
+    controllerRef.current = createBuilderController({
+      brief: defaultBriefFor({ entry, previousProgram, startChoice }),
+      onChange: (next) => setState(next),
+      getInputs: () => inputsRef.current,
+      deps: {
+        db,
+        generateWithLlm,
+        logError,
+        // The program is saved. Re-read it so the weeks and the program label show at once; when the
+        // read fails the weeks are merged in from memory, so the lifter still sees what they saved.
+        afterSave: async ({ cycle, brief, program }) => {
+          const now = effectsRef.current
+          const reloaded = await reloadProgram({ programGymId: cycle.gymId, setWorkoutProgram: now.setWorkoutProgram, applyProgramCycles: now.applyProgramCycles })
+          if (!reloaded) now.setWorkoutProgram((prev) => ({ ...prev, ...weeksByNumber({ startWeek: brief.startWeek, weeks: program.weeks }) }))
+          const show = weekToShowAfterSave({ startWeek: brief.startWeek, actualCurrentWeek: now.actualCurrentWeek })
+          if (show !== null) now.setCurrentWeek(show)
+          now.toast.success(savedMessage({ name: cycle.name, weekCount: cycle.weekCount, startWeek: brief.startWeek, programStartDate: now.programStartDate }))
+        },
+      },
+    })
+  }
+  const controller = controllerRef.current
+  useEffect(() => {
+    controller.attach()
+    controller.loadInsights()
+    return () => controller.detach()
+  }, [controller])
+
+  const current = state ?? controller.getState()
+
+  const context = useMemo(
+    () => buildGenerationContext({ profile, profiles, equipment, previousProgram, insights: current.insights.bundle, reviewLines }),
+    [profile, profiles, equipment, previousProgram, current.insights.bundle, reviewLines],
+  )
+  const trainingDaysSource = resolveTrainingDays({ profile, previousProgram }).source
+  const coachInputs = useMemo(
+    () => describeCoachInputs({ context, trainingDaysSource, insightsStatus: current.insights.status }),
+    [context, trainingDaysSource, current.insights.status],
+  )
+  const problems = useMemo(() => describeBriefProblems(current.brief, previousProgram), [current.brief, previousProgram])
+
+  // What saving would replace is read from the app's data as it is now, so a program that arrives
+  // while the preview is open (a refresh) is counted.
+  const target = current.runBrief ? controller.describeTarget() : null
+
+  const actions = useMemo(() => ({
+    editBrief: (patch) => controller.editBrief(patch),
+    start: () => controller.start(),
+    stop: () => controller.stop(),
+    retry: () => controller.retry(),
+    moreVariety: () => controller.moreVariety(),
+    changeRequest: () => controller.changeRequest(),
+    backToPreview: () => controller.backToPreview(),
+    redoWeek: (index) => controller.redoWeek(index),
+    requestSave: () => controller.requestSave(),
+    confirmStep: () => controller.confirmStep(),
+    cancelConfirm: () => controller.cancelConfirm(),
+    askDiscard: () => controller.askDiscard(),
+    keepEditing: () => controller.keepEditing(),
+  }), [controller])
+
+  return {
+    state: current,
+    previousProgram,
+    reviewLines,
+    startChoice,
+    coachInputs,
+    problems,
+    target,
+    programStartDate,
+    actions,
+    discardNeeded: needsDiscardConfirm(current),
+    closable: canClose(current),
+  }
+}

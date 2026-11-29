@@ -185,6 +185,52 @@ describe('MCP generation contract — rebuild_week_for_constraints', () => {
     expect(actions.save_workout_program).not.toHaveBeenCalled();
   });
 
+  // api/_llm-core.js throws LlmOutputError when the provider reply is cut off or has no text. mcp/
+  // cannot import it, so the tool recognises it by name; this stand-in has the same shape.
+  function llmOutputError(code: 'truncated' | 'empty') {
+    return Object.assign(new Error(`llm_${code}: provider detail that must not reach the agent`), {
+      name: 'LlmOutputError',
+      code,
+      usage: { prompt_tokens: 1488, completion_tokens: 8000 },
+    });
+  }
+
+  async function rebuildWithLlmError(error: Error) {
+    const sb = createMcpMockSupabase();
+    sb.respond('workout_programs.single', {
+      data: { id: 'p1', gym_id: 'g1', week_number: 1, program_data: sampleWeek },
+      error: null,
+    });
+    sb.respond('prompt_templates.single', { data: { template: 'system' }, error: null });
+    const llm = vi.fn(async () => { throw error; }) as unknown as LlmCaller;
+    const actions = buildSavedActions();
+    const tools = createGenerationTools(sb, 'u1', stubQueries, actions, llm);
+    const failure = await tools.rebuild_week_for_constraints(1, 'travel').catch((e) => e);
+    return { failure, actions };
+  }
+
+  it('turns a cut-off LLM reply into a clean, non-retryable tool error and saves nothing', async () => {
+    const { failure, actions } = await rebuildWithLlmError(llmOutputError('truncated'));
+    expect(failure).toMatchObject({ name: 'AppError', code: 'internal', retryable: false });
+    expect(failure.message).toMatch(/cut off/i);
+    expect(failure.message).not.toMatch(/llm_truncated|provider detail|JSON/);
+    expect(actions.save_workout_program).not.toHaveBeenCalled();
+  });
+
+  it('turns an empty LLM reply into a retryable tool error and saves nothing', async () => {
+    const { failure, actions } = await rebuildWithLlmError(llmOutputError('empty'));
+    expect(failure).toMatchObject({ name: 'AppError', code: 'internal', retryable: true });
+    expect(failure.message).toMatch(/empty reply/i);
+    expect(failure.message).not.toMatch(/llm_empty|provider detail|JSON/);
+    expect(actions.save_workout_program).not.toHaveBeenCalled();
+  });
+
+  it('leaves other LLM failures alone', async () => {
+    const original = new Error('No LLM provider API keys are configured.');
+    const { failure } = await rebuildWithLlmError(original);
+    expect(failure).toBe(original);
+  });
+
   it('throws when LLM returns non-JSON', async () => {
     const sb = createMcpMockSupabase();
     sb.respond('workout_programs.single', {

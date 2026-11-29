@@ -40,6 +40,24 @@ describe('buildProgramOverview', () => {
     expect(groups[1].weeks.map((w) => w.week)).toEqual([1, 2]);
   });
 
+  it('offers a review only for a program that has started', () => {
+    const groups = buildProgramOverview({
+      workoutProgram: { 1: threeDayWeek(), 9: threeDayWeek() },
+      cycles: [cycle('c1', '4-Week Program', 1, 4), cycle('c3', 'Later', 9, 4)],
+      actualCurrentWeek: 5,
+      programStartDate: START,
+      isDayDone: () => false,
+      isDayMissed: () => false,
+    });
+    expect(groups.map((g) => [g.title, g.canReview])).toEqual([['Later', false], ['4-Week Program', true]]);
+
+    const unprogrammed = buildProgramOverview({
+      workoutProgram: { 1: threeDayWeek() }, cycles: [], actualCurrentWeek: 1,
+      programStartDate: START, isDayDone: () => false, isDayMissed: () => false,
+    });
+    expect(unprogrammed.map((g) => g.canReview)).toEqual([false]);
+  });
+
   it('lists every cycle week, with "not planned" for a week without a program row', () => {
     const groups = buildProgramOverview({
       workoutProgram: { 5: threeDayWeek() },

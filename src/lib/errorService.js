@@ -23,8 +23,12 @@ const USER_MESSAGES = {
   [ErrorCategory.LLM]: {
     timeout: 'The AI is taking too long to respond. Please try again.',
     rate_limit: 'Too many requests. Please wait a moment and try again.',
+    // Fallback only: generateWithLlm shows the server's own sentence, which names the allowance.
+    daily_limit: 'You have reached today\'s AI limit. Please try again tomorrow.',
     invalid_key: 'There was an issue with the AI service. Please contact support.',
     server_error: 'The AI service is temporarily unavailable. Please try again later.',
+    output_truncated: 'The AI ran out of room before it finished. Please try again.',
+    output_empty: 'The AI returned an empty reply. Please try again.',
     default: 'Failed to generate your workout. Please try again.'
   },
   [ErrorCategory.DATABASE]: {

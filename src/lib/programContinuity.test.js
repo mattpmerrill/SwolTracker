@@ -5,6 +5,8 @@ import {
   summarizeWeekTraining,
   shouldPromptWeekEndReview,
   buildWeekEndNotes,
+  isInsideProgram,
+  isLateInWeek,
 } from './programContinuity';
 
 const weekProgram = {
@@ -99,6 +101,47 @@ describe('programContinuity', () => {
       isWorkoutComplete: () => false,
       isWorkoutMissed: () => false,
     })).toBe(false);
+  });
+});
+
+describe('the weekly prompt inside and outside a program', () => {
+  // Friday of week 10, next week unplanned: without a program this is exactly when the prompt shows.
+  const lateInWeek = {
+    workoutProgram: { 10: weekProgram },
+    actualCurrentWeek: 10,
+    todayDayName: 'Friday',
+    userId: 'u1',
+    groupRole: 'leader',
+    isWorkoutComplete: () => false,
+    isWorkoutMissed: () => false,
+  };
+  const position = (status) => ({ status });
+
+  it('stays for a lifter on no program, before one, or after one ended', () => {
+    expect(shouldPromptWeekEndReview({ ...lateInWeek, cyclesLoaded: true, cyclePosition: position('none') })).toBe(true);
+    expect(shouldPromptWeekEndReview({ ...lateInWeek, cyclesLoaded: true, cyclePosition: position('upcoming') })).toBe(true);
+    expect(shouldPromptWeekEndReview({ ...lateInWeek, cyclesLoaded: true, cyclePosition: position('ended') })).toBe(true);
+  });
+
+  it('is replaced while inside a program: with weeks left, and in the final week (the wrap-up takes over)', () => {
+    expect(shouldPromptWeekEndReview({ ...lateInWeek, cyclesLoaded: true, cyclePosition: position('active') })).toBe(false);
+    expect(shouldPromptWeekEndReview({ ...lateInWeek, cyclesLoaded: true, cyclePosition: position('final_week') })).toBe(false);
+  });
+
+  it('is unchanged when the cycles could not be read: unknown is not "inside a program"', () => {
+    expect(shouldPromptWeekEndReview({ ...lateInWeek, cyclesLoaded: false, cyclePosition: position('active') })).toBe(true);
+  });
+
+  it('isInsideProgram only counts the two running statuses of a loaded read', () => {
+    expect(isInsideProgram(true, position('active'))).toBe(true);
+    expect(isInsideProgram(true, position('final_week'))).toBe(true);
+    expect(isInsideProgram(true, position('ended'))).toBe(false);
+    expect(isInsideProgram(false, position('active'))).toBe(false);
+    expect(isInsideProgram(true, null)).toBe(false);
+  });
+
+  it('isLateInWeek is Thursday to Sunday in the lifter\'s own day name', () => {
+    expect(['Wednesday', 'Thursday', 'Sunday', 'thursday', ''].map(isLateInWeek)).toEqual([false, true, true, false, false]);
   });
 });
 

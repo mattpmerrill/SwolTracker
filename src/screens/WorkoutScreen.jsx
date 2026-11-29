@@ -24,7 +24,9 @@ import {
   WeekEndReviewCard,
   SquadStrip,
 } from '../components/Workout';
-import { ProgramStrip } from '../components/Program';
+import { ProgramStrip, ProgramWrapUpCard, ProgramCompleteState, ProgramReviewHost } from '../components/Program';
+import { useProgramWrapUp } from '../hooks/useProgramWrapUp';
+import { useProgramReviewLauncher } from '../hooks/useProgramReviewLauncher';
 import CoachNoteCard from '../components/AgentChat/CoachNoteCard';
 import CoachBoardEntry from '../components/AgentChat/CoachBoardEntry';
 import ChadEntry from '../components/Chad/ChadEntry';
@@ -44,6 +46,7 @@ export default function WorkoutScreen({
   programStartDate,
   programCycles = [],
   programCyclesLoaded = false,
+  cyclePosition = null,
   user,
   groupRole,
   groupLeader,
@@ -56,6 +59,7 @@ export default function WorkoutScreen({
   onGoToCurrentWeek,
   onSelectWeek,
   onGenerateWorkout,
+  onPlanNextProgram,
   isSetLogged,
   onLogSet,
   blockScores,
@@ -137,8 +141,12 @@ export default function WorkoutScreen({
       groupRole,
       isWorkoutComplete,
       isWorkoutMissed,
+      cyclesLoaded: programCyclesLoaded,
+      cyclePosition,
     });
   }, [
+    programCyclesLoaded,
+    cyclePosition,
     dismissedWeekEndReview,
     nextProgramWeek,
     currentWeek,
@@ -211,6 +219,28 @@ export default function WorkoutScreen({
     [isWorkoutMissed, user?.id],
   );
 
+  const isOwner = groupRole !== 'member';
+  const wrapUp = useProgramWrapUp({
+    cyclesLoaded: programCyclesLoaded,
+    cyclePosition,
+    weekSummary: weekEndSummary,
+    todayDayName,
+    isOwner,
+    actualCurrentWeek,
+    workoutProgram,
+    programStartDate,
+    isDayDone,
+  });
+  const programReview = useProgramReviewLauncher();
+  const onWrapUpCycle = wrapUp.decision.cycle;
+  const planNextFromReview = (payload) => {
+    // The builder opens next and takes focus itself, so the review does not give it back; it hands the
+    // button that opened the review to the builder, which returns focus there when it closes.
+    const opener = programReview.close({ restoreFocus: false });
+    onPlanNextProgram?.({ ...payload, opener });
+  };
+  const isViewingCurrentWeek = currentWeek === actualCurrentWeek;
+
   const programStrip = useMemo(() => buildProgramStrip({
     week: currentWeek,
     actualCurrentWeek,
@@ -244,6 +274,7 @@ export default function WorkoutScreen({
     isDayDone,
     isDayMissed,
     onSelectWeek,
+    onReviewProgram: programReview.open,
   }), [
     workoutProgram,
     programCycles,
@@ -253,6 +284,7 @@ export default function WorkoutScreen({
     isDayDone,
     isDayMissed,
     onSelectWeek,
+    programReview.open,
   ]);
 
   const handleAskCoachForNextWeek = async () => {
@@ -271,12 +303,20 @@ export default function WorkoutScreen({
 
   const session = (
     <>
-      {!hasWorkoutProgrammed && (
+      {!hasWorkoutProgrammed && wrapUp.complete && isViewingCurrentWeek && (
+        <ProgramCompleteState
+          model={wrapUp.complete}
+          onReview={(opener) => programReview.open(onWrapUpCycle, opener)}
+          onPlanNext={(event) => onPlanNextProgram?.({ cycle: onWrapUpCycle, review: null, opener: event?.currentTarget })}
+        />
+      )}
+
+      {!hasWorkoutProgrammed && !(wrapUp.complete && isViewingCurrentWeek) && (
         <NoWorkoutState
           weekRange={weekDateRange(programStartDate, currentWeek)}
           groupRole={groupRole}
           groupLeader={groupLeader}
-          onGenerateWorkout={() => onGenerateWorkout(currentWeek, { weekCount: 1 })}
+          onGenerateWorkout={(event) => onGenerateWorkout(currentWeek, { weekCount: 1, opener: event?.currentTarget })}
           onGoToCurrentWeek={onGoToCurrentWeek}
         />
       )}
@@ -433,6 +473,15 @@ export default function WorkoutScreen({
 
       {session}
 
+      {wrapUp.card && isViewingCurrentWeek && (
+        <div className="mt-6">
+          <ProgramWrapUpCard
+            model={wrapUp.card}
+            onReview={(opener) => programReview.open(onWrapUpCycle, opener)}
+          />
+        </div>
+      )}
+
       {showWeekEndReview && weekEndSummary && (
         <div className="mt-6">
           <WeekEndReviewCard
@@ -440,9 +489,10 @@ export default function WorkoutScreen({
             summary={weekEndSummary}
             overloadCount={overloadCount}
             hasAgentKey={hasAgentKey}
-            onReviewAndGenerate={() => onGenerateWorkout(nextProgramWeek, {
+            onReviewAndGenerate={(event) => onGenerateWorkout(nextProgramWeek, {
               weekCount: 1,
               notes: weekEndNotes,
+              opener: event?.currentTarget,
             })}
             onAskCoach={handleAskCoachForNextWeek}
             onDismiss={() => setDismissedWeekEndReview(nextProgramWeek)}
@@ -470,6 +520,15 @@ export default function WorkoutScreen({
       {latestCoachNote && (
         <CoachNoteCard note={latestCoachNote} onOpenChat={onOpenAgentChat} />
       )}
+
+      <ProgramReviewHost
+        cycleId={programReview.cycleId}
+        cycles={programCycles}
+        userId={user?.id}
+        isOwner={isOwner}
+        onPlanNext={planNextFromReview}
+        onClose={programReview.close}
+      />
 
       {sessionRest && (
         <RestTimer

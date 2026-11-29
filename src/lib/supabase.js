@@ -16,6 +16,7 @@ import { createSessionNotesRepo } from './repositories/sessionNotes'
 import { createBlockScoresRepo } from './repositories/blockScores'
 import { createCheckinsRepo } from './repositories/checkins'
 import { createProgramCyclesRepo } from './repositories/programCycles'
+import { createProgramReviewRepo } from './repositories/programReview'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -65,6 +66,7 @@ const sessionNotesRepo = createSessionNotesRepo(supabase)
 const blockScoresRepo = createBlockScoresRepo(supabase)
 const checkinsRepo = createCheckinsRepo(supabase)
 const programCyclesRepo = createProgramCyclesRepo(supabase)
+const programReviewRepo = createProgramReviewRepo(supabase)
 
 export const db = {
   ...profilesRepo,
@@ -84,4 +86,5 @@ export const db = {
   ...blockScoresRepo,
   ...checkinsRepo,
   ...programCyclesRepo,
+  ...programReviewRepo,
 }

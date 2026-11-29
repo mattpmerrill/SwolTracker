@@ -29,7 +29,7 @@ export function createMockSupabase() {
   const makeChain = (table) => {
     const chain = {};
     const passthrough = (name) => vi.fn((...args) => { calls.push([table, name, args]); return chain; });
-    for (const m of ['select', 'insert', 'update', 'upsert', 'delete', 'eq', 'in', 'neq', 'gte', 'lte', 'order', 'limit', 'range']) {
+    for (const m of ['select', 'insert', 'update', 'upsert', 'delete', 'eq', 'in', 'neq', 'gt', 'gte', 'lt', 'lte', 'order', 'limit', 'range']) {
       chain[m] = passthrough(m);
     }
     chain.single = vi.fn(async () => get(`${table}.single`));

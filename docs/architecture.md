@@ -15,7 +15,7 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
 | Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores), program cycles (`program-cycle.ts`: "Week 2 of 4" math). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
-| Database | `migrations/` | Numbered SQL files, `001` to `045`. This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
+| Database | `migrations/` | Numbered SQL files, `001` to `046`. This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
 
 `mobile/` (an Expo iOS app) is paused and out of scope. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
 
@@ -71,7 +71,8 @@ the code is arranged and how new code should be placed.
   `AuthenticatedShell.jsx`.
 - **Hooks** (`src/hooks/`) own feature behavior: `useAppBootstrap` (initial load), `useSession`,
   `useAppNavigation`, `useWorkoutLogger` (set logging, completion, missed days, offline queueing),
-  `useAiGenerator` and `useExerciseSwap` (LLM flows), `useMaxesActions`, `useProfileActions`,
+  `useProgramBuilder` (the next-program builder; its launcher, `useProgramBuilderLauncher`, is the only
+  part in the entry chunk) and `useExerciseSwap` (LLM flows), `useMaxesActions`, `useProfileActions`,
   `useBuddyActions`, `useAgentChat` (Coach Board), `useAgentOnboarding`, `useSimpleOnboarding`,
   `useOnboardingActions`, `useOfflineSync`, `useOverloadRecommendations` (loads once per
   finished day, not per set tap) and `useAdmin`.
@@ -167,21 +168,65 @@ The browser never holds a provider key. In-app generation (first program, weekly
 swap) goes through `src/lib/llm.js` to `POST /api/llm`:
 
 ```
-browser -> generateWithLlm (65 s client timeout, friendly error mapping, logs to error_logs)
+browser -> generateWithLlm (timeout by request type, friendly error mapping, logs to error_logs)
   -> POST /api/llm  Authorization: Bearer <user JWT>
-     1. body check (provider, systemPrompt, userPrompt); 413 if a prompt is over 80,000 bytes
-        or the pair is over 120,000 bytes (api/_llm-guard.js)
+     1. body check (provider, systemPrompt, userPrompt); 400 if requestType is not in the table
+        below; 413 if a prompt is over 80,000 bytes or the pair is over 120,000 bytes
+        (api/_llm-guard.js)
      2. provider config and key from env; if the chosen provider has no key, fall back in the
         order openai, claude, gemini, openrouter; if none, 500
      3. auth is mandatory: the JWT is verified with Supabase, no anonymous path
-     4. 20 generations per user per day (check_rate_limit, 'ai_generation')
-     5. model by request type (onboarding, weekly, swap) from api/_llm-core.js, optionally
-        overridden by the app_settings row llm_model_<provider>
-     6. call the provider: 270 s timeout, up to 2 retries with exponential backoff, no retry on
-        auth errors or timeouts; max_tokens 8000 for weekly, 4000 otherwise
+     4. daily limit by request type (check_rate_limit; see "Rate limits" below)
+     5. model by request type from api/_llm-core.js, optionally overridden by the app_settings
+        row llm_model_<provider>
+     6. call the provider: 270 s timeout, output budget by request type, retries as described
+        under "Empty and cut-off replies"
      7. log_api_usage on success and on failure (server-side, so usage is recorded even if the tab closes)
   -> { content, usage, model, provider } back to the browser, raw provider errors never returned
 ```
+
+**Request types.** One table in `api/_llm-core.js` (`REQUEST_TYPES`) drives the output budget
+(`max_tokens`, or `maxOutputTokens` for Gemini) and the model for the proxy and for
+`callLlmInternal`. The browser's timeout (`src/lib/llm.js`) follows the same names.
+
+| `requestType` | Output budget | Model | Browser timeout |
+| ------------- | ------------- | ----- | --------------- |
+| `onboarding` | 4000 | provider's `onboarding` model | 65 s |
+| `swap` | 4000 | provider's `swap` model | 65 s |
+| `weekly` | 8000 | provider's `weekly` model | 280 s (the server allows the provider 270 s) |
+| `program_outline` | 3000 | provider's `weekly` model | 90 s |
+| `program_week` | 8000 | provider's `weekly` model | 150 s |
+
+`program_outline` and `program_week` are for week-by-week program generation: a short outline once,
+then one week per request, so each reply is small. A `requestType` outside the table is a 400.
+The model table below lists the three base models; the two program types reuse the `weekly` column.
+
+**Empty and cut-off replies.** A provider can answer HTTP 200 and still give nothing usable.
+Every provider caller passes the reply through `assertUsableOutput` (`api/_llm-core.js`), which
+throws `LlmOutputError`:
+
+- `truncated`: the provider stopped at the output limit (OpenAI and OpenRouter
+  `finish_reason: 'length'`, Gemini `finishReason: 'MAX_TOKENS'`, Claude `stop_reason:
+  'max_tokens'`). This wins even when some text came back, because that text is incomplete JSON.
+- `empty`: the text is missing or only whitespace.
+
+Retries: a `truncated` reply is never retried (the same budget cuts off again and each try costs
+the whole output). An `empty` reply is retried once. Other errors keep the old rules: up to 2
+retries with exponential backoff, none for auth errors or timeouts.
+
+The proxy answers `502` with `{ error, code }`, where `code` is `llm_truncated` ("The AI ran out
+of room before it finished. Try again.") or `llm_empty` ("The AI returned an empty reply. Try
+again."). It logs the call with `log_api_usage` as not successful, with the token counts and model
+the provider reported, and the code in the error message. These two are expected product errors:
+they are logged to the function console but not sent to Sentry. The browser keeps the code on the
+thrown error and shows a specific message (`output_truncated`, `output_empty` in `errorService.js`).
+On the MCP path `callLlmInternal` throws the same error and the tools turn it into a tool error
+(`callLlmForTool` in `mcp/src/tools/generation.ts`).
+
+**Rate limits.** `check_rate_limit` (migration 019) keeps one counter per user and operation name,
+so a separate operation is a separate allowance. `rateLimitFor` in `api/_llm-guard.js` picks it:
+`ai_generation`, 20 per day, for every type except `program_week`; `ai_program_week`, 80 per day,
+for `program_week`, so a 12-week program does not use up the daily allowance.
 
 The active provider is the `llm_provider` row in `app_settings`, changed by an admin in the admin
 panel. Prompt templates live in `prompt_templates` and are edited in the same panel. The MCP
@@ -202,6 +247,137 @@ The MCP path defaults to `claude` when no provider is set. Typical call from web
 `generateWithLlm(provider, systemPrompt, userPrompt, 'weekly', db, currentUser)`; passing `db` and
 the user id turns on automatic error logging.
 See [ADR-002](decisions/ADR-002-llm-calls-through-api-llm.md).
+
+### Next-program generation (outline, then weeks)
+
+When a program ends, the lifter picks what comes next (build on it, change focus, or deload first)
+and the app writes the next program. It does not ask the model for the whole program in one reply:
+real weeks are 1,500 to 3,000 output tokens each, so a 4-week reply would not fit the 8,000-token
+budget (a 4-week request in production came back empty after exactly 8,000). The engine is three plain
+modules with no UI: `src/lib/programBrief.js` (the validated request), `src/lib/programGeneration.js`
+(the lifter context, the prompts, outline parsing) and `src/lib/programBuilder.js` (the pipeline and
+the save). The builder (next subsection) is the only caller, and loads them in its own chunk.
+
+```
+brief (programBriefSchema) + context (programContextSchema)
+  1. outline         one `program_outline` request: name, goal, the split over the lifter's training
+                     days, per week a theme and the main-lift loading, the deload week, the accessories
+                     for the whole program. parseOutline checks the week count and the days.
+  2. week 1          one `program_week` request, alone
+  3. weeks 2..n      one `program_week` request each, two at a time, each written from week 1 as a
+                     compact template; every reply goes through parseGeneratedWeek (src/lib/programSchema.js)
+  4. checks          findCopiedWeeks (a week identical to the one before it is written once more with an
+                     instruction not to repeat it), then scoreProgramVariety against the previous program
+  5. save            saveGeneratedProgram -> db.createProgramCycle: the cycle and every weekly row in one
+                     transaction, or nothing
+```
+
+- **Why the prompts are in code.** The old generator read its prompt from the `prompt_templates`
+  table. The live template had no placeholder for the training-history summary, the overload
+  recommendations, the lifter's goals or training days, so that data never reached the model even
+  though the modal showed it to the lifter. Prompts are now pure functions
+  (`buildOutlinePrompt`, `buildWeekPrompt`) and a test pins that every input (goals, training days,
+  equipment, each athlete's maxes, notes, direction, review lines, history, recommendations, the
+  previous program's exercise names) appears in both. The coaching guidance from the old template is
+  kept as it was. The previous program goes in as exercise names plus its last week's main-lift
+  loading, not as JSON. The field limits the prompt quotes are checked against `weekProgramSchema` in a
+  test, so a limit changed in `programSchema.js` fails a test instead of making the prompt wrong.
+- **Validation and retries.** The model call is injected (`llm(requestType, systemPrompt,
+  userPrompt)`; the real one wraps `generateWithLlm`), so the whole pipeline is tested with a scripted
+  fake. A reply that fails validation, or a request that throws, is asked again once; the retry
+  prompt ends with the exact problems of the first reply. A week gets at most 2 requests, 3 when it
+  is a copied week being fixed. Not retried: the daily limit (HTTP 429 whose sentence says "Daily",
+  shown to the lifter as the server wrote it), an expired session and a cancel. A whole run is capped
+  at one request per outline and missing week plus 4 shared spares, so a model that keeps failing
+  cannot spend the day's allowances (20 outlines, 80 weeks) on one click. A failed run returns
+  `weeksDone` and the outline, and `generateProgram({ resume })` generates only what is missing.
+- **Short requests.** A 1- or 2-week request ("just plan my next week") has no outline request; the
+  outline is made in code and the week prompt asks the model to choose the split.
+- **Variety.** The outline prompt keeps the main lifts (the lifts with a recorded max that the last
+  program trained) and asks for mostly new accessories; "more variety" raises that to two thirds. The
+  result carries the `describeVariety` text and level, and the weeks that still repeat the week
+  before. Nothing is regenerated automatically on a low score; the lifter chooses.
+- **Atomic save.** `saveGeneratedProgram` refuses unless the number of weeks equals the brief's
+  `weekCount` and every week passes `weekProgramSchema`, then calls `db.createProgramCycle` once
+  (source `app`). The old per-week saves could leave weeks 1 and 2 saved and fail on week 3, and a
+  second save of an existing week failed silently because the browser has no UPDATE policy on
+  `workout_programs`. Database errors are mapped to sentences for the lifter (not the gym owner, input
+  rejected with the server's message, no connection, expired session).
+
+### The next-program builder (the only in-app generator)
+
+The screen flow on top of the engine. It replaces `AiGeneratorModal` and `useAiGenerator`, which are
+deleted. The in-app generator no longer reads the `multi_week_workout_generator` prompt template; the
+template and the admin prompt editor stay, because the MCP server and admins still use templates. The
+onboarding generator (`handleGenerateOnboardingWorkout`) is a separate path and is unchanged.
+
+```
+entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the entry arguments, focus return)
+  -> ProgramBuilderHost (entry chunk) -> lazy ProgramBuilder chunk:
+     ProgramBuilder.jsx + builder/*.jsx   thin screens: setup, generating, preview, failure, questions
+     useProgramBuilder.js                 React glue only: state, latest inputs, cleanup
+     programBuilderController.js          effects: context, provider, run, stop, redo, save
+     programBuilderState.js               the reducer: setup > generating > preview > saving > saved,
+                                          failed, cancelled; stale replies are ignored by run id
+     programBuilderFlow.js                every decision in words: previous program, context, defaults,
+                                          what saving replaces, progress and preview text
+     programBrief / programGeneration / programBuilder   the engine
+```
+
+- **Entry points** (all call `programBuilder.open(startWeek, options)`): "Plan your next program" in the
+  review sheet and in the Program complete state (the cycle is the previous program; the review's
+  lines, `reviewLinesFor`, go to the prompt), the empty week and the week-end card (1 week), and
+  Settings (1 week). Focus returns to the button that opened it.
+- **Members** cannot save a program (the server refuses non-owners). The empty state and Settings
+  already show a "following the leader" note for members and the week-end card is owner-only; if a
+  member still reaches the builder it shows "Your group leader chooses the next program." and no form.
+- **Previous program.** The given cycle's weeks; else the latest cycle that ended before the start
+  week; else the last 4 planned weeks under a neutral name; else none (a first program). Length
+  defaults to the previous program's (3 to 12), 4 for a first one, 1 or 2 for a short request.
+- **Start week.** When the entry's start week is the actual current week (an empty week, or a program
+  that ended some weeks ago: `nextProgramStartWeek` is `max(end + 1, current week)`), a program that
+  starts on that Monday would waste days that are already gone. The setup screen then offers "This
+  week (Nov 23 to 29)" and "Next week (Nov 30 to Dec 6)" (`describeStartChoice`). The default is next
+  week from Thursday on (`isLateInWeek`, the day list of the week-end prompt, with the day name from
+  the same `getTodayDayName()` call the workout screen makes) or when this week already has workouts;
+  otherwise this week. A 1- or 2-week request keeps "this week" (the lifter asked for it) unless this
+  week has workouts, and still shows the choice. An entry that already points at a future week shows no
+  choice. The chosen week is `brief.startWeek`, so the dates under the length stepper, the preview's
+  week tabs, `describeTargetRange`, the save, the saved toast and the week shown afterwards all follow
+  it; changing it after a preview exists discards the preview like any other change to the request.
+- **What saving replaces.** `create_program_cycle` (migration 045) overwrites every weekly row in the
+  range (upsert on gym and week), ends a program that starts before the range at the week before it,
+  and supersedes (removes the program record of) any program that starts inside the range; the weeks
+  of a program that extends past the range stay planned but are no longer part of a program.
+  `describeTargetRange` lists the planned weeks and the programs by name and the builder asks before
+  saving. When the range includes this week or an earlier week that has workouts, a second question
+  says that logged workouts stay saved but no longer line up with the new workouts.
+- **The two confirmations** (`describeConfirmation` owns the words). Step 1, "Replace what is
+  planned?": the first line says what is replaced (for example "The workouts already planned for 2 of
+  these 4 weeks will be replaced."), then the programs that are cut or removed, then "<name> will cover
+  <dates>."; buttons "Continue" (or "Save program" when it is the only step) and "Go back". Step 2,
+  "Your logged workouts will not match": the same first line, then "This includes the week of Nov 23,
+  which has workouts already. Sessions you logged in it stay saved, but they will no longer match the
+  new workouts."; buttons "Save anyway" and "Go back".
+- **The failure screen** shows the engine's sentence without its trailing "Try again." (the button under
+  it says that); the engine's own messages are unchanged for the redo of one week. No button for the
+  daily allowance or a request refused before anything was sent.
+- **The week tabs** scroll sideways; the edge that hides weeks fades (`describeScrollEdges`) and the
+  selected tab is scrolled into view (`scrollLeftToReveal`).
+- **Model.** The builder uses the configured provider's `weekly` model through `/api/llm` (no model is
+  chosen in the builder); by the owner's decision of 2026-11-28 that is currently OpenRouter's
+  auto-router. Which model answers is therefore not fixed by this code.
+- **Closing.** Closing during a run or over an unsaved preview asks "Discard this program?". "Stop"
+  aborts the request through the `signal` argument of `generateWithLlm` (a cancel, never a timeout, and
+  not logged). A late reply from a stopped run, or a week redone twice, is ignored by id.
+- **Usage logging.** The builder logs nothing about usage itself: `/api/llm` records every request it
+  serves (success or failure, tokens, model), so a browser-side log would count each request twice.
+  Errors go to `error_logs` through `logError`, never awaited.
+- **Lazy loading.** The entry chunk holds only the launcher and `ProgramBuilderHost`; the engine, the
+  screens and the flow modules are one chunk fetched when the builder first opens.
+- **The 429 for the daily allowance** now carries `code: 'daily_limit'` (api/_llm-guard.js); the
+  browser classifies by that code first and keeps the sentence match only as a fallback for an older
+  server.
 
 ## Chad (in-app coach)
 
@@ -444,6 +620,55 @@ and the backfill rules are in [ADR-007](decisions/ADR-007-program-cycles.md).
   program, and leaving a group applies an empty list together with clearing the program.
   All of these go through `applyProgramCycles`.
 
+### The program wrap-up and the review
+
+A program that ends gets a finish line: a card in its last week, a "Program complete" state after
+it, and a review sheet that sums it up. Without this the workout screen would keep offering "plan
+one more week".
+
+- **When to offer it.** `decideProgramWrapUp` (`src/lib/programWrapUp.js`, pure) takes the cycles
+  read's `cyclesLoaded`, the cycle position of the actual current week, that week's
+  `summarizeWeekTraining` result and today's day name. `wrap_up_due`: the final week of a program
+  with every planned day done or skipped, or Thursday or later. `program_complete`: the most recent
+  program has ended, no later program exists and this week has no workouts planned. Anything else,
+  and every answer after a failed cycles read, is `none`. It also says whether the cycle is still
+  unreviewed (`reviewedAt` empty), which makes the card quieter once the review has been opened.
+  `useProgramWrapUp` turns the decision into the text for the card or the state; members get the
+  same card but no planning button.
+- **The weekly prompt steps aside.** `shouldPromptWeekEndReview` (`src/lib/programContinuity.js`)
+  returns false while the lifter is inside a program (`isInsideProgram`: status `active` or
+  `final_week` of a loaded read). The wrap-up is due on exactly the days the prompt would have been,
+  so the two never show together. People on no program, before one, or after one has ended, and
+  anyone whose cycles read failed, keep the old prompt.
+- **One bounded read.** `db.getProgramReviewData(userId, gymId, { fromWeek, toWeek, fromDate, toDate })`
+  (`src/lib/repositories/programReview.js`) runs one parallel wave: set logs (completed sets only,
+  paged by 1000 in the table's unique-key order, at most five pages, `truncated` when still full),
+  completions, missed days, current maxes, `user_maxes` rows inside the dates, the newest 200
+  `user_maxes` rows before them (only to say what a changed max used to be) and block scores. Each
+  carries the user, the gym (the maxes only the user) and the week or date bounds. A failed read
+  answers `null`, so the sheet shows an error with a retry and never "no data". The scores are the
+  one optional part: a failed scores read gives `blockScores: null` and the review says the scores
+  could not be loaded. The planned days come from the program rows already in memory.
+- **The model.** `buildProgramReview` (`src/lib/programReview.js`, pure, loaded only with the
+  sheet) returns everything the sheet shows: sessions planned, done, skipped and not logged with an
+  adherence percentage, one row per week named by `describeProgramWeek`, the main lifts, maxes
+  updated, best block scores, the weekday skipped most and a headline with up to two sentences.
+  Sessions are counted with the same `summarizeWeekTraining` as the strip. A lift's trend comes
+  from `buildStrengthTrends`, the owner of Progress's trend: the best Epley estimate
+  (`epleyE1RM`) per week from the logged weight and reps, only for lifts with a recorded max and
+  only with estimates in at least two weeks. A program still running (up to and including its
+  final week) covers the weeks so far and says "so far".
+- **The sheet.** `ProgramReviewSheet` is its own chunk, loaded by `ProgramReviewHost` on first
+  open. It reads when it opens, never at app start or on a set tap. The overview sheet's "Review"
+  button, the wrap-up card and the "Program complete" state open it through
+  `useProgramReviewLauncher`, which returns focus to the button that was used. An owner who opens
+  the review of a program whose final week has come marks it reviewed once
+  (`db.markProgramCycleReviewed`, then `applyProgramCycles`), after the review has loaded; a failed
+  mark is logged and nothing else. Once the final week has come, the owner's "Plan your next
+  program" (a member sees who chooses instead) calls the `onPlanNextProgram` prop;
+  `AuthenticatedShell` opens the program builder with that cycle as the previous program, from the
+  week after it (or this week when that is already past), with the review's lines for the prompt.
+
 ## Coach Board
 
 Asynchronous notes between the user and their AI agent, stored in `agent_messages`
@@ -534,6 +759,11 @@ role, not only in the SQL editor, because a null `auth.role()` there skips some 
   (comma-separated) overrides them. Never `*`.
 - **New SQL** goes in `migrations/0NN-name.sql` with the next number, is applied to production
   deliberately, and is noted in the PR.
+- **Every new table needs explicit grants.** A new table gets no default privileges for
+  `authenticated`, and RLS only narrows a privilege, so a table without `GRANT ... TO authenticated`
+  answers 42501 to the browser (migration 043 shipped like that; 046 fixed it). Grant exactly what
+  the app uses, or leave the table server-only on purpose. `shared/__tests__/migration-grants.test.ts`
+  fails the build when a migration forgets.
 
 ## Testing
 

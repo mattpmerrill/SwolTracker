@@ -2,6 +2,130 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**The next-program builder (Phase 3, 2026-11-28, branch feat/p3-builder, tasks P3-BUILDER and
+P3-BUILDER-FINISH; not merged, nothing pushed).** Design: the "Next-program generation" and "The
+next-program builder" subsections of architecture.md.
+- **What shipped.** One builder replaces the old generator. Entry points: "Plan your next program"
+  in the program review and in the "Program complete" state (a whole program that follows that
+  one), the empty week's "Review + Generate", the week-end card and Settings (one week). Flow: setup
+  (what comes next, start week, length, notes, "What the coach will use") > writing (real progress,
+  Stop) > preview (one tab per week, variety line, "Redo this week", "More variety") > save. The save
+  is atomic: `db.createProgramCycle` writes the program and every week in one transaction, or
+  nothing. Both confirmations, the failure with resume, the daily-limit screen and the discard
+  question are in architecture.md. Members get "Your group leader chooses the next program." and no
+  form.
+- **Old generator removed.** `AiGeneratorModal.jsx`, `useAiGenerator.js` and their tests are deleted.
+  The in-app generator no longer reads the `multi_week_workout_generator` row of `prompt_templates`
+  (its prompts are in code, pinned by tests, so every input reaches the model); the template and the
+  admin prompt editor stay for admins and the MCP server. The onboarding generator is a separate path
+  and unchanged.
+- **Model.** The builder uses the configured provider's `weekly` model through `/api/llm`, currently
+  OpenRouter's auto-router, by the owner's decision of 2026-11-28. Which model answers is not fixed by
+  the code.
+- **Review fixes in the finish task.** Start week: from "Program complete" on a Saturday the builder
+  used to offer a program starting on the Monday already gone; it now offers "This week" and "Next
+  week" with their dates (default next week from Thursday, or when this week has workouts). The
+  second confirmation shows the specific sentence about the logged week and both confirmations open
+  with what is replaced. The week tabs fade at the edge that hides weeks and keep the selected week
+  in view; the stepper buttons read as pressable; the failure sentence no longer says "Try again"
+  above a "Try again" button.
+- **Numbers.** Tests: 120 files, 2209 tests pass (also with `TZ=UTC`). `npm run lint`: 0 errors, 12
+  warnings; knip clean; mcp build and web build pass. Entry chunk 278.47 kB (83.69 gzip) against
+  278.45 kB before the finish task (a build without the Supabase variables; the browser checks used a
+  build with them, whose entry chunk is 310.03 kB, a difference not investigated); the builder with
+  the engine is one lazy chunk of 83.25 kB (27.26 gzip); the review sheet and the overview sheet are
+  their own lazy chunks (11.49 and 8.36 kB).
+- **Looked at in a browser:** the demo account (an owner, week 12) with fixture program cycles, a
+  scripted model and the save answered by a fixture, at 390 px and 1280 px: setup (with the start
+  choice), writing, preview, low variety (caution box, "More variety", and the stronger instruction
+  in the request body), a copied week, both confirmations, failure with resume, the daily limit, Stop,
+  discard, a refused save, the member note and the saved state. Every write and every `/api/llm` call
+  was answered by the script (the final pass printed the counts: 0 real writes, 0 real model calls).
+- **NOT verified.** Nothing has run against a real model: the prompts, the replies' shape and the
+  quality of a program from OpenRouter's auto-router are untested, and a 4-week request in production
+  was the failure that started this work (an empty reply at the token limit; the engine now asks for
+  an outline and one week per request, unproven live). `create_program_cycle` has never been called
+  on the production database (migration 045 is applied; the browser checks answered it with a
+  fixture). No real phone. A group member's view: only the "Program complete" state with the role
+  faked was looked at ("Your group leader chooses the next program.", no planning button); the
+  builder's own member note is unreachable from any button and was not seen (the demo account is an
+  owner). A real account with an existing program was not used. The start choice takes the day name from the device clock like the workout screen, while the
+  week number can use the profile time zone; the two can differ near midnight.
+
+**Block scores were unreadable and unwritable for every signed-in user (found and fixed
+2026-11-28; migration 046 is applied to production).**
+- **What was wrong.** Migration 043 created `workout_block_scores` with RLS and four per-user
+  policies but no GRANT. A new table on this project gets no default privileges for `authenticated`
+  (read-only check in production: `has_table_privilege` is false for SELECT and INSERT; only
+  `service_role` holds privileges; the table has 3 rows, written through the MCP server). RLS only
+  narrows a privilege, so Postgres answered 42501 / HTTP 403 to every browser statement before any
+  policy ran. Affected: every signed-in user's block scores, read and write, since 043 was applied
+  (score entry on AMRAP / For Time blocks, the "number to beat", and the program review's best
+  scores). The MCP server (service role) was never affected.
+- **The fix.** `migrations/046-block-scores-grants.sql`: `GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.workout_block_scores TO authenticated`, plus a `REVOKE` of anon access and of TRUNCATE,
+  REFERENCES and TRIGGER so the end state does not depend on default privileges. Idempotent. 043 and
+  its policies are untouched.
+- **Applied to production on 2026-11-28**, with Matt's OK, through `supabase db query --linked -f`
+  after the scratch proof passed again on the same file. Checked afterwards: `has_table_privilege`
+  for `authenticated` is true for SELECT, INSERT, UPDATE and DELETE and false for TRUNCATE; `anon`
+  is false for SELECT and INSERT; the 3 rows are unchanged (same checksum before and after); a
+  signed-in read through the REST API as the demo account answers 200 (it was 403) and an
+  anonymous one is refused. Not done: saving a score in the app as a real user.
+- **Proof.** A throwaway local Postgres 17 cluster (the harness lives in the task's handoff folder,
+  not in the repo): before 046 `authenticated` got 42501 on SELECT, INSERT, UPDATE and DELETE; after
+  it the owner could read, insert (also the app's upsert), update and delete own rows, a second user
+  saw none of them and changed 0 rows, another user's id and a foreign gym were refused by RLS, anon
+  stayed refused, and a second run changed nothing. Stand-in fixtures, not a production baseline.
+- **Guard.** `shared/__tests__/migration-grants.test.ts` reads `migrations/*.sql` and fails when a
+  migration creates a `public` table, enables RLS and writes a policy not limited to `service_role`,
+  but no migration from that one on grants anything on it to `authenticated`. It would have caught
+  043 (a test case runs it against the file list without 046). Server-only tables and 14 older
+  tables that rely on the old default grants are allow-listed by name, with reasons, in the test.
+  Those older tables were checked read-only in production on 2026-11-28: `authenticated` has
+  SELECT and INSERT on every one of them, so `workout_block_scores` was the only table affected.
+
+**A finished program gets a finish line (2026-11-28, branch feat/phase3-finish-line, task
+P3-REVIEW, commits on `feat/p3-review`; not merged).** Design: the "The program wrap-up and the
+review" subsection of architecture.md.
+- **Wrap-up.** `decideProgramWrapUp` (`src/lib/programWrapUp.js`) offers a "Program wrap-up" card in a
+  program's final week once every planned day is done or skipped, or from Thursday, and a "Program
+  complete" state when the last program has ended, nothing follows and this week has no workouts. A
+  failed cycles read offers nothing. The "plan one more week" card no longer shows inside a program
+  (`shouldPromptWeekEndReview`); it stays for people on no program.
+- **Review.** A lazy "Program review" sheet (own chunk) from the card, the complete state and a
+  "Review" button per started program in the overview. One bounded read,
+  `db.getProgramReviewData`; a pure model, `buildProgramReview`: sessions and adherence, weeks, main
+  lifts (best estimated 1RM, first to last week, from logged weight and reps), maxes updated, best
+  scores, the weekday skipped most. A running program says "so far". Opening the review of a program
+  whose final week has come marks it reviewed (owner only; a failed mark is only logged). "Plan your
+  next program" opened the old generator at the time (now the next-program builder). Members see their own review and a note that
+  their group leader chooses.
+- Tests: 109 files, 1525 tests pass (also with `TZ=UTC`). `npm run lint`: 0 errors, 13 warnings;
+  knip clean; both builds pass. Entry chunk 273.90 kB (82.85 gzip) before, 282.21 kB (85.05 gzip)
+  after; the review sheet is its own 17.28 kB (6.05 gzip) chunk.
+- Looked at in a browser: the demo account (an owner, in week 12) with fixture cycles, at 390 px and
+  1280 px: the wrap-up card (full, and quiet after the review), the "Program complete" state, the
+  overview's "Review" buttons, the review with real logged data, a running program, the error state
+  and its retry, and a refused mark (fixture 403). Every mark PATCH was answered inside the harness;
+  nothing was written.
+- Known gaps:
+  - **Not looked at:** a group member's view (the demo account cannot be one; covered by unit tests
+    only), the sheet's loading state (too brief to capture), a real account with a reviewed program,
+    and anything on a real phone. A lift or max with a long name was not tried at 390 px.
+  - **`workout_block_scores` answers 403 ("permission denied", missing GRANT to `authenticated`) for
+    the demo account in production** (seen as the review's scores read). Migration 043 has no GRANT,
+    unlike 045. The review shows everything else and says the scores could not be loaded. Fixed in
+    `046-block-scores-grants.sql`, applied 2026-11-28 (see the entry above). It broke the scored-block
+    UI the same way (found from the repository code, not looked at in a browser).
+  - An AMRAP movement is logged as one set holding its total reps, so a movement with 10 reps or
+    fewer in total would be read as a set for the lift trend. Not handled.
+  - The wrap-up uses the screen's device-zone `getTodayDayName()`, like the weekly prompt it replaces,
+    not the profile time zone the week number uses; the two can differ near midnight for someone
+    whose device is in another zone.
+  - A max change's old value comes from the newest 200 earlier `user_maxes` rows; a lifter with more
+    than that for other lifts could see "set at" for a lift that had an older max.
+
 **A program you can see: program cycles (2026-11-28, branch feat/phase2-program-cycles, not yet
 merged; builds on the Phase 1 branch below).** Design: [ADR-007](decisions/ADR-007-program-cycles.md)
 and the "Program cycles, the strip and the overview sheet" section of architecture.md.
@@ -30,13 +154,14 @@ and the "Program cycles, the strip and the overview sheet" section of architectu
     read answers 200 for the demo account. Not exercised against the live database:
     `create_program_cycle` and `set_program_cycle` (nothing in production calls them until a
     program is created).
-  - **The in-app generator returns an empty program for 4-week requests in production** (found
-    2026-11-28: HTTP 200 with empty content after 8000 completion tokens). Fix planned next, with the
-    rebuild of the generator modal and `useAiGenerator`.
+  - **The in-app generator returned an empty program for 4-week requests in production** (found
+    2026-11-28: HTTP 200 with empty content after 8000 completion tokens). Replaced by the
+    next-program builder (entry above), which writes an outline and then one week per request. Not
+    verified against a real model.
   - **The content column has no max width on desktop**; the strip and cards stretch to the window.
   - **The browser cannot update an existing weekly program row directly** (no UPDATE policy on
     `workout_programs`). The new `create_program_cycle` function is the supported path for writing a
-    whole program from the browser, and the generator does not use it yet.
+    whole program from the browser; the next-program builder uses it.
   - The migration 045 backfill only labels weeks written together (within ten minutes); an agent that
     writes one week at a time gets no cycle until it calls `set_program_cycle`. See ADR-007.
   - Not looked at in a browser signed in as a real account: the strip, sheet, Progress card, Settings
@@ -172,7 +297,7 @@ Not on `main` yet.
 - `shared/set-outcome.ts` is the one owner for set outcomes (`hit`, `missed`, `done_unmeasured`,
   `not_logged`). Timed or unmeasured sets (`actual_reps` null, or a time prescription such as
   `20s`) are no longer missed reps in MCP overload, training history, the context bundle deload,
-  web insights, and the AI generator modal.
+  web insights, and the AI generator modal (since replaced by the next-program builder).
 - Time zone: `shared/week-math.ts` adds `DEFAULT_TIME_ZONE` (`America/Denver`), `todayInZone`,
   `isValidTimeZone`, `formatCalendarDate`, and optional `{ now, timeZone }` on
   `calculateCurrentWeek` and `getTodayDayName`. MCP uses `resolveUserClock` in
@@ -249,11 +374,12 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
 - An admin panel: usage stats, LLM provider selection, prompt templates, error logs.
 - Env-gated Sentry on web and functions (inert until a DSN is set).
 
-Migrations `001` to `045` are in `migrations/`. They are applied to production by hand, and the
+Migrations `001` to `046` are in `migrations/`. They are applied to production by hand, and the
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
 migration is applied. `042` to `044` are applied (checked read-only against the live database on
 2026-11-28: the trigger `profiles_start_date_write_once` and the tables `workout_block_scores` and
-`chad_checkins` exist). `045-program-cycles.sql` was applied on 2026-11-28.
+`chad_checkins` exist). `045-program-cycles.sql` and `046-block-scores-grants.sql` were applied on
+2026-11-28.
 
 ## Demo account
 
@@ -340,7 +466,8 @@ of AGENTS.md.
   functions in the logs repository still swallow errors.
 - Zod is used for forms and MCP tool inputs, but not everywhere: `api/llm.js` and `api/push.js`
   validate by hand, AI responses are parsed with `JSON.parse` and no schema
-  (`useAiGenerator.js`, `useExerciseSwap.js`, `useOnboardingActions.js`), and environment variables
+  (`useExerciseSwap.js`, `useOnboardingActions.js`; the next-program builder validates its model
+  replies with Zod), and environment variables
   are not validated. Web writes do not share the MCP schemas; that is blocked while `mcp/` is on
   Zod 3 and the web app is on Zod 4 (the vendored SDK pins Zod 3).
 - `isGymWriter` in `mcp/src/tools/queries.ts` accepts the role `leader`, but the `gym_members.role`
