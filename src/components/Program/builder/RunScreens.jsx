@@ -1,6 +1,6 @@
 import { Loader2 } from 'lucide-react';
 import { describeFailure, describeProgress } from '../../../lib/programBuilderFlow';
-import { PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING, SECONDARY_BUTTON } from './styles';
+import { PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING, SECONDARY_BLOCK } from './styles';
 
 /** While the program is being written: real progress from the engine's events, and a Stop that really stops. */
 export function GeneratingScreen({ state, actions, headingRef }) {
@@ -33,7 +33,7 @@ export function GeneratingScreen({ state, actions, headingRef }) {
 
       <p className="text-sm text-zinc-300">Nothing is saved until you choose to save it. You can stop at any time.</p>
 
-      <button type="button" data-testid="builder-stop" onClick={actions.stop} className={`${SECONDARY_BUTTON} w-full`}>Stop</button>
+      <button type="button" data-testid="builder-stop" onClick={actions.stop} className={SECONDARY_BLOCK}>Stop</button>
     </div>
   );
 }
@@ -48,7 +48,7 @@ export function CancelledScreen({ actions, headingRef }) {
       </div>
       <div className="space-y-2">
         <button type="button" onClick={actions.start} className={PRIMARY_BUTTON}>Write my program</button>
-        <button type="button" onClick={actions.changeRequest} className={`${SECONDARY_BUTTON} w-full`}>Change the request</button>
+        <button type="button" onClick={actions.changeRequest} className={SECONDARY_BLOCK}>Change the request</button>
       </div>
     </div>
   );
@@ -68,7 +68,7 @@ export function FailedScreen({ state, actions, onClose, headingRef }) {
       </div>
       <div className="space-y-2">
         {failure.canRetry && <button type="button" data-testid="builder-retry" onClick={actions.retry} className={PRIMARY_BUTTON}>Try again</button>}
-        <button type="button" onClick={actions.changeRequest} className={`${SECONDARY_BUTTON} w-full`}>Change the request</button>
+        <button type="button" onClick={actions.changeRequest} className={SECONDARY_BLOCK}>Change the request</button>
         <button type="button" onClick={onClose} className={`${QUIET_BUTTON} w-full`}>Close</button>
       </div>
     </div>

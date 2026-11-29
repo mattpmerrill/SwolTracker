@@ -297,6 +297,14 @@ export function describeProgramDates({ programStartDate, startWeek, weekCount })
 // What saving would replace
 // ---------------------------------------------------------------------------------------------
 
+// "the week of Nov 23", "the weeks of Nov 23 and Nov 30", or a count when there are too many to list.
+function describeWeeks(weeks, programStartDate) {
+  const starts = weeks.map((week) => startDateText(programStartDate, week))
+  if (weeks.length > 3 || starts.some((text) => !text)) return `${weeks.length} weeks that have already started`
+  if (weeks.length === 1) return `the week of ${starts[0]}`
+  return `the weeks of ${starts.slice(0, -1).join(', ')} and ${starts[starts.length - 1]}`
+}
+
 function describeCycleEffect(cycle, { startWeek, endWeek, programStartDate }) {
   const dates = weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle))
   const label = `"${cycle.name}"${dates ? ` (${dates})` : ''}`
@@ -344,7 +352,7 @@ export function describeTargetRange({ startWeek, weekCount, workoutProgram, cycl
   for (const cycle of overlapping) replaceLines.push(describeCycleEffect(cycle, { startWeek, endWeek, programStartDate }))
 
   const loggedLine = loggedWeeks.length > 0
-    ? 'These weeks include this week or earlier ones that already have workouts. Sessions you logged in them stay saved, but they will no longer line up with the new workouts.'
+    ? `This includes ${describeWeeks(loggedWeeks, programStartDate)}, which ${loggedWeeks.length === 1 ? 'has' : 'have'} workouts already. Sessions you logged in ${loggedWeeks.length === 1 ? 'it' : 'them'} stay saved, but they will no longer match the new workouts.`
     : ''
   const confirmSteps = []
   if (replaceLines.length > 0) confirmSteps.push('replace')

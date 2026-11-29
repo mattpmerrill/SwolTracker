@@ -4,8 +4,8 @@ import { useProgramBuilder } from '../../hooks/useProgramBuilder';
 import { setupTitle } from '../../lib/programBuilderFlow';
 import { describeDiscard, PHASE } from '../../lib/programBuilderState';
 import { MEMBER_NEXT_PROGRAM_NOTE } from '../../lib/programWrapUp';
-import SetupScreen from './builder/SetupScreen';
-import PreviewScreen from './builder/PreviewScreen';
+import SetupScreen, { SetupFooter } from './builder/SetupScreen';
+import PreviewScreen, { PreviewFooter } from './builder/PreviewScreen';
 import QuestionScreen from './builder/QuestionScreen';
 import { CancelledScreen, FailedScreen, GeneratingScreen } from './builder/RunScreens';
 import { FOCUS_RING, PRIMARY_BUTTON, SCREEN_HEADING } from './builder/styles';
@@ -17,7 +17,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), textar
  * the page behind does not scroll. Focus starts on the heading of whichever screen is showing and
  * moves to the new heading when the screen changes, so a screen reader and a keyboard follow the flow.
  */
-function Frame({ label, screenKey, onEscape, onClose, closeDisabled, children, headingRef }) {
+function Frame({ label, screenKey, onEscape, onClose, closeDisabled, children, footer = null, headingRef }) {
   const dialogRef = useRef(null);
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
@@ -72,13 +72,18 @@ function Frame({ label, screenKey, onEscape, onClose, closeDisabled, children, h
             onClick={onClose}
             disabled={closeDisabled}
             aria-label="Close"
-            className={`p-2.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-40 transition-colors ${FOCUS_RING}`}
+            className={`p-2.5 rounded-xl text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 transition-colors ${FOCUS_RING}`}
           >
             <X aria-hidden="true" className="w-5 h-5" />
           </button>
         </div>
-        {/* Room at the bottom for the home-indicator inset, so the last button can scroll clear of it. */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">{children}</div>
+        {/* A screen's one main action sits in the footer, outside the scrolling part, so it never
+            ends up below the fold of a long program. Without a footer, the body carries the
+            home-indicator inset itself. */}
+        <div className={`flex-1 min-h-0 overflow-y-auto px-5 ${footer ? 'pb-5' : 'pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]'}`}>{children}</div>
+        {footer && (
+          <div className="shrink-0 border-t border-zinc-800 bg-zinc-900 px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-[0_-14px_14px_-14px_rgba(0,0,0,0.7)]">{footer}</div>
+        )}
       </div>
     </div>
   );
@@ -145,6 +150,7 @@ function Flow({ onClose, onOpenProfile, ...props }) {
   };
 
   let screen;
+  let footer = null;
   let screenKey = state.phase;
   if (state.askDiscard) {
     const words = describeDiscard(state);
@@ -180,7 +186,7 @@ function Flow({ onClose, onOpenProfile, ...props }) {
     ) : (
       <QuestionScreen
         testId="builder-confirm-logged"
-        title="Your logged workouts will not line up"
+        title="Your logged workouts will not match"
         body={target.loggedLine}
         confirmLabel="Save anyway"
         cancelLabel="Go back"
@@ -191,11 +197,13 @@ function Flow({ onClose, onOpenProfile, ...props }) {
     );
   } else if (state.phase === PHASE.SETUP) {
     screen = <SetupScreen builder={builder} programStartDate={props.programStartDate} headingRef={headingRef} onOpenProfile={() => requestClose(onOpenProfile)} />;
+    footer = <SetupFooter builder={builder} />;
   } else if (state.phase === PHASE.GENERATING) {
     screen = <GeneratingScreen state={state} actions={actions} headingRef={headingRef} />;
   } else if (state.phase === PHASE.PREVIEW) {
     // A new run is a new preview: the selected week tab starts over.
     screen = <PreviewScreen key={state.runId} builder={builder} headingRef={headingRef} />;
+    footer = <PreviewFooter builder={builder} />;
   } else if (state.phase === PHASE.SAVING || state.phase === PHASE.SAVED) {
     screen = <Saving headingRef={headingRef} />;
   } else if (state.phase === PHASE.FAILED) {
@@ -211,6 +219,7 @@ function Flow({ onClose, onOpenProfile, ...props }) {
       onEscape={escape}
       onClose={() => requestClose()}
       closeDisabled={!builder.closable}
+      footer={footer}
       headingRef={headingRef}
     >
       {screen}

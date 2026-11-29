@@ -81,7 +81,8 @@ function CoachInputs({ items, onOpenProfile }) {
             <dd className={`text-right ${item.missing ? 'text-amber-300' : 'text-zinc-100'}`}>
               {item.value}
               {item.missing && (
-                <button type="button" onClick={onOpenProfile} className={`ml-2 underline underline-offset-2 text-orange-300 ${FOCUS_RING} rounded`}>
+                // On its own line and a full touch target: a link-sized button is too small to hit on a phone.
+                <button type="button" onClick={onOpenProfile} className={`${QUIET_BUTTON} block ml-auto`}>
                   Set in your profile
                 </button>
               )}
@@ -99,17 +100,14 @@ function CoachInputs({ items, onOpenProfile }) {
  */
 export default function SetupScreen({ builder, programStartDate, headingRef, onOpenProfile }) {
   const { state, previousProgram, coachInputs, problems, actions } = builder;
-  const { brief, retained, insights } = state;
+  const { brief, retained } = state;
   const short = isShortRequest(brief);
   const goalId = useId();
   const goalErrorId = useId();
   const notesId = useId();
   const notesHelpId = useId();
-  const whyDisabledId = useId();
   const limit = notesLimit();
   const showChoices = previousProgram && !short;
-  const blocked = Object.keys(problems).length > 0 || insights.status === 'loading';
-  const whyBlocked = insights.status === 'loading' ? 'Reading your recent training...' : problems.goal || problems.notes || '';
 
   return (
     <div className="space-y-6">
@@ -168,20 +166,29 @@ export default function SetupScreen({ builder, programStartDate, headingRef, onO
       </div>
 
       <CoachInputs items={coachInputs} onOpenProfile={onOpenProfile} />
+    </div>
+  );
+}
 
-      <div>
-        <button
-          type="button"
-          data-testid="builder-write"
-          onClick={actions.start}
-          disabled={blocked}
-          aria-describedby={blocked ? whyDisabledId : undefined}
-          className={PRIMARY_BUTTON}
-        >
-          Write my program
-        </button>
-        {blocked && whyBlocked && <p id={whyDisabledId} className="mt-2 text-center text-sm text-zinc-300">{whyBlocked}</p>}
-      </div>
+/** The one action of the setup screen, kept in view whatever the length of the form. */
+export function SetupFooter({ builder }) {
+  const { state, problems, actions } = builder;
+  const whyDisabledId = useId();
+  const blocked = Object.keys(problems).length > 0 || state.insights.status === 'loading';
+  const whyBlocked = state.insights.status === 'loading' ? 'Reading your recent training...' : problems.goal || problems.notes || '';
+  return (
+    <div>
+      <button
+        type="button"
+        data-testid="builder-write"
+        onClick={actions.start}
+        disabled={blocked}
+        aria-describedby={blocked ? whyDisabledId : undefined}
+        className={PRIMARY_BUTTON}
+      >
+        Write my program
+      </button>
+      {blocked && whyBlocked && <p id={whyDisabledId} className="mt-2 text-center text-sm text-zinc-300">{whyBlocked}</p>}
     </div>
   );
 }

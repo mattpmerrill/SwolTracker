@@ -65,7 +65,8 @@ function WeekPanel({ program, index, view, busy, error, onRedo, panelId, tabId }
         </button>
       </div>
       {error && <p role="alert" className="text-sm text-amber-300">{error}</p>}
-      <div className={busy ? 'opacity-50' : undefined}>
+      {busy && <p role="status" className="text-sm text-orange-300">Writing this week again. The days below are the old version.</p>}
+      <div className={busy ? 'opacity-40' : undefined}>
         <ul className="space-y-2">
           {week.days.map((day) => <Day key={day.day} day={day} />)}
         </ul>
@@ -81,7 +82,7 @@ function WeekPanel({ program, index, view, busy, error, onRedo, panelId, tabId }
  * on its own tab. A redo marks only its own week busy; the other weeks stay usable.
  */
 export default function PreviewScreen({ builder, headingRef }) {
-  const { state, target, actions } = builder;
+  const { state, actions } = builder;
   const { program } = state;
   const [selected, setSelected] = useState(0);
   const tabsId = useId();
@@ -92,8 +93,6 @@ export default function PreviewScreen({ builder, headingRef }) {
     programStartDate: builder.programStartDate,
     copiedWeeks: program.copiedWeeks,
   });
-  const redoing = isRedoing(state);
-
   // Arrow keys move between the tabs, as a tablist is expected to.
   const onTabKeyDown = (event) => {
     const last = views.length - 1;
@@ -111,10 +110,11 @@ export default function PreviewScreen({ builder, headingRef }) {
         {program.goal && <p className="mt-1 text-sm text-zinc-300">{program.goal}</p>}
       </div>
 
-      <VarietyLine program={program} busy={redoing} onMoreVariety={actions.moreVariety} />
+      <VarietyLine program={program} busy={isRedoing(state)} onMoreVariety={actions.moreVariety} />
 
       <div>
-        <div role="tablist" aria-label="Weeks" className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1" onKeyDown={onTabKeyDown}>
+        {/* The fade at the right edge says there are more weeks to scroll to. */}
+        <div role="tablist" aria-label="Weeks" className="flex gap-2 overflow-x-auto p-1 [mask-image:linear-gradient(to_right,#000_calc(100%_-_28px),transparent)]" onKeyDown={onTabKeyDown}>
           {views.map((view) => {
             const active = view.index === selected;
             return (
@@ -130,8 +130,9 @@ export default function PreviewScreen({ builder, headingRef }) {
                 onClick={() => setSelected(view.index)}
                 className={`shrink-0 min-h-11 rounded-xl border px-3 text-left text-sm font-semibold ${active ? 'border-orange-500 bg-orange-500/10 text-white' : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'} ${FOCUS_RING}`}
               >
-                <span className="block">{view.title}</span>
-                {view.copied && <span className="block text-xs font-medium text-amber-300">Same as the week before</span>}
+                <span className="block whitespace-nowrap">{view.title}</span>
+                <span className="block whitespace-nowrap text-xs font-medium text-zinc-400">{view.dateRange}</span>
+                {view.copied && <span className="block whitespace-nowrap text-xs font-medium text-amber-300">Same as the week before</span>}
               </button>
             );
           })}
@@ -148,22 +149,30 @@ export default function PreviewScreen({ builder, headingRef }) {
         />
       </div>
 
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 px-4 py-3">
-        <p className="text-sm font-semibold text-white">{target?.dateRange ? `Covers ${target.dateRange}` : 'Ready to save'}</p>
-        {target && <p className="text-sm text-zinc-300">{target.summary}</p>}
-      </div>
+      <button type="button" onClick={actions.changeRequest} className={`${QUIET_BUTTON} -ml-3`}>Change the request</button>
+    </div>
+  );
+}
 
+/**
+ * What saving will do and the button that does it, outside the scrolling part so a long program never
+ * pushes it out of reach. A refused save keeps the program on screen and says why, right above the button.
+ */
+export function PreviewFooter({ builder }) {
+  const { state, target, actions } = builder;
+  const redoing = isRedoing(state);
+  return (
+    <div className="space-y-2">
       {state.saveError && (
         <p role="alert" data-testid="builder-save-error" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
           {state.saveError.message}
         </p>
       )}
-
-      <div className="space-y-2">
-        <button type="button" data-testid="builder-save" onClick={actions.requestSave} disabled={redoing} className={PRIMARY_BUTTON}>Save program</button>
-        {redoing && <p className="text-center text-sm text-zinc-300">Saving waits for the week being written.</p>}
-        <button type="button" onClick={actions.changeRequest} className={`${QUIET_BUTTON} w-full`}>Change the request</button>
-      </div>
+      <p className="text-sm text-zinc-300" data-testid="builder-target">
+        {target?.dateRange && <span className="font-semibold text-white">Covers {target.dateRange}. </span>}
+        {redoing ? 'Saving waits for the week being written.' : target?.summary}
+      </p>
+      <button type="button" data-testid="builder-save" onClick={actions.requestSave} disabled={redoing} className={PRIMARY_BUTTON}>Save program</button>
     </div>
   );
 }

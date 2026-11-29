@@ -347,10 +347,13 @@ describe('describeTargetRange', () => {
   it('needs a second confirmation when the range includes this week or an earlier one that has workouts', () => {
     const thisWeek = describe_({ startWeek: 8, workoutProgram: planned(8), actualCurrentWeek: 8 })
     expect(thisWeek.loggedWeeks).toEqual([8])
-    expect(thisWeek.loggedLine).toMatch(/Sessions you logged in them stay saved, but they will no longer line up with the new workouts/)
+    expect(thisWeek.loggedLine).toBe('This includes the week of Nov 23, which has workouts already. Sessions you logged in it stay saved, but they will no longer match the new workouts.')
     expect(thisWeek.confirmSteps).toEqual(['replace', 'logged'])
     const past = describe_({ startWeek: 3, weekCount: 4, workoutProgram: planned(4, 5), actualCurrentWeek: 9 })
     expect(past.loggedWeeks).toEqual([4, 5])
+    expect(past.loggedLine).toBe('This includes the weeks of Oct 26 and Nov 2, which have workouts already. Sessions you logged in them stay saved, but they will no longer match the new workouts.')
+    const many = describe_({ startWeek: 3, weekCount: 6, workoutProgram: planned(3, 4, 5, 6), actualCurrentWeek: 9 })
+    expect(many.loggedLine).toMatch(/^This includes 4 weeks that have already started, which have workouts already\./)
     expect(past.confirmSteps).toEqual(['replace', 'logged'])
   })
 
