@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
-import { describeProgramDates, isShortRequest, notesLimit, setupTitle } from '../../../lib/programBuilderFlow';
+import { describeFollows, describeProgramDates, isShortRequest, notesLimit, setupTitle } from '../../../lib/programBuilderFlow';
 import { FIELD, FOCUS_RING, ICON_BUTTON, PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING } from './styles';
 
 const DIRECTIONS = [
@@ -140,15 +140,16 @@ export default function SetupScreen({ builder, programStartDate, headingRef, onO
   const notesHelpId = useId();
   const limit = notesLimit();
   const showChoices = previousProgram && !short;
+  const follows = describeFollows(previousProgram);
 
   return (
     <div className="space-y-6">
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>{setupTitle(brief, startChoice)}</h2>
-        {previousProgram && (
+        {follows && (
           <p className="mt-1 text-sm text-zinc-300">
-            After <span className="font-semibold text-white">{previousProgram.name}</span>
-            {previousProgram.goal ? `, goal: ${previousProgram.goal}` : ''}
+            After <span className="font-semibold text-white">{follows.name}</span>
+            {follows.goal ? `, goal: ${follows.goal}` : ''}
           </p>
         )}
         {retained && (
@@ -210,7 +211,7 @@ export function SetupFooter({ builder }) {
   const whyDisabledId = useId();
   const reading = [
     state.insights.status === 'loading' && 'Reading your recent training...',
-    state.review.status === 'loading' && 'Reading your last program...',
+    state.review.status === 'loading' && builder.reviewReading,
   ].find(Boolean);
   const blocked = Object.keys(problems).length > 0 || Boolean(reading);
   const whyBlocked = reading || problems.goal || problems.notes || '';

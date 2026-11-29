@@ -86,6 +86,13 @@ export default function ProgramStrip({
     overview.onReviewProgram(cycle, overviewButtonRef.current);
   };
 
+  // Same hand-off as the review: the overview closes, the builder takes focus and gives it back to
+  // the button that opened the overview when it closes.
+  const planProgram = () => {
+    closeSheet();
+    overview.onPlanProgram?.(overviewButtonRef.current);
+  };
+
   const closeSheet = () => {
     setSheetOpen(false);
     // The sheet unmounts, so hand focus back to the button that opened it.
@@ -117,6 +124,9 @@ export default function ProgramStrip({
             <span className="flex items-baseline gap-2 min-w-0">
               <span className="shrink-0 text-base font-bold text-white leading-snug">{strip.title}</span>
               {strip.detail && <span className="min-w-0 truncate text-xs text-zinc-400">{strip.detail}</span>}
+              {/* An owner on no program: the same row says a program can be planned (it is in the sheet
+                  this strip opens). It yields first when the row is tight, never the date range. */}
+              {strip.planHint && <span data-testid="program-plan-hint" className="min-w-0 truncate text-xs font-medium text-orange-400">{strip.planHint}</span>}
             </span>
           </span>
           <ChevronDown
@@ -209,7 +219,7 @@ export default function ProgramStrip({
             </div>
           )}
         >
-          <ProgramOverviewSheet {...overview} onSelectWeek={selectWeek} onReviewProgram={reviewProgram} onClose={closeSheet} />
+          <ProgramOverviewSheet {...overview} onSelectWeek={selectWeek} onReviewProgram={reviewProgram} onPlanProgram={planProgram} onClose={closeSheet} />
         </Suspense>
       )}
     </section>

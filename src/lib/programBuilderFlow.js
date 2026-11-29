@@ -65,17 +65,22 @@ function fromCycle(cycle, workoutProgram) {
     // The program's real length, which can be more than the weeks that are in memory.
     weekCount: cycle.weekCount,
     cycleId: cycle.id,
+    range: null,
   }
 }
 
 /**
  * The program the new one follows, from what the app has in memory:
  *   1. the cycle the caller names (the review and "Program complete" know which one just ended);
- *   2. otherwise the most recent cycle that ended before `startWeek`;
- *   3. otherwise up to the last 4 planned weeks before `startWeek`, under a neutral name (the weeks
- *      were planned one at a time and belong to no program);
+ *   2. otherwise up to the last 4 planned weeks that come after the most recent cycle that ended
+ *      before `startWeek` (or, with no such cycle, any before `startWeek`), under a neutral name:
+ *      weeks planned one at a time belong to no program, and they are what the lifter trained most
+ *      recently, so they win over an older program;
+ *   3. otherwise the most recent cycle that ended before `startWeek`;
  *   4. otherwise null: this is a first program.
- * @returns {{ name: string, goal: string, weeks: object[], weekCount: number, cycleId: string|null } | null}
+ * `range` is set only for the neutral name: the run of weeks a review of it covers (null for a program).
+ * @returns {{ name: string, goal: string, weeks: object[], weekCount: number, cycleId: string|null,
+ *   range: { startWeek: number, weekCount: number } | null } | null}
  */
 export function resolvePreviousProgram({ cycle = null, cycles = [], workoutProgram, startWeek }) {
   if (cycle) return fromCycle(cycle, workoutProgram)
@@ -86,20 +91,36 @@ export function resolvePreviousProgram({ cycle = null, cycles = [], workoutProgr
     if (cycleEndWeek(candidate) >= startWeek) continue
     if (!latest || cycleEndWeek(candidate) > cycleEndWeek(latest)) latest = candidate
   }
-  if (latest) return fromCycle(latest, workoutProgram)
 
+  const afterLatest = latest ? cycleEndWeek(latest) : 0
   const planned = Object.keys(workoutProgram ?? {})
     .map(Number)
-    .filter((week) => Number.isInteger(week) && week < startWeek && weekHasTraining(workoutProgram[week]))
+    .filter((week) => Number.isInteger(week) && week > afterLatest && week < startWeek && weekHasTraining(workoutProgram[week]))
     .sort((a, b) => a - b)
     .slice(-NEUTRAL_PREVIOUS_MAX_WEEKS)
-  if (planned.length === 0) return null
+  if (planned.length === 0) return latest ? fromCycle(latest, workoutProgram) : null
   return {
     name: NEUTRAL_PREVIOUS_NAME,
     goal: '',
     weeks: planned.map((week) => workoutProgram[week]),
     weekCount: planned.length,
     cycleId: null,
+    // The weeks a review of these has to cover: from the first to the last, skipped weeks included.
+    range: { startWeek: planned[0], weekCount: planned[planned.length - 1] - planned[0] + 1 },
+  }
+}
+
+/**
+ * The words after "After" under the setup title. A program keeps its name; weeks that were in no
+ * program have only the neutral label, which starts a sentence elsewhere and sits mid-sentence here.
+ * @returns {{ name: string, goal: string } | null}
+ */
+export function describeFollows(previousProgram) {
+  if (!previousProgram) return null
+  const neutral = previousProgram.cycleId === null && previousProgram.name === NEUTRAL_PREVIOUS_NAME
+  return {
+    name: neutral ? NEUTRAL_PREVIOUS_NAME.charAt(0).toLowerCase() + NEUTRAL_PREVIOUS_NAME.slice(1) : previousProgram.name,
+    goal: previousProgram.goal || '',
   }
 }
 
@@ -168,6 +189,20 @@ export function buildGenerationContext({ profile, profiles, equipment, previousP
 }
 
 /**
+ * The words for the review the builder reads itself: of the last program, or, when the lifter's last
+ * weeks were planned one at a time, of those weeks ("Review of your last 4 weeks").
+ * @param {{ weekCount: number } | null} [range] the run of weeks reviewed; null for a program
+ * @returns {{ label: string, reading: string }}
+ */
+export function describeReviewSource(range = null) {
+  if (!Number.isInteger(range?.weekCount) || range.weekCount < 1) {
+    return { label: 'Review of your last program', reading: 'Reading your last program...' }
+  }
+  const span = range.weekCount === 1 ? 'week' : `${range.weekCount} weeks`
+  return { label: `Review of your last ${span}`, reading: `Reading your last ${span}...` }
+}
+
+/**
  * What "What the coach will use" lists: every input that goes to the model, each as one line, and
  * the two the lifter can fix (goals, training days) flagged when they are missing.
  * @param {object} args
@@ -175,9 +210,11 @@ export function buildGenerationContext({ profile, profiles, equipment, previousP
  * @param {'profile'|'previous_program'|'none'} args.trainingDaysSource
  * @param {'loading'|'ready'|'failed'} args.insightsStatus
  * @param {'none'|'loading'|'ready'|'failed'} [args.reviewStatus] the builder's own read of the last program's review
+ * @param {{ weekCount: number } | null} [args.reviewRange] set when that review is of recent weeks in no program
  * @returns {Array<{ key: string, label: string, value: string, missing?: boolean }>}
  */
-export function describeCoachInputs({ context, trainingDaysSource, insightsStatus, reviewStatus = 'none' }) {
+export function describeCoachInputs({ context, trainingDaysSource, insightsStatus, reviewStatus = 'none', reviewRange = null }) {
+  const source = describeReviewSource(reviewRange)
   const liftCount = new Set(context.athletes.flatMap((athlete) => Object.keys(athlete.maxes))).size
   const recommendations = context.overloadRecommendations.length
   const insightsText = {
@@ -204,9 +241,9 @@ export function describeCoachInputs({ context, trainingDaysSource, insightsStatu
     },
     {
       key: 'review',
-      label: 'Review of your last program',
+      label: source.label,
       value: {
-        loading: 'Reading your last program...',
+        loading: source.reading,
         failed: 'Could not be read, so the program is written without it',
       }[reviewStatus] ?? (context.reviewLines.length > 0 ? plural(context.reviewLines.length, 'line') : 'None (not opened from a review)'),
     },
@@ -367,6 +404,15 @@ function describeWeeks(weeks, programStartDate) {
   return `the weeks of ${starts.slice(0, -1).join(', ')} and ${starts[starts.length - 1]}`
 }
 
+// Which planned weeks go, by date when there are few enough to read ("1 of these 4 weeks" leaves the
+// lifter guessing which plan is lost); a count when there are many or the dates are unknown.
+function describePlannedWeeks(plannedWeeks, weekCount, programStartDate) {
+  const starts = plannedWeeks.map((week) => startDateText(programStartDate, week))
+  if (plannedWeeks.length > 3 || starts.some((text) => !text)) return `${plannedWeeks.length} of these ${weekCount} weeks`
+  if (plannedWeeks.length === 1) return `the week of ${starts[0]}`
+  return `the weeks of ${starts.slice(0, -1).join(', ')} and ${starts[starts.length - 1]}`
+}
+
 function describeCycleEffect(cycle, { startWeek, endWeek, programStartDate }) {
   const dates = weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle))
   const label = `"${cycle.name}"${dates ? ` (${dates})` : ''}`
@@ -408,7 +454,7 @@ export function describeTargetRange({ startWeek, weekCount, workoutProgram, cycl
     replaceLines.push(
       plannedWeeks.length === weekCount
         ? `The workouts already planned for ${weekCount === 1 ? 'this week' : `all ${weekCount} weeks`} will be replaced.`
-        : `The workouts already planned for ${plannedWeeks.length} of these ${weekCount} weeks will be replaced.`,
+        : `The workouts already planned for ${describePlannedWeeks(plannedWeeks, weekCount, programStartDate)} will be replaced.`,
     )
   }
   for (const cycle of overlapping) replaceLines.push(describeCycleEffect(cycle, { startWeek, endWeek, programStartDate }))
@@ -510,8 +556,10 @@ export function describeProgress({ event, programName }, weekCount) {
   return { headline, programName, weeksDone, weekCount, fraction: weekCount > 0 ? weeksDone / weekCount : 0 }
 }
 
-/** 'Nov 30' for the first Monday of the program. */
+/** 'Nov 30' for the first Monday of the program; '' when the start date is unknown. */
 const startDateText = (programStartDate, startWeek) => {
+  // Without a start date the week math would count from 1970 and print a real-looking wrong date.
+  if (!programStartDate) return ''
   const { start } = getWeekDates(programStartDate, startWeek)
   return Number.isNaN(start.getTime()) ? '' : formatDate(start)
 }

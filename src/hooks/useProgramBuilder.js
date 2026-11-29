@@ -9,6 +9,7 @@ import {
   defaultBriefFor,
   describeBriefProblems,
   describeCoachInputs,
+  describeReviewSource,
   describeStartChoice,
   effectiveReviewLines,
   resolvePreviousProgram,
@@ -72,11 +73,16 @@ export function useProgramBuilder({
 
   const [state, setState] = useState(null)
   const controllerRef = useRef(null)
+  // Fixed when the builder opens, like what the controller reads: the weeks reviewed when no program was
+  // named and the previous program is the lifter's recent weeks (planned one at a time, in no program).
+  const reviewRangeRef = useRef(null)
   if (!controllerRef.current) {
+    if (!entry.review && !entry.cycle && previousProgram?.range) reviewRangeRef.current = { ...previousProgram.range, name: previousProgram.name }
     controllerRef.current = createBuilderController({
       brief: defaultBriefFor({ entry, previousProgram, startChoice }),
       // "Program complete" opens the builder with the program that ended but without its review: read it here.
       reviewCycle: entry.review ? null : entry.cycle ?? null,
+      reviewRange: reviewRangeRef.current,
       onChange: (next) => setState(next),
       getInputs: () => inputsRef.current,
       deps: {
@@ -116,7 +122,7 @@ export function useProgramBuilder({
   )
   const trainingDaysSource = resolveTrainingDays({ profile, previousProgram }).source
   const coachInputs = useMemo(
-    () => describeCoachInputs({ context, trainingDaysSource, insightsStatus: current.insights.status, reviewStatus: current.review.status }),
+    () => describeCoachInputs({ context, trainingDaysSource, insightsStatus: current.insights.status, reviewStatus: current.review.status, reviewRange: reviewRangeRef.current }),
     [context, trainingDaysSource, current.insights.status, current.review.status],
   )
   const problems = useMemo(() => describeBriefProblems(current.brief, previousProgram), [current.brief, previousProgram])
@@ -147,6 +153,8 @@ export function useProgramBuilder({
     reviewLines,
     startChoice,
     coachInputs,
+    // What the setup footer says while the review is read ("Reading your last 4 weeks...").
+    reviewReading: describeReviewSource(reviewRangeRef.current).reading,
     problems,
     target,
     programStartDate,

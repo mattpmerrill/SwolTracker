@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgramOverview } from './programOverviewSheet';
+import { buildProgramOverview, describePlanProgramAction } from './programOverviewSheet';
+import { MEMBER_NEXT_PROGRAM_NOTE } from './programWrapUp';
 
 // Monday 2026-11-02 is week 1: week 4 is Nov 23 - 29, week 5 is Nov 30 - Dec 6.
 const START = '2026-11-02';
@@ -190,5 +191,37 @@ describe('buildProgramOverview', () => {
       workoutProgram: {}, cycles: [], actualCurrentWeek: 1, programStartDate: START,
     })).toEqual([]);
     expect(buildProgramOverview({ workoutProgram: undefined, cycles: undefined, actualCurrentWeek: 1, programStartDate: START })).toEqual([]);
+  });
+});
+
+// The sheet's way to plan a whole program, at any time: the owner gets one action, a member the note.
+describe('describePlanProgramAction', () => {
+  const ended = cycle('c1', 'Old Block', 1, 4); // weeks 1-4
+  const plan = (overrides) => describePlanProgramAction({ isOwner: true, cycles: [], cyclesLoaded: true, actualCurrentWeek: 12, ...overrides });
+
+  it.each([
+    ['no program at all', [], 12, { label: 'Plan a program', prominent: true }, 'top'],
+    ['a program that ended 7 weeks ago and weeks in none since', [ended], 12, { label: 'Plan a program', prominent: true }, 'top'],
+    ['a program that starts later, none now', [cycle('c2', 'Next Block', 14, 4)], 12, { label: 'Plan your next program', prominent: true }, 'top'],
+    ['inside a program', [cycle('c3', 'Running', 10, 4)], 12, { label: 'Plan your next program', prominent: false }, 'bottom'],
+    ['the last week of a program', [cycle('c3', 'Running', 9, 4)], 12, { label: 'Plan your next program', prominent: false }, 'bottom'],
+  ])('offers the owner one action for %s', (_name, cycles, actualCurrentWeek, action, placement) => {
+    expect(plan({ cycles, actualCurrentWeek })).toEqual({ action, note: '', placement });
+  });
+
+  it('is quiet and at the bottom when programs could not be loaded: it cannot say whether a program is running', () => {
+    expect(plan({ cyclesLoaded: false, cycles: [] })).toEqual({ action: { label: 'Plan a program', prominent: false }, note: '', placement: 'bottom' });
+  });
+
+  it('gives a member the note and no action, in the place the action would have been', () => {
+    for (const [cycles, placement] of [[[], 'top'], [[cycle('c3', 'Running', 10, 4)], 'bottom']]) {
+      expect(plan({ isOwner: false, cycles })).toEqual({ action: null, note: MEMBER_NEXT_PROGRAM_NOTE, placement });
+    }
+    expect(plan({ isOwner: false, cyclesLoaded: false }).action).toBeNull();
+    expect(plan({ isOwner: undefined }).action).toBeNull();
+  });
+
+  it('ignores garbage in the cycle list', () => {
+    expect(plan({ cycles: [null, { startWeek: 'x' }] }).action).toMatchObject({ label: 'Plan a program' });
   });
 });

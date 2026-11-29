@@ -24,6 +24,7 @@ import {
   normalizeInsights,
   notesLimit,
   resolvePreviousProgram,
+  describeFollows,
   resolveTrainingDays,
   resumeFrom,
   savedMessage,
@@ -90,6 +91,92 @@ describe('resolvePreviousProgram', () => {
 
   it('ignores garbage in the cycle list', () => {
     expect(resolvePreviousProgram({ cycles: [null, { startWeek: 'x' }, 7], workoutProgram: {}, startWeek: 9 })).toBeNull()
+  })
+})
+
+// A lifter whose agent wrote every week on its own trained the last weeks in no program. Those weeks are
+// what they did most recently, so they are "the previous program", not the program that ended before them.
+describe('resolvePreviousProgram: weeks in no program after the last program', () => {
+  const range = (first, last) => Array.from({ length: last - first + 1 }, (_, index) => first + index)
+  const ended = cycle({ id: 'old', name: 'Old Block', goal: 'Base', startWeek: 1, weekCount: 4 })
+  const label = (previous) => (previous ? { name: previous.name, cycleId: previous.cycleId, weekNumbers: previous.weeks.map((week) => week.__week) } : null)
+  // makeWeek has no week number, so tag each one to read back which weeks were picked.
+  const tagged = (numbers, make = trained) => Object.fromEntries(numbers.map((week) => [week, { ...make(week), __week: week }]))
+
+  it.each([
+    {
+      name: 'a program only: that program',
+      cycles: [ended], planned: range(1, 4), startWeek: 5,
+      expected: { name: 'Old Block', cycleId: 'old', weekNumbers: [1, 2, 3, 4] },
+    },
+    {
+      name: 'a program, then 8 weeks in none: the last 4 of those weeks, under the neutral name',
+      cycles: [ended], planned: range(1, 12), startWeek: 13,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [9, 10, 11, 12] },
+    },
+    {
+      name: 'weeks in none, then a program: the program',
+      cycles: [cycle({ id: 'new', name: 'New Block', startWeek: 5, weekCount: 4 })], planned: range(1, 8), startWeek: 9,
+      expected: { name: 'New Block', cycleId: 'new', weekNumbers: [5, 6, 7, 8] },
+    },
+    {
+      name: 'a week with no training between is skipped, and the weeks after the program still win',
+      cycles: [ended], planned: [1, 2, 3, 4, 6, 8], restWeeks: [5, 7], startWeek: 9,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [6, 8] },
+    },
+    {
+      name: 'only weeks with no training after the program: the program',
+      cycles: [ended], planned: [1, 2, 3, 4], restWeeks: [5, 6, 7], startWeek: 8,
+      expected: { name: 'Old Block', cycleId: 'old', weekNumbers: [1, 2, 3, 4] },
+    },
+    {
+      name: 'a week at or after the start week never counts',
+      cycles: [ended], planned: range(1, 12), startWeek: 7,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [5, 6] },
+    },
+    {
+      name: 'the start week right after the program: no week between, so the program',
+      cycles: [ended], planned: range(1, 12), startWeek: 5,
+      expected: { name: 'Old Block', cycleId: 'old', weekNumbers: [1, 2, 3, 4] },
+    },
+    {
+      name: 'a first program (nothing planned before the start week): none',
+      cycles: [], planned: range(3, 6), startWeek: 3,
+      expected: null,
+    },
+    {
+      name: 'a program that has not ended yet is not "last", the weeks before the start week are',
+      cycles: [cycle({ id: 'run', startWeek: 5, weekCount: 6 })], planned: range(1, 8), startWeek: 9,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [5, 6, 7, 8] },
+    },
+  ])('$name', ({ cycles, planned, restWeeks = [], startWeek, expected }) => {
+    const workoutProgram = { ...tagged(planned), ...tagged(restWeeks, rest) }
+    expect(label(resolvePreviousProgram({ cycles, workoutProgram, startWeek }))).toEqual(expected)
+  })
+
+  it('still lets a program the caller names win over weeks in no program', () => {
+    const named = cycle({ id: 'named', name: 'Named Block', startWeek: 1, weekCount: 4 })
+    const workoutProgram = tagged(range(1, 12))
+    expect(label(resolvePreviousProgram({ cycle: named, cycles: [named], workoutProgram, startWeek: 13 }))).toEqual({
+      name: 'Named Block', cycleId: 'named', weekNumbers: [1, 2, 3, 4],
+    })
+  })
+
+  // The builder reads a review for exactly the weeks that were handed to the model.
+  it('says which run of weeks the neutral previous program covers, and none for a program', () => {
+    const neutral = resolvePreviousProgram({ cycles: [ended], workoutProgram: tagged(range(1, 12)), startWeek: 13 })
+    expect(neutral.range).toEqual({ startWeek: 9, weekCount: 4 })
+    // weeks 6 and 8 are the only planned ones: the span between them is the range read
+    const gap = resolvePreviousProgram({ cycles: [ended], workoutProgram: { ...tagged([1, 2, 3, 4, 6, 8]), ...tagged([5, 7], rest) }, startWeek: 9 })
+    expect(gap.range).toEqual({ startWeek: 6, weekCount: 3 })
+    expect(resolvePreviousProgram({ cycles: [ended], workoutProgram: tagged(range(1, 4)), startWeek: 5 }).range).toBeNull()
+    expect(resolvePreviousProgram({ cycle: ended, cycles: [ended], workoutProgram: tagged(range(1, 12)), startWeek: 13 }).range).toBeNull()
+  })
+
+  it('never reaches back past the program into the weeks before it', () => {
+    const workoutProgram = tagged(range(1, 14))
+    const previous = resolvePreviousProgram({ cycles: [cycle({ id: 'mid', startWeek: 5, weekCount: 4 })], workoutProgram, startWeek: 11 })
+    expect(label(previous).weekNumbers).toEqual([9, 10])
   })
 })
 
@@ -200,6 +287,23 @@ describe('describeCoachInputs', () => {
     const derived = byKey(describeCoachInputs({ context, trainingDaysSource: 'previous_program', insightsStatus: 'loading' }))
     expect(derived.days.value).toBe('Mon, Fri (from your last program)')
     expect(derived.history.value).toMatch(/Reading/)
+  })
+
+  // The builder read the weeks the lifter trained in no program, so it says so instead of "last program".
+  it('names the weeks it reviewed when the review is of recent weeks, not of a program', () => {
+    const bare = buildGenerationContext({ profile: { name: 'Z' }, profiles: {}, equipment: [], previousProgram: null, insights: null, reviewLines: [] })
+    const withLines = { ...bare, reviewLines: ['a', 'b', 'c', 'd'] }
+    const range = { startWeek: 9, weekCount: 4 }
+    const ready = byKey(describeCoachInputs({ context: withLines, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'ready', reviewRange: range }))
+    expect(ready.review).toMatchObject({ label: 'Review of your last 4 weeks', value: '4 lines' })
+    const reading = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'loading', reviewRange: range }))
+    expect(reading.review.value).toBe('Reading your last 4 weeks...')
+    const unread = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'failed', reviewRange: range }))
+    expect(unread.review).toMatchObject({ label: 'Review of your last 4 weeks', value: 'Could not be read, so the program is written without it' })
+    const one = byKey(describeCoachInputs({ context: withLines, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'ready', reviewRange: { startWeek: 9, weekCount: 1 } }))
+    expect(one.review.label).toBe('Review of your last week')
+    // a review of a program keeps its old words
+    expect(byKey(describeCoachInputs({ context: withLines, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'ready' })).review.label).toBe('Review of your last program')
   })
 })
 
@@ -448,6 +552,22 @@ describe('landingAfterSave', () => {
   })
 })
 
+describe('describeFollows: the line under the setup title', () => {
+  it('names a program as it is called', () => {
+    expect(describeFollows({ name: 'Winter Base', goal: 'Build a base', cycleId: 'c1' })).toEqual({ name: 'Winter Base', goal: 'Build a base' })
+  })
+
+  it('reads as a sentence for weeks that were in no program ("After your recent training")', () => {
+    const previous = resolvePreviousProgram({ cycles: [], workoutProgram: { 3: trained(), 4: trained(1) }, startWeek: 5 })
+    expect(previous.name).toBe('Your recent training')
+    expect(describeFollows(previous)).toEqual({ name: 'your recent training', goal: '' })
+  })
+
+  it('is null for a first program', () => {
+    expect(describeFollows(null)).toBeNull()
+  })
+})
+
 describe('describeConfirmation: what each confirmation screen says', () => {
   const OLD_BLOCK = { id: 'k', gymId: 'g1', name: 'Old Block', goal: null, startWeek: 6, weekCount: 4, source: 'app', createdBy: null, createdAt: null, reviewedAt: null }
   const target = (overrides = {}) => describeTargetRange({
@@ -460,7 +580,7 @@ describe('describeConfirmation: what each confirmation screen says', () => {
     expect(describeConfirmation({ step: 'replace', programName: 'Winter Block', isLastStep: false, target: range })).toEqual({
       testId: 'builder-confirm-replace',
       title: 'Replace what is planned?',
-      body: 'The workouts already planned for 2 of these 4 weeks will be replaced.',
+      body: 'The workouts already planned for the weeks of Nov 23 and Dec 7 will be replaced.',
       lines: ['Winter Block will cover Nov 23 to Dec 20.'],
       confirmLabel: 'Continue',
       cancelLabel: 'Go back',
@@ -471,7 +591,7 @@ describe('describeConfirmation: what each confirmation screen says', () => {
     expect(describeConfirmation({ step: 'logged', programName: 'Winter Block', isLastStep: true, target: target() })).toEqual({
       testId: 'builder-confirm-logged',
       title: 'Your logged workouts will not match',
-      body: 'The workouts already planned for 2 of these 4 weeks will be replaced.',
+      body: 'The workouts already planned for the weeks of Nov 23 and Dec 7 will be replaced.',
       lines: ['This includes the week of Nov 23, which has workouts already. Sessions you logged in it stay saved, but they will no longer match the new workouts.'],
       confirmLabel: 'Save anyway',
       cancelLabel: 'Go back',
@@ -482,7 +602,8 @@ describe('describeConfirmation: what each confirmation screen says', () => {
     const range = target({ startWeek: 9, workoutProgram: { 10: trained() }, cycles: [OLD_BLOCK] })
     expect(range.confirmSteps).toEqual(['replace'])
     const words = describeConfirmation({ step: 'replace', programName: 'Winter Block', isLastStep: true, target: range })
-    expect(words.body).toBe('The workouts already planned for 1 of these 4 weeks will be replaced.')
+    // One week: named by its date, so the lifter knows which plan goes.
+    expect(words.body).toBe('The workouts already planned for the week of Dec 7 will be replaced.')
     expect(words.lines[0]).toMatch(/^"Old Block" \(.*\) will end before this program starts\./)
     expect(words.lines[words.lines.length - 1]).toBe('Winter Block will cover Nov 30 to Dec 27.')
     expect(words.confirmLabel).toBe('Save program')
@@ -521,7 +642,13 @@ describe('describeTargetRange', () => {
 
   it('asks to replace the workouts already planned in the range, and says how many weeks', () => {
     const some = describe_({ workoutProgram: planned(10, 11), actualCurrentWeek: 8 })
-    expect(some.replaceLines).toEqual(['The workouts already planned for 2 of these 4 weeks will be replaced.'])
+    expect(some.replaceLines).toEqual(['The workouts already planned for the weeks of Dec 7 and Dec 14 will be replaced.'])
+    // Without the dates there is nothing to name the weeks by, so it falls back to a count.
+    expect(describe_({ workoutProgram: planned(10, 11), programStartDate: null }).replaceLines)
+      .toEqual(['The workouts already planned for 2 of these 4 weeks will be replaced.'])
+    // More than three dates stop being readable: a count again.
+    expect(describe_({ weekCount: 6, workoutProgram: planned(9, 10, 11, 12) }).replaceLines)
+      .toEqual(['The workouts already planned for 4 of these 6 weeks will be replaced.'])
     expect(some.confirmSteps).toEqual(['replace'])
     expect(some.loggedLine).toBe('')
     const all = describe_({ workoutProgram: planned(9, 10, 11, 12) })

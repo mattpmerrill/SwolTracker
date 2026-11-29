@@ -10,7 +10,7 @@ import {
   withRedoneWeek,
 } from './programBuilderFlow'
 import { builderReducer, initialState, PHASE } from './programBuilderState'
-import { buildProgramReview, reviewLinesFor, reviewReadArgs } from './programReview'
+import { buildProgramReview, programFromWeekRange, reviewLinesFor, reviewReadArgs } from './programReview'
 
 /**
  * The effects of the next-program builder, as one plain object with no React in it: it owns the
@@ -26,14 +26,19 @@ import { buildProgramReview, reviewLinesFor, reviewReadArgs } from './programRev
  * @param {object} args.brief the request to start from (defaultBriefFor)
  * @param {object|null} [args.reviewCycle] the program that just ended when the request did not come with its
  *   review ("Program complete"): `loadReview` reads and summarizes it with the review sheet's own read and model
+ * @param {{ name: string, startWeek: number, weekCount: number } | null} [args.reviewRange] the same, for weeks that
+ *   belong to no program (the previous program is the lifter's recent weeks): the review is read for exactly those
+ *   weeks. A named `reviewCycle` wins.
  * @param {(state: object) => void} args.onChange called with every new state
  * @param {() => object} args.getInputs the lifter's data as it is now: `{ userId, gymId, profile, profiles,
  *   equipment, previousProgram, reviewLines, workoutProgram, cycles, actualCurrentWeek, programStartDate }`
  * @param {object} args.deps `db`, `generateWithLlm`, `logError`, `afterSave({ cycle, brief, program })`
  *   (reload the program, show the week, toast: the app's business, not the flow's)
  */
-export function createBuilderController({ brief, reviewCycle = null, onChange, getInputs, deps }) {
-  let state = initialState(brief, { review: reviewCycle ? 'loading' : 'none' })
+export function createBuilderController({ brief, reviewCycle = null, reviewRange = null, onChange, getInputs, deps }) {
+  // What the review is of: a program, or a run of weeks that is not one (never stored, no id).
+  const reviewSubject = reviewCycle ?? (reviewRange ? programFromWeekRange(reviewRange) : null)
+  let state = initialState(brief, { review: reviewSubject ? 'loading' : 'none' })
   let attached = false
   let insightsRequested = false
   let reviewRequested = false
@@ -168,13 +173,13 @@ export function createBuilderController({ brief, reviewCycle = null, onChange, g
      * for a request that did not come with a review.
      */
     async loadReview() {
-      if (!reviewCycle || reviewRequested) return
+      if (!reviewSubject || reviewRequested) return
       reviewRequested = true
       const { userId, gymId, workoutProgram, programStartDate, actualCurrentWeek } = getInputs()
       try {
-        const data = await deps.db.getProgramReviewData(userId, gymId, reviewReadArgs({ cycle: reviewCycle, programStartDate, actualCurrentWeek }))
+        const data = await deps.db.getProgramReviewData(userId, gymId, reviewReadArgs({ cycle: reviewSubject, programStartDate, actualCurrentWeek }))
         if (!data) throw new Error('The review data could not be read')
-        const review = buildProgramReview({ cycle: reviewCycle, data, workoutProgram, programStartDate, actualCurrentWeek })
+        const review = buildProgramReview({ cycle: reviewSubject, data, workoutProgram, programStartDate, actualCurrentWeek })
         dispatch({ type: 'REVIEW_LOADED', lines: reviewLinesFor(review) })
       } catch (error) {
         report('loadReview', error?.message || 'program review failed', error, {}, ErrorCategory.DATABASE)

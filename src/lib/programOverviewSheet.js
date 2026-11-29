@@ -3,6 +3,7 @@ import { DAYS_OF_WEEK } from '../constants';
 import { describeProgramWeek, weekDateRange } from '../utils/programWeekLabel';
 import { getScheduledTrainingDays } from './programContinuity';
 import { countWeek } from './programOverview';
+import { MEMBER_NEXT_PROGRAM_NOTE } from './programWrapUp';
 
 /**
  * Pure builder for the overview sheet. Its own module so the strip, which loads with the workout
@@ -28,6 +29,32 @@ function describeDays(weekProgram, week, { isDayDone, isDayMissed }) {
     }
     return { day, focus, state };
   });
+}
+
+/**
+ * The sheet's way to plan a whole program, offered at any time: the owner gets one action, a member
+ * the note that their group leader chooses (members follow the leader's program).
+ * - No program now (none running, none ahead): "Plan a program", prominent and at the top: this is
+ *   why the lifter opens the sheet. Inside a program: "Plan your next program", quiet and below the
+ *   list, so a lifter mid-program is not nagged.
+ * - A week between programs that has one ahead still reads "Plan your next program".
+ * - When the programs could not be read the sheet cannot say whether one is running, so the action
+ *   stays quiet and at the bottom.
+ * @returns {{ action: { label: string, prominent: boolean } | null, note: string, placement: 'top' | 'bottom' }}
+ */
+export function describePlanProgramAction({ isOwner, cycles, cyclesLoaded, actualCurrentWeek }) {
+  const usable = cyclesLoaded && Array.isArray(cycles)
+    ? cycles.filter((cycle) => cycle && Number.isInteger(cycle.startWeek) && Number.isInteger(cycle.weekCount))
+    : [];
+  const insideProgram = usable.some((cycle) => cycle.startWeek <= actualCurrentWeek && cycleEndWeek(cycle) >= actualCurrentWeek);
+  const placement = insideProgram || !cyclesLoaded ? 'bottom' : 'top';
+  if (isOwner !== true) return { action: null, note: MEMBER_NEXT_PROGRAM_NOTE, placement };
+  const oneAhead = usable.some((cycle) => cycleEndWeek(cycle) >= actualCurrentWeek);
+  return {
+    action: { label: oneAhead ? 'Plan your next program' : 'Plan a program', prominent: placement === 'top' },
+    note: '',
+    placement,
+  };
 }
 
 function groupTitle(group, firstCycleStart) {

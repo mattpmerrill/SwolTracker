@@ -59,6 +59,7 @@ export default function WorkoutScreen({
   onGoToCurrentWeek,
   onSelectWeek,
   onGenerateWorkout,
+  onPlanProgram,
   onPlanNextProgram,
   isSetLogged,
   onLogSet,
@@ -251,6 +252,7 @@ export default function WorkoutScreen({
     isDayDone,
     viewedDay: currentDay,
     isViewingToday,
+    isOwner,
   }), [
     currentWeek,
     actualCurrentWeek,
@@ -261,6 +263,7 @@ export default function WorkoutScreen({
     isDayDone,
     currentDay,
     isViewingToday,
+    isOwner,
   ]);
 
   // A fresh object on every render would hand the open sheet new props on every set tap; it only
@@ -273,8 +276,11 @@ export default function WorkoutScreen({
     programStartDate,
     isDayDone,
     isDayMissed,
+    isOwner,
     onSelectWeek,
     onReviewProgram: programReview.open,
+    // The owner's way to plan a whole program from the sheet; a member gets a note instead.
+    onPlanProgram: (opener) => onPlanProgram?.({ opener }),
   }), [
     workoutProgram,
     programCycles,
@@ -283,8 +289,10 @@ export default function WorkoutScreen({
     programStartDate,
     isDayDone,
     isDayMissed,
+    isOwner,
     onSelectWeek,
     programReview.open,
+    onPlanProgram,
   ]);
 
   const handleAskCoachForNextWeek = async () => {

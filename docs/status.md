@@ -2,6 +2,50 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**A front door to the whole-program builder (2026-11-29, branch feat/p3-plan-program-entry, task
+P3-FRONTDOOR; not merged, nothing pushed).** A gym owner whose agent writes one week at a time had no
+direct way to plan a whole program, and the builder compared against a program that ended long ago.
+One bullet per item, added as they land.
+- **A front door in the program overview.** The sheet opened by "See the whole program" always has a
+  way to plan a whole program (`describePlanProgramAction`, `programOverviewSheet.js`). The owner gets
+  one button that opens the builder at the current week, so the setup's "This week / Next week" choice
+  appears and no program is named (the previous program is what resolvePreviousProgram finds). Not on
+  a program: "Plan a program" (or "Plan your next program" when one starts later), a full-width orange
+  button in a band under the header, outside the scrolling list (the sheet opens scrolled to this
+  week, which hid a button placed at the top of the list; seen in the browser). Inside a program: "Plan your next program" as a quiet button below the list.
+  A member sees "Your group leader chooses the next program." in the same place instead. When the
+  programs could not be read the sheet cannot say whether one is running, so the owner gets the quiet
+  button at the bottom. Opening the builder closes the sheet; focus goes back to "See the whole
+  program" when the builder closes (`ProgramStrip` hands that button over, like the review). Wiring:
+  `AuthenticatedShell` `handlePlanProgram`, `WorkoutScreen` `overview.onPlanProgram`/`isOwner`.
+- **Two wording fixes found in review.** The replace confirmation names the planned weeks it replaces by date when there are three or fewer ("the week of Nov 30"), instead of "1 of these 4 weeks"; and the setup line reads "After your recent training" for weeks that were in no program. `startDateText` returns nothing without a program start date instead of a date counted from 1970.
+- **The strip says a program can be planned.** For an owner whose current week is in no program the
+  strip's title row ends with an orange "Plan a program" (`buildProgramStrip`'s `planHint`; no second
+  row, no new card). Not for a member, not inside a program, not for a week other than the current
+  one, not while another day is viewed (the "Today" pill takes the end of the row), and not while
+  the programs are loading or failed to load. The strip opens its panel when
+  tapped (its "See the whole program" link opens the sheet), so the hint is a pointer, not a button.
+  Checked at 390 px: the date range and the eyebrow are not clipped (the hint is the part that
+  yields when the row is tight).
+- **The previous program is what was trained most recently.** `resolvePreviousProgram`
+  (`programBuilderFlow.js`) used to prefer the most recent cycle that ended before the start week.
+  Planned weeks that come after that cycle and before the start week (weeks in no program) now win:
+  up to the last 4 of them, under the neutral name "Your recent training". Without such weeks the
+  cycle is used as before, and a cycle the caller names (the review sheet, "Program complete") still
+  wins over everything. Weeks with only rest days are skipped; a week at or after the start week
+  never counts.
+- **The model gets a review of those weeks.** When the builder opens with no named program and the
+  previous program is the neutral recent weeks, `loadReview` reads a review for exactly that run of
+  weeks (first to last picked week) with the review sheet's own read and model (`reviewReadArgs`,
+  `db.getProgramReviewData`, `buildProgramReview`, `reviewLinesFor`). The range is given as
+  `createBuilderController({ reviewRange })` and shaped by `programFromWeekRange` (a name, the first
+  week and the length: no id, never stored, nothing written). The setup says "Review of your last 4
+  weeks: N lines" ("Reading your last 4 weeks..." while it loads; `describeReviewSource`); Write waits
+  for it like for the recent-training read, and a failed read is logged and only costs the review.
+  The review lines open with "Last program: Your recent training." (the same neutral name the previous
+  program carries). One more bounded read when the builder opens; nothing at app start. A program the
+  caller names still gets its own review, and the review sheet is unchanged.
+
 **Builder polish after the first real run (2026-11-29, branch fix/p3-builder-polish, task P3-POLISH; not
 merged, nothing pushed).** Five defects the first real run showed; one bullet each, added as they land.
 - **No running week in the program name.** The real model named a program "Phase 2 Rebuild & Overload:

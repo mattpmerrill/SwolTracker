@@ -327,12 +327,20 @@ entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the en
 - **Entry points** (all call `programBuilder.open(startWeek, options)`): "Plan your next program" in the
   review sheet and in the Program complete state (the cycle is the previous program; the review's
   lines, `reviewLinesFor`, go to the prompt), the empty week and the week-end card (1 week), and
-  Settings (1 week). Focus returns to the button that opened it.
+  Settings (1 week). The program overview sheet has the owner's front door, "Plan a program" (or
+  "Plan your next program"): `open(actualCurrentWeek, { opener })` with no program named, so the
+  setup offers "This week / Next week" and the previous program is the most recent training.
+  Focus returns to the button that opened it.
 - **Members** cannot save a program (the server refuses non-owners). The empty state and Settings
   already show a "following the leader" note for members and the week-end card is owner-only; if a
   member still reaches the builder it shows "Your group leader chooses the next program." and no form.
-- **Previous program.** The given cycle's weeks; else the latest cycle that ended before the start
-  week; else the last 4 planned weeks under a neutral name; else none (a first program). Length
+- **Previous program.** The given cycle's weeks; else the last 4 planned weeks that come after the
+  latest cycle that ended before the start week (or any before it when no cycle ended), under a
+  neutral name, because weeks written one at a time are what the lifter trained most recently; else
+  that latest cycle; else none (a first program). When the previous program is those recent weeks
+  and no review came with the request, the builder reads a review for exactly that run of weeks (the
+  review sheet's read and model; `createBuilderController({ reviewRange })`) and the setup lists it as
+  "Review of your last N weeks". Length
   defaults to the previous program's (3 to 12), 4 for a first one, 1 or 2 for a short request.
 - **Start week.** When the entry's start week is the actual current week (an empty week, or a program
   that ended some weeks ago: `nextProgramStartWeek` is `max(end + 1, current week)`), a program that
