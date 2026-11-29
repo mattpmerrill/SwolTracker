@@ -6,6 +6,10 @@ export const PRIMARY_BUTTON = `w-full min-h-12 rounded-xl bg-gradient-to-r from-
 
 export const SECONDARY_BUTTON = `min-h-11 rounded-xl border border-zinc-500 bg-zinc-800/60 px-4 text-sm font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed ${FOCUS_RING}`
 
+// A square icon button (the length stepper). The same border and text as SECONDARY_BUTTON, so it reads
+// as pressable; it only looks disabled when it is, at the ends of the range.
+export const ICON_BUTTON = `h-11 w-11 shrink-0 rounded-xl border border-zinc-500 bg-zinc-800/60 flex items-center justify-center text-zinc-100 hover:bg-zinc-800 disabled:border-zinc-800 disabled:bg-zinc-900 disabled:text-zinc-600 disabled:cursor-not-allowed ${FOCUS_RING}`
+
 // A full-width secondary button under a primary one: the same height, so the pair reads as a pair.
 export const SECONDARY_BLOCK = `${SECONDARY_BUTTON.replace('min-h-11', 'min-h-12')} w-full`
 

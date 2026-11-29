@@ -1,8 +1,16 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
-import { describePreviewWeeks, describeWeekForPreview } from '../../../lib/programBuilderFlow';
+import { describePreviewWeeks, describeScrollEdges, describeWeekForPreview, scrollLeftToReveal } from '../../../lib/programBuilderFlow';
 import { isRedoing } from '../../../lib/programBuilderState';
 import { FOCUS_RING, PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING, SECONDARY_BUTTON } from './styles';
+
+// Whole class strings, so Tailwind finds them. Keyed by "<fade the start>-<fade the end>".
+const FADE = {
+  'false-false': '',
+  'false-true': '[mask-image:linear-gradient(to_right,#000_calc(100%_-_44px),transparent)]',
+  'true-false': '[mask-image:linear-gradient(to_left,#000_calc(100%_-_44px),transparent)]',
+  'true-true': '[mask-image:linear-gradient(to_right,transparent,#000_44px,#000_calc(100%_-_44px),transparent)]',
+};
 
 function VarietyLine({ program, busy, onMoreVariety }) {
   const { level, headline, detail } = program.varietyText;
@@ -85,14 +93,43 @@ export default function PreviewScreen({ builder, headingRef }) {
   const { state, actions } = builder;
   const { program } = state;
   const [selected, setSelected] = useState(0);
+  const [edges, setEdges] = useState({ start: false, end: false });
   const tabsId = useId();
   const tabRefs = useRef([]);
+  const stripRef = useRef(null);
   const views = describePreviewWeeks({
     startWeek: state.runBrief.startWeek,
     weekCount: program.weeks.length,
     programStartDate: builder.programStartDate,
     copiedWeeks: program.copiedWeeks,
   });
+
+  // The strip scrolls sideways: fade the edges that hide a week, and keep the selected week in view
+  // (an arrow key or a redo can select one that is off to the side).
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return undefined;
+    const measure = () => {
+      const next = describeScrollEdges(strip);
+      setEdges((previous) => (previous.start === next.start && previous.end === next.end ? previous : next));
+    };
+    measure();
+    strip.addEventListener('scroll', measure, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(strip);
+    return () => {
+      strip.removeEventListener('scroll', measure);
+      observer?.disconnect();
+    };
+  }, []);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = tabRefs.current[selected];
+    if (!strip || !tab) return;
+    const itemLeft = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    // Set directly instead of scrollIntoView: that would also scroll the dialog's body.
+    strip.scrollLeft = scrollLeftToReveal({ scrollLeft: strip.scrollLeft, clientWidth: strip.clientWidth, itemLeft, itemWidth: tab.offsetWidth });
+  }, [selected]);
   // Arrow keys move between the tabs, as a tablist is expected to.
   const onTabKeyDown = (event) => {
     const last = views.length - 1;
@@ -113,8 +150,8 @@ export default function PreviewScreen({ builder, headingRef }) {
       <VarietyLine program={program} busy={isRedoing(state)} onMoreVariety={actions.moreVariety} />
 
       <div>
-        {/* The fade at the right edge says there are more weeks to scroll to. */}
-        <div role="tablist" aria-label="Weeks" className="flex gap-2 overflow-x-auto p-1 [mask-image:linear-gradient(to_right,#000_calc(100%_-_28px),transparent)]" onKeyDown={onTabKeyDown}>
+        {/* The fade at an edge says there are more weeks to scroll to on that side. */}
+        <div ref={stripRef} role="tablist" aria-label="Weeks" className={`flex gap-2 overflow-x-auto p-1 ${FADE[`${edges.start}-${edges.end}`]}`} onKeyDown={onTabKeyDown}>
           {views.map((view) => {
             const active = view.index === selected;
             return (

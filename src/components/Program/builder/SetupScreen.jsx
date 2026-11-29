@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { describeProgramDates, isShortRequest, notesLimit, setupTitle } from '../../../lib/programBuilderFlow';
-import { FIELD, FOCUS_RING, PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING } from './styles';
+import { FIELD, FOCUS_RING, ICON_BUTTON, PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING } from './styles';
 
 const DIRECTIONS = [
   { value: 'build_on', label: 'Build on it', hint: 'Same goal, heavier, fresh accessory work' },
@@ -80,18 +80,17 @@ function StartChoice({ choice, brief, onChange }) {
 function Length({ brief, programStartDate, onChange }) {
   const dates = describeProgramDates({ programStartDate, startWeek: brief.startWeek, weekCount: brief.weekCount });
   const step = (delta) => onChange({ weekCount: brief.weekCount + delta });
-  const button = `h-11 w-11 shrink-0 rounded-xl border border-zinc-700 bg-zinc-800/60 flex items-center justify-center text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING}`;
   return (
     <div>
       <p id="builder-length-label" className="text-sm font-semibold text-zinc-300 mb-2">Length</p>
       <div className="flex items-center gap-3" role="group" aria-labelledby="builder-length-label">
-        <button type="button" className={button} onClick={() => step(-1)} disabled={brief.weekCount <= 1} aria-label="One week fewer">
+        <button type="button" className={ICON_BUTTON} onClick={() => step(-1)} disabled={brief.weekCount <= 1} aria-label="One week fewer">
           <Minus aria-hidden="true" className="w-5 h-5" />
         </button>
         <output data-testid="builder-length" aria-live="polite" className="min-w-24 text-center text-lg font-bold text-white">
           {brief.weekCount} {brief.weekCount === 1 ? 'week' : 'weeks'}
         </output>
-        <button type="button" className={button} onClick={() => step(1)} disabled={brief.weekCount >= 12} aria-label="One week more">
+        <button type="button" className={ICON_BUTTON} onClick={() => step(1)} disabled={brief.weekCount >= 12} aria-label="One week more">
           <Plus aria-hidden="true" className="w-5 h-5" />
         </button>
       </div>

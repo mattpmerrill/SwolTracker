@@ -531,12 +531,24 @@ export function weeksByNumber({ startWeek, weeks }) {
  */
 export function describeFailure(failure, weekCount) {
   const kept = (failure.weeksDone ?? []).filter(Boolean).length
+  const canRetry = failure.reason !== 'daily_limit' && failure.stage !== 'input'
   return {
-    message: failure.message,
+    message: canRetry ? withoutRetryInstruction(failure.message) : failure.message,
     keptLine: kept > 0 ? `${kept} of ${plural(weekCount, 'week')} ${weekCount === 1 ? 'is' : 'are'} written.` : '',
-    canRetry: failure.reason !== 'daily_limit' && failure.stage !== 'input',
+    canRetry,
     kept,
   }
+}
+
+// The engine's sentences end in "Try again." because other callers show them alone (the redo of one
+// week, a toast). On the failure screen the "Try again" button sits directly under the sentence, so
+// saying it twice reads as stuttering. Only the instruction goes: "Try again tomorrow" is a fact about
+// the daily allowance, and that failure has no button.
+function withoutRetryInstruction(message) {
+  return String(message ?? '')
+    .replace(/,? (?:and|then) try again\./i, '.')
+    .replace(/\s*\bTry again\.(?=\s|$)/g, '')
+    .trim()
 }
 
 /** The resume data a failed run hands the next one (only what the engine said it kept). */
@@ -557,6 +569,27 @@ export function describePreviewWeeks({ startWeek, weekCount, programStartDate, c
     dateRange: weekDateRange(programStartDate, startWeek + index),
     copied: copiedWeeks.includes(index),
   }))
+}
+
+/**
+ * Which edges of a sideways-scrolling strip (the week tabs) still have something beyond them, so the
+ * screen can fade exactly those edges. A fade that is always on would dim the last tab even when
+ * nothing is hidden. A couple of pixels of slack: browsers report fractional scroll positions.
+ */
+export function describeScrollEdges({ scrollLeft, clientWidth, scrollWidth }) {
+  const slack = 2
+  return { start: scrollLeft > slack, end: scrollLeft + clientWidth < scrollWidth - slack }
+}
+
+/**
+ * The scroll position that brings one item of the strip fully into view with `margin` to spare (the
+ * fade would otherwise cover it); the current position when it is already clear of both edges.
+ * `itemLeft` is measured from the start of the scrolled content, not from the visible edge.
+ */
+export function scrollLeftToReveal({ scrollLeft, clientWidth, itemLeft, itemWidth, margin = 40 }) {
+  if (itemLeft - margin < scrollLeft) return Math.max(0, itemLeft - margin)
+  if (itemLeft + itemWidth + margin > scrollLeft + clientWidth) return itemLeft + itemWidth + margin - clientWidth
+  return scrollLeft
 }
 
 // "70%" for one number, "70% to 75%" for a ramp. The prescription is per set, and a long list of

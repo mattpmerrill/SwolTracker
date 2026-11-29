@@ -16,6 +16,7 @@ import {
   describePreviewWeeks,
   describeProgramDates,
   describeProgress,
+  describeScrollEdges,
   describeStartChoice,
   describeTargetRange,
   describeWeekForPreview,
@@ -25,13 +26,14 @@ import {
   resolveTrainingDays,
   resumeFrom,
   savedMessage,
+  scrollLeftToReveal,
   setupTitle,
   weekHasTraining,
   weeksByNumber,
   weekToShowAfterSave,
   withRedoneWeek,
 } from './programBuilderFlow'
-import { makeBrief, makeContext, makeWeek, scriptedLlm } from '../test/programFixtures'
+import { llmError, makeBrief, makeContext, makeWeek, scriptedLlm } from '../test/programFixtures'
 
 // Program week 1 is Mon Oct 5 2026, so week 9 is Mon Nov 30 and a 4-week program from it ends Sun Dec 27.
 const START = '2026-10-05'
@@ -550,11 +552,79 @@ describe('progress, saving and failure wording', () => {
 
   it('says what a failure kept and whether trying again can work', () => {
     const failure = { ok: false, stage: 'week', reason: 'timeout', message: 'The AI took too long on week 3. Try again. The weeks that worked are kept.', weeksDone: [{}, {}, null, null], filledRestDays: [[], [], [], []], outline: { name: 'x' } }
-    expect(describeFailure(failure, 4)).toMatchObject({ keptLine: '2 of 4 weeks are written.', canRetry: true, kept: 2, message: failure.message })
+    expect(describeFailure(failure, 4)).toMatchObject({ keptLine: '2 of 4 weeks are written.', canRetry: true, kept: 2, message: 'The AI took too long on week 3. The weeks that worked are kept.' })
     expect(describeFailure({ ...failure, weeksDone: [null, null, null, null] }, 4).keptLine).toBe('')
     expect(describeFailure({ ...failure, reason: 'daily_limit' }, 4).canRetry).toBe(false)
     expect(describeFailure({ ...failure, stage: 'input', reason: 'invalid' }, 4).canRetry).toBe(false)
     expect(resumeFrom(failure)).toEqual({ outline: { name: 'x' }, weeks: failure.weeksDone, filledRestDays: failure.filledRestDays })
+  })
+})
+
+describe('the failure screen sentence', () => {
+  // Every retryable failure the engine can end a run with, produced by the real engine: the screen has a
+  // "Try again" button under the sentence, so the sentence must not tell the lifter to try again as well.
+  const failures = {
+    timeout: () => { throw llmError({ errorType: 'timeout' }) },
+    truncated: () => { throw llmError({ code: 'llm_truncated' }) },
+    empty: () => { throw llmError({ code: 'llm_empty' }) },
+    network: () => { throw llmError({ originalError: new TypeError('Failed to fetch') }) },
+    invalid: () => '{not json',
+    other: () => { throw llmError({ errorType: 'default', message: 'x' }) },
+    signedOut: () => { throw llmError({ status: 401, errorType: 'default' }) },
+  }
+
+  for (const [name, script] of Object.entries(failures)) {
+    it(`shows a ${name} failure without a second "try again"`, async () => {
+      const result = await generateProgram({ brief: makeBrief({ weekCount: 4 }), context: makeContext(), llm: scriptedLlm(script) })
+      expect(result.ok).toBe(false)
+      expect(result.message).toMatch(/try again/i) // the engine's own sentence keeps it for toasts and redo
+      const shown = describeFailure(result, 4)
+      expect(shown.canRetry).toBe(true)
+      expect(shown.message).not.toMatch(/try again/i)
+      expect(shown.message).toMatch(/\.$/)
+    })
+  }
+
+  it('turns the instruction clauses into whole sentences', () => {
+    const shown = (message) => describeFailure({ ok: false, stage: 'week', reason: 'error', message, weeksDone: [] }, 4).message
+    expect(shown('Could not reach the server while writing week 3. Check your connection and try again.')).toBe('Could not reach the server while writing week 3. Check your connection.')
+    expect(shown('Your session expired. Sign in again, then try again.')).toBe('Your session expired. Sign in again.')
+    expect(shown('The AI took too long on week 3. Try again. The weeks that worked are kept.')).toBe('The AI took too long on week 3. The weeks that worked are kept.')
+  })
+
+  it('leaves the daily-limit sentence alone: its "tomorrow" is a fact, and it has no button', () => {
+    const message = 'Daily AI generation limit reached (20/day). Try again tomorrow.'
+    expect(describeFailure({ ok: false, stage: 'outline', reason: 'daily_limit', message, weeksDone: [] }, 4)).toMatchObject({ message, canRetry: false })
+  })
+
+  it('leaves the sentence of a request the engine refused alone (no retry button either)', () => {
+    const message = 'The lifter data could not be read, so nothing was generated.'
+    expect(describeFailure({ ok: false, stage: 'input', reason: 'invalid', message, weeksDone: [] }, 4)).toMatchObject({ message, canRetry: false })
+  })
+})
+
+describe('the week tab strip', () => {
+  it('fades only the edges that hide something', () => {
+    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: false, end: true })
+    expect(describeScrollEdges({ scrollLeft: 200, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: true, end: true })
+    expect(describeScrollEdges({ scrollLeft: 550, clientWidth: 350, scrollWidth: 900 })).toEqual({ start: true, end: false })
+    expect(describeScrollEdges({ scrollLeft: 0, clientWidth: 350, scrollWidth: 350 })).toEqual({ start: false, end: false })
+  })
+
+  it('ignores the fractional pixels browsers report at the ends', () => {
+    expect(describeScrollEdges({ scrollLeft: 549.6, clientWidth: 350, scrollWidth: 900 }).end).toBe(false)
+    expect(describeScrollEdges({ scrollLeft: 0.4, clientWidth: 350, scrollWidth: 900 }).start).toBe(false)
+  })
+
+  it('scrolls a hidden selected tab into view, with room for the fade, and leaves a visible one alone', () => {
+    const strip = { clientWidth: 350, scrollLeft: 0 }
+    // Week 5 starts at 520 and is 120 wide: its right side is beyond the strip.
+    expect(scrollLeftToReveal({ ...strip, itemLeft: 520, itemWidth: 120 })).toBe(520 + 120 + 40 - 350)
+    // Already inside, clear of the fade on both sides.
+    expect(scrollLeftToReveal({ ...strip, itemLeft: 100, itemWidth: 120 })).toBe(0)
+    // Scrolled past the first tab: going back to it scrolls to the start, never below zero.
+    expect(scrollLeftToReveal({ clientWidth: 350, scrollLeft: 300, itemLeft: 4, itemWidth: 120 })).toBe(0)
+    expect(scrollLeftToReveal({ clientWidth: 350, scrollLeft: 300, itemLeft: 250, itemWidth: 120 })).toBe(210)
   })
 })
 
