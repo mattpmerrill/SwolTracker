@@ -124,6 +124,9 @@ export default function ProgramStrip({
             <span className="flex items-baseline gap-2 min-w-0">
               <span className="shrink-0 text-base font-bold text-white leading-snug">{strip.title}</span>
               {strip.detail && <span className="min-w-0 truncate text-xs text-zinc-400">{strip.detail}</span>}
+              {/* An owner on no program: the same row says a program can be planned (it is in the sheet
+                  this strip opens). It yields first when the row is tight, never the date range. */}
+              {strip.planHint && <span data-testid="program-plan-hint" className="min-w-0 truncate text-xs font-medium text-orange-400">{strip.planHint}</span>}
             </span>
           </span>
           <ChevronDown

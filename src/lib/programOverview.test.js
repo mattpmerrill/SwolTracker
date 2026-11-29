@@ -150,6 +150,31 @@ describe('buildProgramStrip', () => {
   });
 });
 
+// The strip tells an owner whose current week is in no program that one can be planned. It never says so
+// to a member, inside a program, for a week that is not the current one, or while programs are unknown.
+describe('buildProgramStrip: the hint to plan a program', () => {
+  const ended = [cycle('a', 'Old Block', 1, 4)]; // ended 7 weeks before week 12
+  const base = {
+    week: 12, actualCurrentWeek: 12, cycles: ended, cyclesLoaded: true, programStartDate: START,
+    workoutProgram: { 12: threeDayWeek() }, isDayDone: () => false, isOwner: true,
+  };
+
+  it.each([
+    ['an owner whose last program ended long ago', {}, 'Plan a program'],
+    ['an owner with no program at all', { cycles: [] }, 'Plan a program'],
+    ['an owner between two programs', { cycles: [...ended, cycle('b', 'Next Block', 14, 4)] }, 'Plan a program'],
+    ['an owner before the first program', { cycles: [cycle('b', 'First Block', 14, 4)] }, 'Plan a program'],
+    ['a member', { isOwner: false }, ''],
+    ['no role given', { isOwner: undefined }, ''],
+    ['an owner inside a program', { cycles: [cycle('c', 'Running', 10, 4)] }, ''],
+    ['an owner in a program\'s final week', { cycles: [cycle('c', 'Running', 9, 4)] }, ''],
+    ['programs still loading or failed to load', { cyclesLoaded: false, cycles: [] }, ''],
+    ['an owner looking at another week', { week: 11 }, ''],
+  ])('%s', (_name, overrides, expected) => {
+    expect(buildProgramStrip({ ...base, ...overrides }).planHint).toBe(expected);
+  });
+});
+
 describe('buildProgramStatus', () => {
   const block = cycle('a', 'Strength Block', 3, 4, 'Build the squat'); // weeks 3-6
   const workoutProgram = { 3: threeDayWeek(), 4: threeDayWeek(), 5: threeDayWeek(), 6: threeDayWeek() };

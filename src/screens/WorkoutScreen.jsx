@@ -252,6 +252,7 @@ export default function WorkoutScreen({
     isDayDone,
     viewedDay: currentDay,
     isViewingToday,
+    isOwner,
   }), [
     currentWeek,
     actualCurrentWeek,
@@ -262,6 +263,7 @@ export default function WorkoutScreen({
     isDayDone,
     currentDay,
     isViewingToday,
+    isOwner,
   ]);
 
   // A fresh object on every render would hand the open sheet new props on every set tap; it only

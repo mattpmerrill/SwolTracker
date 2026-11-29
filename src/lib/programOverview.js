@@ -23,6 +23,8 @@ export function countWeek(workoutProgram, week, isDayDone) {
   return { planned: summary.scheduledDays.length, done: summary.completedDays.length };
 }
 
+const PLAN_PROGRAM_HINT = 'Plan a program';
+
 /** Small uppercase line above the label; '' when there is nothing honest to say. */
 function describeEyebrow({ kind, cyclesLoaded, position, actualCurrentWeek, programName }) {
   if (kind === 'in_program') return position.status === 'final_week' ? `${programName} \u00b7 Final week` : programName;
@@ -54,6 +56,7 @@ function describeWeekSummary({ planned, done }) {
  *   dateRange: string,
  *   programName: string|null,
  *   viewingLabel: string|null, // 'Viewing Monday' when not viewing today
+ *   planHint: string,         // 'Plan a program' for an owner whose current week is in no program; '' otherwise
  *   isCurrentWeek: boolean,
  *   position: object,
  *   weekSummary: { planned: number, done: number },
@@ -72,6 +75,7 @@ export function buildProgramStrip({
   isDayDone,
   viewedDay = null,
   isViewingToday = true,
+  isOwner = false,
 }) {
   const safeCycles = cyclesLoaded && Array.isArray(cycles) ? cycles : [];
   const { title, programName, dateRange, position } = describeProgramWeek({
@@ -126,6 +130,9 @@ export function buildProgramStrip({
     dateRange,
     programName,
     viewingLabel,
+    // Only the owner can plan a program, and only a current week outside a program (with the programs
+    // read) has something to say: the strip must not claim "no program" while that is unknown.
+    planHint: isOwner === true && cyclesLoaded && !inProgram && week === actualCurrentWeek ? PLAN_PROGRAM_HINT : '',
     isCurrentWeek: week === actualCurrentWeek,
     position,
     weekSummary,
