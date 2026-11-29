@@ -30,9 +30,11 @@ next-program builder" subsections of architecture.md.
   in view; the stepper buttons read as pressable; the failure sentence no longer says "Try again"
   above a "Try again" button.
 - **Numbers.** Tests: 120 files, 2209 tests pass (also with `TZ=UTC`). `npm run lint`: 0 errors, 12
-  warnings; knip clean; mcp build and web build pass. Entry chunk 278.47 kB (83.70 gzip) against
-  278.45 kB before the finish task; the builder with the engine is one lazy chunk of 83.17 kB (27.23
-  gzip); the review sheet and the overview sheet are their own lazy chunks (11.49 and 8.36 kB).
+  warnings; knip clean; mcp build and web build pass. Entry chunk 278.47 kB (83.69 gzip) against
+  278.45 kB before the finish task (a build without the Supabase variables; the browser checks used a
+  build with them, whose entry chunk is 310.03 kB, a difference not investigated); the builder with
+  the engine is one lazy chunk of 83.25 kB (27.26 gzip); the review sheet and the overview sheet are
+  their own lazy chunks (11.49 and 8.36 kB).
 - **Looked at in a browser:** the demo account (an owner, week 12) with fixture program cycles, a
   scripted model and the save answered by a fixture, at 390 px and 1280 px: setup (with the start
   choice), writing, preview, low variety (caution box, "More variety", and the stronger instruction
@@ -44,9 +46,10 @@ next-program builder" subsections of architecture.md.
   was the failure that started this work (an empty reply at the token limit; the engine now asks for
   an outline and one week per request, unproven live). `create_program_cycle` has never been called
   on the production database (migration 045 is applied; the browser checks answered it with a
-  fixture). No real phone. A group member's view was only unit-tested (the demo account is an owner;
-  the member note was shown by faking the role). A real account with an existing program was not
-  used. The start choice takes the day name from the device clock like the workout screen, while the
+  fixture). No real phone. A group member's view: only the "Program complete" state with the role
+  faked was looked at ("Your group leader chooses the next program.", no planning button); the
+  builder's own member note is unreachable from any button and was not seen (the demo account is an
+  owner). A real account with an existing program was not used. The start choice takes the day name from the device clock like the workout screen, while the
   week number can use the profile time zone; the two can differ near midnight.
 
 **Block scores were unreadable and unwritable for every signed-in user (found and fixed
