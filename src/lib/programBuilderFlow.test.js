@@ -20,6 +20,7 @@ import {
   describeStartChoice,
   describeTargetRange,
   describeWeekForPreview,
+  landingAfterSave,
   normalizeInsights,
   notesLimit,
   resolvePreviousProgram,
@@ -32,7 +33,6 @@ import {
   STRIP_FADE_PX,
   weekHasTraining,
   weeksByNumber,
-  weekToShowAfterSave,
   withRedoneWeek,
 } from './programBuilderFlow'
 import { llmError, makeBrief, makeContext, makeWeek, scriptedLlm } from '../test/programFixtures'
@@ -384,7 +384,61 @@ describe('describeStartChoice', () => {
     expect(range(8)).toMatchObject({ plannedWeeks: [8, 9], loggedWeeks: [8], dateRange: 'Nov 23 to Dec 6' })
     expect(range(9)).toMatchObject({ plannedWeeks: [9], loggedWeeks: [], confirmSteps: ['replace'], dateRange: 'Nov 30 to Dec 13' })
     expect(savedMessage({ name: 'X', weekCount: 2, startWeek: 9, programStartDate: START })).toBe('X saved: 2 weeks from Nov 30.')
-    expect(weekToShowAfterSave({ startWeek: 9, actualCurrentWeek: 8 })).toBe(9)
+    expect(landingAfterSave({ startWeek: 9, actualCurrentWeek: 8, todayDayName: 'Sunday', firstWeek: trained() })).toMatchObject({ week: 9 })
+  })
+})
+
+// After a save the workout screen opens on the new program. On the first real run it opened on week 1
+// at today's weekday, which was a rest day ("Saturday Rest").
+describe('landingAfterSave', () => {
+  const week = (...days) => Object.fromEntries(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day) => [
+    day, days.includes(day) ? { focus: 'Train', exercises: [{ name: 'Bench Press', sets: 3, reps: '5' }] } : restDay(),
+  ]))
+  const real = week('Monday', 'Tuesday', 'Thursday', 'Friday') // the real run's split
+  const land = (overrides) => landingAfterSave({ startWeek: 13, actualCurrentWeek: 12, todayDayName: 'Saturday', firstWeek: real, ...overrides })
+
+  describe('a program that starts next week', () => {
+    it('opens its first week on its first training day, not on today\'s weekday', () => {
+      expect(land()).toEqual({ week: 13, day: 'Monday' })
+      expect(land({ todayDayName: 'Wednesday' })).toEqual({ week: 13, day: 'Monday' })
+    })
+
+    it('skips leading rest days of the new week', () => {
+      expect(land({ firstWeek: week('Wednesday', 'Saturday') })).toEqual({ week: 13, day: 'Wednesday' })
+    })
+
+    it('falls back to Monday for a week with nothing planned', () => {
+      expect(land({ firstWeek: week() })).toEqual({ week: 13, day: 'Monday' })
+      expect(land({ firstWeek: null })).toEqual({ week: 13, day: 'Monday' })
+    })
+  })
+
+  describe('a program that starts in the current week', () => {
+    const current = (overrides) => land({ startWeek: 12, actualCurrentWeek: 12, ...overrides })
+
+    it('keeps today when today is a training day', () => {
+      expect(current({ todayDayName: 'Thursday' })).toEqual({ week: 12, day: 'Thursday' })
+    })
+
+    it('moves to the next training day of the week when today is a rest day', () => {
+      expect(current({ todayDayName: 'Wednesday' })).toEqual({ week: 12, day: 'Thursday' })
+      expect(current({ firstWeek: week('Monday', 'Wednesday', 'Friday'), todayDayName: 'Tuesday' })).toEqual({ week: 12, day: 'Wednesday' })
+    })
+
+    it('goes back to the first training day when none remain this week', () => {
+      expect(current({ todayDayName: 'Saturday' })).toEqual({ week: 12, day: 'Monday' })
+      expect(current({ todayDayName: 'Sunday' })).toEqual({ week: 12, day: 'Monday' })
+    })
+
+    it('stays on today when the week has no training day at all, and on a day name it does not know', () => {
+      expect(current({ firstWeek: week(), todayDayName: 'Wednesday' })).toEqual({ week: 12, day: 'Wednesday' })
+      expect(current({ todayDayName: 'someday' })).toEqual({ week: 12, day: 'Monday' })
+    })
+  })
+
+  it('does not move the lifter for a program further away, or one that started in the past', () => {
+    expect(land({ startWeek: 14 })).toBeNull()
+    expect(land({ startWeek: 11 })).toBeNull()
   })
 })
 
@@ -544,13 +598,6 @@ describe('progress, saving and failure wording', () => {
     expect(savedMessage({ name: 'Winter Block', weekCount: 4, startWeek: 9, programStartDate: START })).toBe('Winter Block saved: 4 weeks from Nov 30.')
     expect(savedMessage({ name: 'One-week plan', weekCount: 1, startWeek: 9, programStartDate: START })).toBe('One-week plan saved: 1 week from Nov 30.')
     expect(savedMessage({ name: 'X', weekCount: 2, startWeek: 9, programStartDate: '' })).toBe('X saved: 2 weeks.')
-  })
-
-  it('shows the first week of the new program only when it is this week or next', () => {
-    expect(weekToShowAfterSave({ startWeek: 8, actualCurrentWeek: 8 })).toBe(8)
-    expect(weekToShowAfterSave({ startWeek: 9, actualCurrentWeek: 8 })).toBe(9)
-    expect(weekToShowAfterSave({ startWeek: 10, actualCurrentWeek: 8 })).toBeNull()
-    expect(weekToShowAfterSave({ startWeek: 3, actualCurrentWeek: 8 })).toBeNull()
   })
 
   it('keys the saved weeks by their program week number', () => {

@@ -24,8 +24,14 @@ merged, nothing pushed).** Five defects the first real run showed; one bullet ea
   fully in view ("+2") in the emptied space; a tap scrolls about a page. `describeScrollEdges` returns
   those counts (a week under the cue counts as not in view) and `scrollLeftByPage` the target. Selecting
   a tab still scrolls it into view, now with the cue's width as margin. The arrow is not a tab stop (the
-  tabs move with the arrow keys). Edge case not handled: no hysteresis, so none was needed in the
-  browser check, but none is guaranteed for every width.
+  tabs move with the arrow keys).
+- **After a save the workout screen opens on a training day.** It used to open on the new program's
+  first week at today's weekday, which could be a rest day ("Saturday Rest"). `landingAfterSave`
+  (`programBuilderFlow.js`, replaces `weekToShowAfterSave`) picks the day: a program that starts next
+  week opens on its first training day; one that starts this week keeps today if it is a training day,
+  else the next training day of that week, else the first. The hook sets the week and the day
+  (`setCurrentDay` is now passed from `AuthenticatedShell`). A program further away does not move the
+  lifter.
 
 **The next-program builder (Phase 3, 2026-11-28, branch feat/p3-builder, tasks P3-BUILDER and
 P3-BUILDER-FINISH; not merged, nothing pushed).** Design: the "Next-program generation" and "The

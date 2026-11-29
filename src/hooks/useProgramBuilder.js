@@ -14,7 +14,7 @@ import {
   resolveTrainingDays,
   savedMessage,
   weeksByNumber,
-  weekToShowAfterSave,
+  landingAfterSave,
 } from '../lib/programBuilderFlow'
 import { reviewLinesFor } from '../lib/programReview'
 import { needsDiscardConfirm, canClose } from '../lib/programBuilderState'
@@ -39,11 +39,12 @@ import { needsDiscardConfirm, canClose } from '../lib/programBuilderState'
  * @param {Function} props.setWorkoutProgram
  * @param {Function} props.applyProgramCycles
  * @param {Function} props.setCurrentWeek
+ * @param {Function} props.setCurrentDay
  * @param {{ success: Function }} props.toast
  */
 export function useProgramBuilder({
   entry, userId, gymId, profile, profiles, equipment, workoutProgram, cycles,
-  actualCurrentWeek, programStartDate, todayDayName, setWorkoutProgram, applyProgramCycles, setCurrentWeek, toast,
+  actualCurrentWeek, programStartDate, todayDayName, setWorkoutProgram, applyProgramCycles, setCurrentWeek, setCurrentDay, toast,
 }) {
   const previousProgram = useMemo(
     () => resolvePreviousProgram({ cycle: entry.cycle ?? null, cycles, workoutProgram, startWeek: entry.startWeek }),
@@ -64,7 +65,7 @@ export function useProgramBuilder({
   }
   const inputsRef = useRef(inputs)
   inputsRef.current = inputs
-  const effects = { setWorkoutProgram, applyProgramCycles, setCurrentWeek, toast, programStartDate, actualCurrentWeek }
+  const effects = { setWorkoutProgram, applyProgramCycles, setCurrentWeek, setCurrentDay, toast, programStartDate, actualCurrentWeek, todayDayName }
   const effectsRef = useRef(effects)
   effectsRef.current = effects
 
@@ -85,8 +86,12 @@ export function useProgramBuilder({
           const now = effectsRef.current
           const reloaded = await reloadProgram({ programGymId: cycle.gymId, setWorkoutProgram: now.setWorkoutProgram, applyProgramCycles: now.applyProgramCycles })
           if (!reloaded) now.setWorkoutProgram((prev) => ({ ...prev, ...weeksByNumber({ startWeek: brief.startWeek, weeks: program.weeks }) }))
-          const show = weekToShowAfterSave({ startWeek: brief.startWeek, actualCurrentWeek: now.actualCurrentWeek })
-          if (show !== null) now.setCurrentWeek(show)
+          // The new program's first week on a training day, not on today's weekday (which may be a rest day).
+          const landing = landingAfterSave({ startWeek: brief.startWeek, actualCurrentWeek: now.actualCurrentWeek, todayDayName: now.todayDayName, firstWeek: program.weeks[0] })
+          if (landing) {
+            now.setCurrentWeek(landing.week)
+            now.setCurrentDay(landing.day)
+          }
           now.toast.success(savedMessage({ name: cycle.name, weekCount: cycle.weekCount, startWeek: brief.startWeek, programStartDate: now.programStartDate }))
         },
       },

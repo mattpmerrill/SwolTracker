@@ -513,11 +513,27 @@ export function savedMessage({ name, weekCount, startWeek, programStartDate }) {
 }
 
 /**
- * The week to show once the program is saved: its first week when that is this week or next, so the
- * lifter lands on it; null otherwise (a program for the far future should not move them).
+ * Where the workout screen opens once the program is saved: `{ week, day }`, or null when the program
+ * is further away (or past) and the lifter should stay where they are.
+ * - Starts next week: its first week on its first training day. The lifter's weekday of today would
+ *   have been a rest day in a quarter of the cases, and "Saturday Rest" is no way to meet a new program.
+ * - Starts this week: today when it is a training day of the new week, else the next training day
+ *   of that week, else (none remain) its first one.
+ * A week with no training day keeps today's name for the current week and Monday for the next.
+ * `firstWeek` is the program's first stored week; `todayDayName` is the day name the workout screen uses.
+ * @returns {{ week: number, day: string } | null}
  */
-export function weekToShowAfterSave({ startWeek, actualCurrentWeek }) {
-  return startWeek === actualCurrentWeek || startWeek === actualCurrentWeek + 1 ? startWeek : null
+export function landingAfterSave({ startWeek, actualCurrentWeek, todayDayName, firstWeek }) {
+  const isThisWeek = startWeek === actualCurrentWeek
+  if (!isThisWeek && startWeek !== actualCurrentWeek + 1) return null
+
+  const trainingDays = PROGRAM_DAYS.filter((day) => isRecord(firstWeek?.[day]) && Array.isArray(firstWeek[day].exercises) && firstWeek[day].exercises.length > 0)
+  if (!isThisWeek) return { week: startWeek, day: trainingDays[0] ?? PROGRAM_DAYS[0] }
+  if (trainingDays.length === 0) return { week: startWeek, day: todayDayName }
+
+  const today = PROGRAM_DAYS.indexOf(todayDayName)
+  const day = trainingDays.find((candidate) => PROGRAM_DAYS.indexOf(candidate) >= today) ?? trainingDays[0]
+  return { week: startWeek, day }
 }
 
 /**
