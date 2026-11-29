@@ -12,6 +12,8 @@ import {
   maxTokensFor,
   modelForRequestType,
   PROVIDER_CONFIGS,
+  OPENROUTER_REASONING,
+  OPENROUTER_REASONING_HEADROOM,
 } from './_llm-core.js';
 
 const USAGE = { prompt_tokens: 1488, completion_tokens: 8000 };
@@ -121,6 +123,64 @@ describe('openrouter: the production reply', () => {
     expect(error.code).toBe('truncated');
     // The model OpenRouter actually routed to is more useful in the usage log than 'openrouter/auto'.
     expect(error.model).toBe('routed/model');
+  });
+});
+
+// Production 2026-11-29: openrouter/auto routed the program outline to a reasoning model, which spent
+// all 3000 tokens of max_tokens thinking and returned no text, twice in a row.
+describe('openrouter: a routed reasoning model must not eat the reply budget', () => {
+  const reasoningReply = (text, finish, reasoningTokens) => ({
+    model: 'routed/reasoner',
+    choices: [{ message: { content: text }, finish_reason: finish }],
+    usage: { prompt_tokens: 1428, completion_tokens: 3000, completion_tokens_details: { reasoning_tokens: reasoningTokens } },
+  });
+
+  it('asks for little reasoning and keeps it out of the response', async () => {
+    const fetchMock = stubFetch(REPLIES.openrouter('{"ok":true}'));
+    await settle(run('openrouter', { requestType: 'program_outline' }));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.reasoning).toEqual({ effort: 'low', exclude: true });
+    expect(OPENROUTER_REASONING.effort).not.toBe('none'); // rejected by models with mandatory reasoning
+  });
+
+  it('sends room for reasoning on top of the reply budget, for every request type', async () => {
+    for (const requestType of Object.keys(REQUEST_TYPES)) {
+      const fetchMock = stubFetch(REPLIES.openrouter('{"ok":true}'));
+      await settle(run('openrouter', { requestType }));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.max_tokens).toBe(REQUEST_TYPES[requestType].maxTokens + OPENROUTER_REASONING_HEADROOM);
+      // At effort "low" OpenRouter gives reasoning about a fifth of max_tokens; the rest must still
+      // cover the whole reply budget from the table.
+      expect(body.max_tokens * 0.8).toBeGreaterThanOrEqual(REQUEST_TYPES[requestType].maxTokens);
+    }
+  });
+
+  it('the other providers are not sent the OpenRouter parameter', async () => {
+    for (const provider of PROVIDERS.filter((p) => p !== 'openrouter')) {
+      const fetchMock = stubFetch(REPLIES[provider]('{"ok":true}'));
+      await settle(run(provider));
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).reasoning).toBeUndefined();
+    }
+  });
+
+  it('reports reasoning tokens on a good reply', async () => {
+    stubFetch(reasoningReply('{"ok":true}', 'stop', 412));
+    const { value } = await settle(run('openrouter'));
+    expect(value.usage).toEqual({ prompt_tokens: 1428, completion_tokens: 3000, reasoning_tokens: 412 });
+  });
+
+  it('leaves the usage shape alone when the model reports no reasoning', async () => {
+    stubFetch(REPLIES.openrouter('{"ok":true}'));
+    const { value } = await settle(run('openrouter'));
+    expect(value.usage).toEqual({ prompt_tokens: 1488, completion_tokens: 8000 });
+  });
+
+  it('a cut-off reply says how much of it was reasoning, for the usage log', async () => {
+    stubFetch(reasoningReply('', 'length', 2990));
+    const { error } = await settle(run('openrouter', { requestType: 'program_outline' }));
+    expect(error.code).toBe('truncated');
+    expect(error.message).toBe('llm_truncated: the reply was cut off at the output token limit (2990 of 3000 completion tokens were reasoning)');
+    expect(error.usage.reasoning_tokens).toBe(2990);
   });
 });
 
@@ -242,7 +302,8 @@ describe('request types and budgets', () => {
 
   const BUDGET_FIELD = {
     openai: (body) => body.max_tokens,
-    openrouter: (body) => body.max_tokens,
+    // OpenRouter gets room for reasoning on top (pinned above); the reply budget is what is left.
+    openrouter: (body) => body.max_tokens - OPENROUTER_REASONING_HEADROOM,
     claude: (body) => body.max_tokens,
     gemini: (body) => body.generationConfig.maxOutputTokens,
   };
