@@ -17,8 +17,47 @@ export function isPromptTooLarge(systemPrompt, userPrompt) {
   );
 }
 
-/** Map provider/internal errors to a client-safe { status, error }. Never leak raw messages. */
+const AI_DAILY_LIMIT = 20;
+const AI_PROGRAM_WEEK_DAILY_LIMIT = 80;
+const DAY_MINUTES = 1440;
+
+/**
+ * Which daily allowance a request type draws from. check_rate_limit (migration 019) keeps one counter
+ * per user and operation name, so a separate operation is a separate allowance. A program is one
+ * outline plus one request per week; counting each week against the 20 a day would let one 12-week
+ * program use more than half of it, so program_week has its own, larger allowance.
+ */
+export function rateLimitFor(requestType) {
+  if (requestType === 'program_week') {
+    return {
+      operation: 'ai_program_week',
+      max: AI_PROGRAM_WEEK_DAILY_LIMIT,
+      windowMinutes: DAY_MINUTES,
+      message: `Daily AI program-week limit reached (${AI_PROGRAM_WEEK_DAILY_LIMIT}/day). Try again tomorrow.`,
+    };
+  }
+  return {
+    operation: 'ai_generation',
+    max: AI_DAILY_LIMIT,
+    windowMinutes: DAY_MINUTES,
+    message: `Daily AI generation limit reached (${AI_DAILY_LIMIT}/day). Try again tomorrow.`,
+  };
+}
+
+const OUTPUT_ERRORS = {
+  truncated: { error: 'The AI ran out of room before it finished. Try again.', code: 'llm_truncated' },
+  empty: { error: 'The AI returned an empty reply. Try again.', code: 'llm_empty' },
+};
+
+/**
+ * Map provider/internal errors to a client-safe { status, error, code? }. Never leak raw messages.
+ * `code` is set only for a cut-off or empty reply, so the browser can tell them apart.
+ */
 export function publicLlmError(error) {
+  // Matched by name, not instanceof, so this module does not depend on _llm-core.js.
+  if (error?.name === 'LlmOutputError' && OUTPUT_ERRORS[error.code]) {
+    return { status: 502, ...OUTPUT_ERRORS[error.code] };
+  }
   const msg = String(error?.message || '').toLowerCase();
   if (msg.includes('timeout') || error?.name === 'AbortError') {
     return { status: 504, error: 'The AI service timed out. Try again.' };

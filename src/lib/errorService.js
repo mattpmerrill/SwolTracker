@@ -25,6 +25,8 @@ const USER_MESSAGES = {
     rate_limit: 'Too many requests. Please wait a moment and try again.',
     invalid_key: 'There was an issue with the AI service. Please contact support.',
     server_error: 'The AI service is temporarily unavailable. Please try again later.',
+    output_truncated: 'The AI ran out of room before it finished. Please try again.',
+    output_empty: 'The AI returned an empty reply. Please try again.',
     default: 'Failed to generate your workout. Please try again.'
   },
   [ErrorCategory.DATABASE]: {

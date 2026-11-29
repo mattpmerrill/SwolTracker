@@ -167,21 +167,65 @@ The browser never holds a provider key. In-app generation (first program, weekly
 swap) goes through `src/lib/llm.js` to `POST /api/llm`:
 
 ```
-browser -> generateWithLlm (65 s client timeout, friendly error mapping, logs to error_logs)
+browser -> generateWithLlm (timeout by request type, friendly error mapping, logs to error_logs)
   -> POST /api/llm  Authorization: Bearer <user JWT>
-     1. body check (provider, systemPrompt, userPrompt); 413 if a prompt is over 80,000 bytes
-        or the pair is over 120,000 bytes (api/_llm-guard.js)
+     1. body check (provider, systemPrompt, userPrompt); 400 if requestType is not in the table
+        below; 413 if a prompt is over 80,000 bytes or the pair is over 120,000 bytes
+        (api/_llm-guard.js)
      2. provider config and key from env; if the chosen provider has no key, fall back in the
         order openai, claude, gemini, openrouter; if none, 500
      3. auth is mandatory: the JWT is verified with Supabase, no anonymous path
-     4. 20 generations per user per day (check_rate_limit, 'ai_generation')
-     5. model by request type (onboarding, weekly, swap) from api/_llm-core.js, optionally
-        overridden by the app_settings row llm_model_<provider>
-     6. call the provider: 270 s timeout, up to 2 retries with exponential backoff, no retry on
-        auth errors or timeouts; max_tokens 8000 for weekly, 4000 otherwise
+     4. daily limit by request type (check_rate_limit; see "Rate limits" below)
+     5. model by request type from api/_llm-core.js, optionally overridden by the app_settings
+        row llm_model_<provider>
+     6. call the provider: 270 s timeout, output budget by request type, retries as described
+        under "Empty and cut-off replies"
      7. log_api_usage on success and on failure (server-side, so usage is recorded even if the tab closes)
   -> { content, usage, model, provider } back to the browser, raw provider errors never returned
 ```
+
+**Request types.** One table in `api/_llm-core.js` (`REQUEST_TYPES`) drives the output budget
+(`max_tokens`, or `maxOutputTokens` for Gemini) and the model for the proxy and for
+`callLlmInternal`. The browser's timeout (`src/lib/llm.js`) follows the same names.
+
+| `requestType` | Output budget | Model | Browser timeout |
+| ------------- | ------------- | ----- | --------------- |
+| `onboarding` | 4000 | provider's `onboarding` model | 65 s |
+| `swap` | 4000 | provider's `swap` model | 65 s |
+| `weekly` | 8000 | provider's `weekly` model | 280 s (the server allows the provider 270 s) |
+| `program_outline` | 3000 | provider's `weekly` model | 90 s |
+| `program_week` | 8000 | provider's `weekly` model | 150 s |
+
+`program_outline` and `program_week` are for week-by-week program generation: a short outline once,
+then one week per request, so each reply is small. A `requestType` outside the table is a 400.
+The model table below lists the three base models; the two program types reuse the `weekly` column.
+
+**Empty and cut-off replies.** A provider can answer HTTP 200 and still give nothing usable.
+Every provider caller passes the reply through `assertUsableOutput` (`api/_llm-core.js`), which
+throws `LlmOutputError`:
+
+- `truncated`: the provider stopped at the output limit (OpenAI and OpenRouter
+  `finish_reason: 'length'`, Gemini `finishReason: 'MAX_TOKENS'`, Claude `stop_reason:
+  'max_tokens'`). This wins even when some text came back, because that text is incomplete JSON.
+- `empty`: the text is missing or only whitespace.
+
+Retries: a `truncated` reply is never retried (the same budget cuts off again and each try costs
+the whole output). An `empty` reply is retried once. Other errors keep the old rules: up to 2
+retries with exponential backoff, none for auth errors or timeouts.
+
+The proxy answers `502` with `{ error, code }`, where `code` is `llm_truncated` ("The AI ran out
+of room before it finished. Try again.") or `llm_empty` ("The AI returned an empty reply. Try
+again."). It logs the call with `log_api_usage` as not successful, with the token counts and model
+the provider reported, and the code in the error message. These two are expected product errors:
+they are logged to the function console but not sent to Sentry. The browser keeps the code on the
+thrown error and shows a specific message (`output_truncated`, `output_empty` in `errorService.js`).
+On the MCP path `callLlmInternal` throws the same error and the tools turn it into a tool error
+(`callLlmForTool` in `mcp/src/tools/generation.ts`).
+
+**Rate limits.** `check_rate_limit` (migration 019) keeps one counter per user and operation name,
+so a separate operation is a separate allowance. `rateLimitFor` in `api/_llm-guard.js` picks it:
+`ai_generation`, 20 per day, for every type except `program_week`; `ai_program_week`, 80 per day,
+for `program_week`, so a 12-week program does not use up the daily allowance.
 
 The active provider is the `llm_provider` row in `app_settings`, changed by an admin in the admin
 panel. Prompt templates live in `prompt_templates` and are edited in the same panel. The MCP
