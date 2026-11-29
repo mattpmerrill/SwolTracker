@@ -1,25 +1,19 @@
-import {
-  cycleEndWeek,
-  formatCyclePosition,
-  groupWeeksByCycle,
-  resolveCyclePosition,
-  summarizeCycleWeeks,
-} from '../../shared/program-cycle';
-import { DAYS_OF_WEEK } from '../constants';
-import { describeProgramWeek, weekDateRange } from '../utils/programWeekLabel';
-import { getScheduledTrainingDays, summarizeWeekTraining } from './programContinuity';
+import { cycleEndWeek, summarizeCycleWeeks } from '../../shared/program-cycle';
+import { describeProgramWeek } from '../utils/programWeekLabel';
+import { summarizeWeekTraining } from './programContinuity';
 
 /**
- * Pure builders for the two program views on the workout screen: the compact strip and the
- * overview sheet. No React; completion lookups are injected so the logic stays testable and the
- * screen controls when a model is rebuilt.
+ * Pure builders for the program views: the compact strip on the workout screen (here) and the
+ * overview sheet (programOverviewSheet.js, which only the lazy sheet imports so it stays out of
+ * the entry chunk). No React; completion lookups are injected so the logic stays testable and
+ * the screen controls when a model is rebuilt.
  */
 
-// A cycle is at most 12 weeks; showing a newest group open is only kind while it stays about that size.
-const OPEN_BY_DEFAULT_MAX_WEEKS = 12;
-
-/** Planned and done training-day counts for one week, counted the way the rest of the app counts. */
-function countWeek(workoutProgram, week, isDayDone) {
+/**
+ * Planned and done training-day counts for one week, counted the way the rest of the app counts.
+ * Exported because the sheet builder and the status builder must count sessions identically.
+ */
+export function countWeek(workoutProgram, week, isDayDone) {
   const summary = summarizeWeekTraining({
     weekProgram: workoutProgram?.[week],
     weekNumber: week,
@@ -27,10 +21,6 @@ function countWeek(workoutProgram, week, isDayDone) {
     isWorkoutMissed: () => false,
   });
   return { planned: summary.scheduledDays.length, done: summary.completedDays.length };
-}
-
-function plural(count, word) {
-  return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
 /** Small uppercase line above the label; '' when there is nothing honest to say. */
@@ -135,100 +125,4 @@ export function buildProgramStrip({
     weekSummaryLabel: describeWeekSummary(weekSummary),
     segmentsLabel: inProgram ? `${title}, ${describeWeekSummary(weekSummary).toLowerCase()} this week` : '',
   };
-}
-
-function describeDays(weekProgram, week, { isDayDone, isDayMissed }) {
-  const training = new Set(getScheduledTrainingDays(weekProgram));
-  return DAYS_OF_WEEK.map((day) => {
-    const focus = weekProgram?.[day]?.focus ?? '';
-    let state = 'rest';
-    if (training.has(day)) {
-      if (isDayDone?.(week, day)) state = 'done';
-      else if (isDayMissed?.(week, day)) state = 'missed';
-      else state = 'planned';
-    }
-    return { day, focus, state };
-  });
-}
-
-function groupTitle(group, firstCycleStart) {
-  if (group.cycle) return group.cycle.name;
-  return firstCycleStart !== null && group.weeks[group.weeks.length - 1] < firstCycleStart
-    ? 'Earlier training'
-    : 'Other weeks';
-}
-
-/**
- * Groups for the overview sheet, newest first, weeks ascending inside a group. Every week of every
- * cycle is listed even when it has no program row yet (`hasProgram: false`).
- *
- * @returns {Array<{
- *   key: string, cycle: object|null, title: string, progressLabel: string, dateRange: string,
- *   isCurrent: boolean, defaultOpen: boolean, sessionsDone: number, sessionsPlanned: number,
- *   weeks: Array<{ week, label, dateRange, isCurrent, hasProgram, planned, done,
- *     days: Array<{ day: string, focus: string, state: 'done'|'missed'|'planned'|'rest' }> }>
- * }>}
- */
-export function buildProgramOverview({
-  workoutProgram,
-  cycles,
-  actualCurrentWeek,
-  programStartDate,
-  isDayDone,
-  isDayMissed,
-}) {
-  const usableCycles = Array.isArray(cycles) ? cycles : [];
-  const weekNumbers = new Set(
-    Object.keys(workoutProgram || {}).map(Number).filter((n) => Number.isInteger(n) && n >= 1),
-  );
-  for (const cycle of usableCycles) {
-    for (let w = cycle.startWeek; w <= cycleEndWeek(cycle); w += 1) weekNumbers.add(w);
-  }
-
-  const firstCycleStart = usableCycles.length > 0
-    ? Math.min(...usableCycles.map((c) => c.startWeek))
-    : null;
-  const lookups = { isDayDone, isDayMissed };
-
-  const groups = groupWeeksByCycle([...weekNumbers], usableCycles).map((group) => {
-    const weeks = group.weeks.map((week) => {
-      const label = describeProgramWeek({ week, cycles: usableCycles, programStartDate });
-      const weekProgram = workoutProgram?.[week];
-      const { planned, done } = countWeek(workoutProgram, week, isDayDone);
-      return {
-        week,
-        label: label.title,
-        dateRange: label.dateRange,
-        isCurrent: week === actualCurrentWeek,
-        hasProgram: weekProgram !== undefined,
-        planned,
-        done,
-        days: weekProgram === undefined ? [] : describeDays(weekProgram, week, lookups),
-      };
-    });
-    const firstWeek = group.weeks[0];
-    const lastWeek = group.weeks[group.weeks.length - 1];
-    const isCurrent = group.weeks.includes(actualCurrentWeek);
-    const position = group.cycle && isCurrent ? resolveCyclePosition(usableCycles, actualCurrentWeek) : null;
-    return {
-      key: group.cycle ? group.cycle.id : `weeks-${firstWeek}`,
-      cycle: group.cycle,
-      title: groupTitle(group, firstCycleStart),
-      progressLabel: position ? formatCyclePosition(position) : plural(group.weeks.length, 'week'),
-      dateRange: weekDateRange(programStartDate, firstWeek, lastWeek),
-      isCurrent,
-      defaultOpen: isCurrent,
-      sessionsDone: weeks.reduce((sum, w) => sum + w.done, 0),
-      sessionsPlanned: weeks.reduce((sum, w) => sum + w.planned, 0),
-      weeks,
-    };
-  });
-
-  groups.reverse();
-  // Without a current program, open the newest group so the sheet is not a wall of closed rows,
-  // but only when it is small: a 44-week run of unlabelled weeks stays closed.
-  if (groups.length > 0 && !groups.some((g) => g.isCurrent) && groups[0].weeks.length <= OPEN_BY_DEFAULT_MAX_WEEKS) {
-    groups[0].defaultOpen = true;
-  }
-  return groups;
 }
