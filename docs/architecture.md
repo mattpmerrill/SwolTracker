@@ -334,6 +334,17 @@ entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the en
 - **Previous program.** The given cycle's weeks; else the latest cycle that ended before the start
   week; else the last 4 planned weeks under a neutral name; else none (a first program). Length
   defaults to the previous program's (3 to 12), 4 for a first one, 1 or 2 for a short request.
+- **Start week.** When the entry's start week is the actual current week (an empty week, or a program
+  that ended some weeks ago: `nextProgramStartWeek` is `max(end + 1, current week)`), a program that
+  starts on that Monday would waste days that are already gone. The setup screen then offers "This
+  week (Nov 23 to 29)" and "Next week (Nov 30 to Dec 6)" (`describeStartChoice`). The default is next
+  week from Thursday on (`isLateInWeek`, the day list of the week-end prompt, with the day name from
+  the same `getTodayDayName()` call the workout screen makes) or when this week already has workouts;
+  otherwise this week. A 1- or 2-week request keeps "this week" (the lifter asked for it) unless this
+  week has workouts, and still shows the choice. An entry that already points at a future week shows no
+  choice. The chosen week is `brief.startWeek`, so the dates under the length stepper, the preview's
+  week tabs, `describeTargetRange`, the save, the saved toast and the week shown afterwards all follow
+  it; changing it after a preview exists discards the preview like any other change to the request.
 - **What saving replaces.** `create_program_cycle` (migration 045) overwrites every weekly row in the
   range (upsert on gym and week), ends a program that starts before the range at the week before it,
   and supersedes (removes the program record of) any program that starts inside the range; the weeks
@@ -341,6 +352,21 @@ entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the en
   `describeTargetRange` lists the planned weeks and the programs by name and the builder asks before
   saving. When the range includes this week or an earlier week that has workouts, a second question
   says that logged workouts stay saved but no longer line up with the new workouts.
+- **The two confirmations** (`describeConfirmation` owns the words). Step 1, "Replace what is
+  planned?": the first line says what is replaced (for example "The workouts already planned for 2 of
+  these 4 weeks will be replaced."), then the programs that are cut or removed, then "<name> will cover
+  <dates>."; buttons "Continue" (or "Save program" when it is the only step) and "Go back". Step 2,
+  "Your logged workouts will not match": the same first line, then "This includes the week of Nov 23,
+  which has workouts already. Sessions you logged in it stay saved, but they will no longer match the
+  new workouts."; buttons "Save anyway" and "Go back".
+- **The failure screen** shows the engine's sentence without its trailing "Try again." (the button under
+  it says that); the engine's own messages are unchanged for the redo of one week. No button for the
+  daily allowance or a request refused before anything was sent.
+- **The week tabs** scroll sideways; the edge that hides weeks fades (`describeScrollEdges`) and the
+  selected tab is scrolled into view (`scrollLeftToReveal`).
+- **Model.** The builder uses the configured provider's `weekly` model through `/api/llm` (no model is
+  chosen in the builder); by the owner's decision of 2026-11-28 that is currently OpenRouter's
+  auto-router. Which model answers is therefore not fixed by this code.
 - **Closing.** Closing during a run or over an unsaved preview asks "Discard this program?". "Stop"
   aborts the request through the `signal` argument of `generateWithLlm` (a cancel, never a timeout, and
   not logged). A late reply from a stopped run, or a week redone twice, is ignored by id.

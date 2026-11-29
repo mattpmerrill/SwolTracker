@@ -2,6 +2,53 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**The next-program builder (Phase 3, 2026-11-28, branch feat/p3-builder, tasks P3-BUILDER and
+P3-BUILDER-FINISH; not merged, nothing pushed).** Design: the "Next-program generation" and "The
+next-program builder" subsections of architecture.md.
+- **What shipped.** One builder replaces the old generator. Entry points: "Plan your next program"
+  in the program review and in the "Program complete" state (a whole program that follows that
+  one), the empty week's "Review + Generate", the week-end card and Settings (one week). Flow: setup
+  (what comes next, start week, length, notes, "What the coach will use") > writing (real progress,
+  Stop) > preview (one tab per week, variety line, "Redo this week", "More variety") > save. The save
+  is atomic: `db.createProgramCycle` writes the program and every week in one transaction, or
+  nothing. Both confirmations, the failure with resume, the daily-limit screen and the discard
+  question are in architecture.md. Members get "Your group leader chooses the next program." and no
+  form.
+- **Old generator removed.** `AiGeneratorModal.jsx`, `useAiGenerator.js` and their tests are deleted.
+  The in-app generator no longer reads the `multi_week_workout_generator` row of `prompt_templates`
+  (its prompts are in code, pinned by tests, so every input reaches the model); the template and the
+  admin prompt editor stay for admins and the MCP server. The onboarding generator is a separate path
+  and unchanged.
+- **Model.** The builder uses the configured provider's `weekly` model through `/api/llm`, currently
+  OpenRouter's auto-router, by the owner's decision of 2026-11-28. Which model answers is not fixed by
+  the code.
+- **Review fixes in the finish task.** Start week: from "Program complete" on a Saturday the builder
+  used to offer a program starting on the Monday already gone; it now offers "This week" and "Next
+  week" with their dates (default next week from Thursday, or when this week has workouts). The
+  second confirmation shows the specific sentence about the logged week and both confirmations open
+  with what is replaced. The week tabs fade at the edge that hides weeks and keep the selected week
+  in view; the stepper buttons read as pressable; the failure sentence no longer says "Try again"
+  above a "Try again" button.
+- **Numbers.** Tests: 120 files, 2209 tests pass (also with `TZ=UTC`). `npm run lint`: 0 errors, 12
+  warnings; knip clean; mcp build and web build pass. Entry chunk 278.47 kB (83.70 gzip) against
+  278.45 kB before the finish task; the builder with the engine is one lazy chunk of 83.17 kB (27.23
+  gzip); the review sheet and the overview sheet are their own lazy chunks (11.49 and 8.36 kB).
+- **Looked at in a browser:** the demo account (an owner, week 12) with fixture program cycles, a
+  scripted model and the save answered by a fixture, at 390 px and 1280 px: setup (with the start
+  choice), writing, preview, low variety (caution box, "More variety", and the stronger instruction
+  in the request body), a copied week, both confirmations, failure with resume, the daily limit, Stop,
+  discard, a refused save, the member note and the saved state. Every write and every `/api/llm` call
+  was answered by the script (the final pass printed the counts: 0 real writes, 0 real model calls).
+- **NOT verified.** Nothing has run against a real model: the prompts, the replies' shape and the
+  quality of a program from OpenRouter's auto-router are untested, and a 4-week request in production
+  was the failure that started this work (an empty reply at the token limit; the engine now asks for
+  an outline and one week per request, unproven live). `create_program_cycle` has never been called
+  on the production database (migration 045 is applied; the browser checks answered it with a
+  fixture). No real phone. A group member's view was only unit-tested (the demo account is an owner;
+  the member note was shown by faking the role). A real account with an existing program was not
+  used. The start choice takes the day name from the device clock like the workout screen, while the
+  week number can use the profile time zone; the two can differ near midnight.
+
 **Block scores were unreadable and unwritable for every signed-in user (found and fixed
 2026-11-28; migration 046 is applied to production).**
 - **What was wrong.** Migration 043 created `workout_block_scores` with RLS and four per-user
@@ -49,7 +96,7 @@ review" subsection of architecture.md.
   lifts (best estimated 1RM, first to last week, from logged weight and reps), maxes updated, best
   scores, the weekday skipped most. A running program says "so far". Opening the review of a program
   whose final week has come marks it reviewed (owner only; a failed mark is only logged). "Plan your
-  next program" opens the existing generator for now. Members see their own review and a note that
+  next program" opened the old generator at the time (now the next-program builder). Members see their own review and a note that
   their group leader chooses.
 - Tests: 109 files, 1525 tests pass (also with `TZ=UTC`). `npm run lint`: 0 errors, 13 warnings;
   knip clean; both builds pass. Entry chunk 273.90 kB (82.85 gzip) before, 282.21 kB (85.05 gzip)
@@ -104,13 +151,14 @@ and the "Program cycles, the strip and the overview sheet" section of architectu
     read answers 200 for the demo account. Not exercised against the live database:
     `create_program_cycle` and `set_program_cycle` (nothing in production calls them until a
     program is created).
-  - **The in-app generator returns an empty program for 4-week requests in production** (found
-    2026-11-28: HTTP 200 with empty content after 8000 completion tokens). Fix planned next, with the
-    rebuild of the generator modal and `useAiGenerator`.
+  - **The in-app generator returned an empty program for 4-week requests in production** (found
+    2026-11-28: HTTP 200 with empty content after 8000 completion tokens). Replaced by the
+    next-program builder (entry above), which writes an outline and then one week per request. Not
+    verified against a real model.
   - **The content column has no max width on desktop**; the strip and cards stretch to the window.
   - **The browser cannot update an existing weekly program row directly** (no UPDATE policy on
     `workout_programs`). The new `create_program_cycle` function is the supported path for writing a
-    whole program from the browser, and the generator does not use it yet.
+    whole program from the browser; the next-program builder uses it.
   - The migration 045 backfill only labels weeks written together (within ten minutes); an agent that
     writes one week at a time gets no cycle until it calls `set_program_cycle`. See ADR-007.
   - Not looked at in a browser signed in as a real account: the strip, sheet, Progress card, Settings
@@ -246,7 +294,7 @@ Not on `main` yet.
 - `shared/set-outcome.ts` is the one owner for set outcomes (`hit`, `missed`, `done_unmeasured`,
   `not_logged`). Timed or unmeasured sets (`actual_reps` null, or a time prescription such as
   `20s`) are no longer missed reps in MCP overload, training history, the context bundle deload,
-  web insights, and the AI generator modal.
+  web insights, and the AI generator modal (since replaced by the next-program builder).
 - Time zone: `shared/week-math.ts` adds `DEFAULT_TIME_ZONE` (`America/Denver`), `todayInZone`,
   `isValidTimeZone`, `formatCalendarDate`, and optional `{ now, timeZone }` on
   `calculateCurrentWeek` and `getTodayDayName`. MCP uses `resolveUserClock` in
@@ -415,7 +463,8 @@ of AGENTS.md.
   functions in the logs repository still swallow errors.
 - Zod is used for forms and MCP tool inputs, but not everywhere: `api/llm.js` and `api/push.js`
   validate by hand, AI responses are parsed with `JSON.parse` and no schema
-  (`useAiGenerator.js`, `useExerciseSwap.js`, `useOnboardingActions.js`), and environment variables
+  (`useExerciseSwap.js`, `useOnboardingActions.js`; the next-program builder validates its model
+  replies with Zod), and environment variables
   are not validated. Web writes do not share the MCP schemas; that is blocked while `mcp/` is on
   Zod 3 and the web app is on Zod 4 (the vendored SDK pins Zod 3).
 - `isGymWriter` in `mcp/src/tools/queries.ts` accepts the role `leader`, but the `gym_members.role`
