@@ -7,6 +7,20 @@ import { DAYS_OF_WEEK } from '../constants';
 
 const LATE_WEEK_DAYS = new Set(['Thursday', 'Friday', 'Saturday', 'Sunday']);
 
+/** Thursday to Sunday: late enough that a week is "wrapping up" whatever is still open. */
+export function isLateInWeek(dayName) {
+  return LATE_WEEK_DAYS.has(dayName);
+}
+
+/**
+ * True while the lifter is inside a program that has not ended. A failed cycles read counts as
+ * "not inside": the answer is unknown, and callers keep their old behavior rather than guess.
+ */
+export function isInsideProgram(cyclesLoaded, cyclePosition) {
+  if (!cyclesLoaded) return false;
+  return cyclePosition?.status === 'active' || cyclePosition?.status === 'final_week';
+}
+
 /** First week number with no saved program (1-based). */
 export function getNextUnprogrammedWeek(workoutProgram = {}) {
   let nextWeek = 1;
@@ -56,6 +70,10 @@ export function summarizeWeekTraining({
 /**
  * Show week-end Review + Generate when next calendar week has no program and
  * either training days are all done/skipped or we're late in the week.
+ *
+ * Only for lifters on no program: inside one, "plan one more week" would turn a 4-week program
+ * into week-by-week planning. Its last week hands over to the program wrap-up instead, which
+ * is due on exactly the days this prompt would be (everything accounted for, or Thursday on).
  */
 export function shouldPromptWeekEndReview({
   workoutProgram,
@@ -65,8 +83,11 @@ export function shouldPromptWeekEndReview({
   groupRole,
   isWorkoutComplete,
   isWorkoutMissed,
+  cyclesLoaded = false,
+  cyclePosition = null,
 }) {
   if (groupRole === 'member') return false;
+  if (isInsideProgram(cyclesLoaded, cyclePosition)) return false;
   if (!Number.isFinite(actualCurrentWeek) || actualCurrentWeek < 1) return false;
 
   const nextWeek = actualCurrentWeek + 1;
@@ -86,8 +107,7 @@ export function shouldPromptWeekEndReview({
   // No scheduled training this week — nothing to "close out"
   if (summary.scheduledDays.length === 0) return false;
 
-  const lateInWeek = LATE_WEEK_DAYS.has(todayDayName);
-  return summary.allAccounted || lateInWeek;
+  return summary.allAccounted || isLateInWeek(todayDayName);
 }
 
 const NOTES_MAX = 1000;
