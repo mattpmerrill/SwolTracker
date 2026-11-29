@@ -6,6 +6,7 @@ import { reportWriteFailure } from '../lib/errorService';
 import { defaultEquipment } from '../constants';
 import { calculateCurrentWeek, getTodayDayName, isValidTimeZone } from '../utils/date';
 import { resolveCyclePosition } from '../../shared/program-cycle';
+import { resolveProgramCycles } from '../lib/programCycleState';
 
 const ProgramContext = createContext(null);
 
@@ -42,6 +43,15 @@ export function ProgramProvider({ children, bundle }) {
     setProgramCycles(bundle.programCycles || []);
     setProgramCyclesLoaded(bundle.programCyclesLoaded === true);
   }, [bundle]);
+
+  // The only way to set cycles from outside (the raw state setters stay private). It sets both
+  // facts together, so a reload cannot update the list and leave `programCyclesLoaded` describing
+  // an older read. `null` (a failed read) means "unknown", like at bootstrap.
+  const applyProgramCycles = useCallback((rows) => {
+    const next = resolveProgramCycles(rows);
+    setProgramCycles(next.programCycles);
+    setProgramCyclesLoaded(next.programCyclesLoaded);
+  }, []);
 
   const profileTimeZone = bundle?.profile?.timezone;
   const timeZone = typeof profileTimeZone === 'string' && isValidTimeZone(profileTimeZone)
@@ -155,7 +165,7 @@ export function ProgramProvider({ children, bundle }) {
     maxWeekInProgram,
     programCycles,
     programCyclesLoaded,
-    setProgramCycles,
+    applyProgramCycles,
     cyclePosition,
     viewedCyclePosition,
     addEquipment,
@@ -166,7 +176,7 @@ export function ProgramProvider({ children, bundle }) {
   }), [
     gymId, equipment, workoutProgram, programStartDate, currentWeek, currentDay,
     actualCurrentWeek, maxWeekInProgram, programCycles, programCyclesLoaded,
-    cyclePosition, viewedCyclePosition, addEquipment, removeEquipment,
+    applyProgramCycles, cyclePosition, viewedCyclePosition, addEquipment, removeEquipment,
     goToPreviousWeek, goToNextWeek, goToCurrentWeek,
   ]);
 

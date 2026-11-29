@@ -2,6 +2,7 @@ import { db } from '../lib/supabase';
 import { validate, searchQuerySchema } from '../lib/validation';
 import { reportWriteFailure } from '../lib/errorService';
 import { inviteSucceeded, programMapFromRepo } from '../lib/groupJoin';
+import { readProgramCycles } from '../lib/programCycleState';
 import confetti from 'canvas-confetti';
 
 /**
@@ -17,6 +18,7 @@ export function useBuddyActions({
   setGroupRole,
   setLeaderGymId,
   setWorkoutProgram,
+  applyProgramCycles,
   groupMembers,
   setGroupMembers,
   setBuddiesSearch,
@@ -71,9 +73,14 @@ export function useBuddyActions({
     const leaderGym = await db.getLeaderGymId(currentUser);
     if (leaderGym) {
       setLeaderGymId(leaderGym);
-      const programs = await db.getAllWorkoutPrograms(leaderGym);
+      // The member now reads the leader's program, and the leader's cycles name it.
+      const [programs, cycleRows] = await Promise.all([
+        db.getAllWorkoutPrograms(leaderGym),
+        readProgramCycles(leaderGym),
+      ]);
       const programMap = programMapFromRepo(programs);
       if (programMap) setWorkoutProgram(programMap);
+      applyProgramCycles(cycleRows);
     }
     setGroupRole('member');
     setGroupLeader({ id: requesterId, name: requesterName, avatar: requesterAvatar });
@@ -129,6 +136,8 @@ export function useBuddyActions({
     setGroupLeader(null);
     setLeaderGymId(null);
     setWorkoutProgram({});
+    // The leader's programs no longer apply; the cleared week map says the same.
+    applyProgramCycles([]);
     setProfiles((prev) => {
       const u = { ...prev[currentUser] };
       if (prevLeader) {

@@ -17,7 +17,7 @@ export function createProgramsRepo(supabase) {
     if (!supabase) return {}
     const { data } = await supabase
       .from('workout_programs')
-      .select('*')
+      .select('week_number, program_data')
       .eq('gym_id', gymId)
       .order('week_number')
 

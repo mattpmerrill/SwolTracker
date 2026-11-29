@@ -43,7 +43,7 @@ const ProfileArea = ({
   onUploadAvatar,
   equipment = [],
   programStartDate,
-  actualCurrentWeek,
+  programStatus,
 }) => {
   const [activeSection, setActiveSection] = useState('info');
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
@@ -432,18 +432,27 @@ const ProfileArea = ({
           </p>
         </div>
 
-        {/* Current Week */}
+        {/* Where the lifter is in their program; the running week number is deliberately not shown. */}
         <div className="bg-gradient-to-br from-orange-500/10 to-red-500/10 border border-orange-500/20 rounded-2xl p-4">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-orange-500 to-red-600 flex items-center justify-center">
-              <span className="text-2xl font-black text-white">{actualCurrentWeek || 1}</span>
+            <div className="w-16 h-16 shrink-0 rounded-2xl bg-gradient-to-br from-orange-500 to-red-600 flex items-center justify-center">
+              <Calendar aria-hidden="true" className="w-7 h-7 text-white" />
             </div>
-            <div>
-              <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Current Week</p>
-              <p className="text-lg font-semibold text-white">Week {actualCurrentWeek || 1} of your program</p>
-              <p className="text-xs text-zinc-400 mt-1">
-                4-week cycle repeats automatically
-              </p>
+            <div className="min-w-0">
+              <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Your Program</p>
+              {programStatus.kind === 'in_program' ? (
+                <>
+                  <p className="text-lg font-semibold text-white">{programStatus.headline}</p>
+                  <p className="text-sm text-zinc-300">{programStatus.programName}</p>
+                  {programStatus.programRange && <p className="text-xs text-zinc-400 mt-1">{programStatus.programRange}</p>}
+                </>
+              ) : (
+                <>
+                  <p className="text-lg font-semibold text-white">{programStatus.weekLabel || programStatus.headline}</p>
+                  {programStatus.kind === 'finished' && <p className="text-xs text-zinc-400 mt-1">{programStatus.subline}</p>}
+                  {programStatus.kind === 'none' && <p className="text-xs text-zinc-400 mt-1">No program</p>}
+                </>
+              )}
             </div>
           </div>
         </div>

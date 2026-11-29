@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { db } from '../lib/supabase';
+import { readProgramCycles, resolveProgramCycles } from '../lib/programCycleState';
 import {
   BOOTSTRAP_LOG_LOOKBACK_WEEKS,
   exerciseLogFromRows,
@@ -42,27 +43,6 @@ export function shouldShowBootstrapLoading({ authLoading, authUser, isLoading, b
 export function resolveProgramStart(storedStartDate) {
   if (!storedStartDate) return { programStartDate: new Date().toISOString(), currentWeek: 1 };
   return { programStartDate: storedStartDate, currentWeek: calculateCurrentWeek(storedStartDate) };
-}
-
-/**
- * The cycles read answers `null` when it failed (for example the table is not migrated yet), and
- * that must not look like "this gym has no program". Keep both facts in the bundle.
- */
-export function resolveProgramCycles(rows) {
-  return Array.isArray(rows)
-    ? { programCycles: rows, programCyclesLoaded: true }
-    : { programCycles: [], programCyclesLoaded: false };
-}
-
-// Cycles are an add-on to the program: a read that rejects must degrade to "could not load"
-// instead of taking the whole bootstrap (and the app) down with it.
-async function readProgramCycles(gymId) {
-  try {
-    return await db.getProgramCycles(gymId);
-  } catch (error) {
-    console.error('Error loading program cycles:', error);
-    return null;
-  }
 }
 
 export function useAppBootstrap(authUser) {

@@ -233,6 +233,28 @@ export default function WorkoutScreen({
     isViewingToday,
   ]);
 
+  // A fresh object on every render would hand the open sheet new props on every set tap; it only
+  // needs a new one when something it shows changes.
+  const overview = useMemo(() => ({
+    workoutProgram,
+    cycles: programCycles,
+    cyclesLoaded: programCyclesLoaded,
+    actualCurrentWeek,
+    programStartDate,
+    isDayDone,
+    isDayMissed,
+    onSelectWeek,
+  }), [
+    workoutProgram,
+    programCycles,
+    programCyclesLoaded,
+    actualCurrentWeek,
+    programStartDate,
+    isDayDone,
+    isDayMissed,
+    onSelectWeek,
+  ]);
+
   const handleAskCoachForNextWeek = async () => {
     const body = weekEndNotes
       ? `Week-end review — please plan Week ${nextProgramWeek}.\n\n${weekEndNotes}`
@@ -316,6 +338,7 @@ export default function WorkoutScreen({
                     movements={section.indexes.map((index) => ({ index, exercise: todayWorkout.exercises[index] }))}
                     score={blockScores?.scoreFor(block.id) ?? null}
                     previous={blockScores?.previousFor(block) ?? null}
+                    programStartDate={programStartDate}
                     status={blockScores?.status}
                     historyStatus={blockScores?.historyStatus}
                     onSave={blockScores?.saveScore}
@@ -391,16 +414,7 @@ export default function WorkoutScreen({
         isWorkoutMissed={isWorkoutMissed}
         workoutProgram={workoutProgram}
         userId={user?.id}
-        overview={{
-          workoutProgram,
-          cycles: programCycles,
-          cyclesLoaded: programCyclesLoaded,
-          actualCurrentWeek,
-          programStartDate,
-          isDayDone,
-          isDayMissed,
-          onSelectWeek,
-        }}
+        overview={overview}
       />
 
       {checkin?.checkin?.open && <div className="mb-4">{checkinCard}</div>}

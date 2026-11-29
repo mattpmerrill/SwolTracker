@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgramOverview, buildProgramStrip } from './programOverview';
+import { buildProgramStatus, buildProgramStrip } from './programOverview';
 
 // Monday 2026-11-02 is week 1: week 4 is Nov 23 - 29, week 5 is Nov 30 - Dec 6.
 const START = '2026-11-02';
@@ -66,6 +66,8 @@ describe('buildProgramStrip', () => {
     expect(strip.title).toBe('Week 1 of 4');
     expect(strip.isCurrentWeek).toBe(false);
     expect(strip.viewingLabel).toBe('Viewing Wednesday');
+    // The program name leads so a narrow screen truncates the tail (the day), not the name.
+    expect(strip.topLine).toBe('Strength Block \u00b7 Viewing Wednesday');
     expect(strip.segmentsLabel).toBe('Week 1 of 4, 3 of 3 sessions done this week');
     expect(strip.segments.filter((s) => s.isViewed).map((s) => s.week)).toEqual([3]);
     expect(strip.segments.filter((s) => s.isCurrent).map((s) => s.week)).toEqual([4]);
@@ -81,9 +83,18 @@ describe('buildProgramStrip', () => {
     expect(strip.segmentsLabel).toBe('Week 4 of 4, nothing planned this week');
   });
 
+  it('keeps the program name first on the top line in the final week, and shows the day alone when there is no eyebrow', () => {
+    const finalWeek = buildProgramStrip({ ...base, week: 6, actualCurrentWeek: 6, viewedDay: 'Saturday', isViewingToday: false });
+    expect(finalWeek.topLine).toBe('Strength Block \u00b7 Final week \u00b7 Viewing Saturday');
+    const unknown = buildProgramStrip({ ...base, cyclesLoaded: false, viewedDay: 'Saturday', isViewingToday: false });
+    expect(unknown.eyebrow).toBe('');
+    expect(unknown.topLine).toBe('Viewing Saturday');
+  });
+
   it('does not show "Viewing" when the lifter is on today', () => {
     expect(buildProgramStrip({ ...base, viewedDay: 'Monday', isViewingToday: true }).viewingLabel).toBeNull();
     expect(buildProgramStrip(base).viewingLabel).toBeNull();
+    expect(buildProgramStrip(base).topLine).toBe('Strength Block');
   });
 
   it('between programs: a finished program names how long ago, with the date range as the title', () => {
@@ -139,152 +150,94 @@ describe('buildProgramStrip', () => {
   });
 });
 
-describe('buildProgramOverview', () => {
-  const cycles = [cycle('c1', '4-Week Program', 1, 4), cycle('c2', 'Strength Base', 5, 4, 'Bigger squat')];
+describe('buildProgramStatus', () => {
+  const block = cycle('a', 'Strength Block', 3, 4, 'Build the squat'); // weeks 3-6
+  const workoutProgram = { 3: threeDayWeek(), 4: threeDayWeek(), 5: threeDayWeek(), 6: threeDayWeek() };
+  const base = {
+    week: 4,
+    cycles: [block],
+    cyclesLoaded: true,
+    programStartDate: START,
+    workoutProgram,
+    isDayDone: doneSet('3-Monday', '3-Wednesday', '3-Friday', '4-Monday'),
+  };
 
-  it('orders groups newest first and weeks ascending, and gives Earlier training to weeks before the first cycle', () => {
-    const workoutProgram = { 1: threeDayWeek(), 2: threeDayWeek(), 7: threeDayWeek() };
-    const groups = buildProgramOverview({
-      workoutProgram,
-      cycles: [cycle('c2', 'Strength Base', 5, 4)],
-      actualCurrentWeek: 7,
-      programStartDate: START,
-      isDayDone: () => false,
-      isDayMissed: () => false,
-    });
-    expect(groups.map((g) => g.title)).toEqual(['Strength Base', 'Earlier training']);
-    expect(groups[0].weeks.map((w) => w.week)).toEqual([5, 6, 7, 8]);
-    expect(groups[1].weeks.map((w) => w.week)).toEqual([1, 2]);
+  it('inside a program: Week N of M, the name, the goal, the range and sessions so far', () => {
+    const status = buildProgramStatus(base);
+    expect(status.kind).toBe('in_program');
+    expect(status.headline).toBe('Week 2 of 4');
+    expect(status.subline).toBe('Strength Block');
+    expect(status.goal).toBe('Build the squat');
+    expect(status.programRange).toBe('Nov 16 \u2013 Dec 13');
+    expect(status.weekLabel).toBe('This week: Week 2 of 4');
+    expect(status.sessions).toEqual({ planned: 6, done: 4 });
+    expect(status.sessionsLabel).toBe('4 of 6 sessions done so far');
   });
 
-  it('lists every cycle week, with "not planned" for a week without a program row', () => {
-    const groups = buildProgramOverview({
-      workoutProgram: { 5: threeDayWeek() },
-      cycles,
-      actualCurrentWeek: 5,
-      programStartDate: START,
-      isDayDone: () => false,
-      isDayMissed: () => false,
-    });
-    const strength = groups[0];
-    expect(strength.weeks).toHaveLength(4);
-    const unplanned = strength.weeks[2];
-    expect(unplanned).toMatchObject({ week: 7, hasProgram: false, planned: 0, done: 0, days: [] });
-    expect(strength.weeks[0].hasProgram).toBe(true);
-    // Week 1-4 have no row either but still show under their cycle.
-    expect(groups[1].weeks.map((w) => w.hasProgram)).toEqual([false, false, false, false]);
+  it('counts only the weeks up to and including the viewed week, not the rest of the program', () => {
+    expect(buildProgramStatus({ ...base, week: 3 }).sessions).toEqual({ planned: 3, done: 3 });
+    expect(buildProgramStatus({ ...base, week: 6 }).sessions).toEqual({ planned: 12, done: 4 });
   });
 
-  it('labels weeks by position inside a program and by date outside one', () => {
-    const groups = buildProgramOverview({
-      workoutProgram: { 9: threeDayWeek() },
-      cycles,
-      actualCurrentWeek: 9,
-      programStartDate: START,
-      isDayDone: () => false,
-      isDayMissed: () => false,
-    });
-    expect(groups[0]).toMatchObject({ title: 'Other weeks', cycle: null, isCurrent: true });
-    expect(groups[0].weeks[0].label).toBe(groups[0].weeks[0].dateRange);
-    expect(groups[2].weeks.map((w) => w.label)).toEqual(['Week 1 of 4', 'Week 2 of 4', 'Week 3 of 4', 'Week 4 of 4']);
-    expect(groups[2].dateRange).toBe('Nov 2 \u2013 29');
+  it('counts sessions the way the strip does: a week with no program row adds nothing', () => {
+    const status = buildProgramStatus({ ...base, workoutProgram: { 3: threeDayWeek() } });
+    expect(status.sessions).toEqual({ planned: 3, done: 3 });
+    const none = buildProgramStatus({ ...base, workoutProgram: {} });
+    expect(none.sessionsLabel).toBe('No sessions planned yet');
   });
 
-  it('classifies days as done, missed, planned and rest, and totals sessions per group', () => {
-    const groups = buildProgramOverview({
-      workoutProgram: { 5: threeDayWeek(), 6: threeDayWeek() },
-      cycles,
-      actualCurrentWeek: 6,
-      programStartDate: START,
-      isDayDone: doneSet('5-Monday', '5-Friday', '6-Monday'),
-      isDayMissed: doneSet('5-Wednesday'),
-    });
-    const strength = groups[0];
-    const week5 = strength.weeks[0];
-    expect(week5.days.map((d) => d.state)).toEqual(['done', 'rest', 'missed', 'rest', 'done', 'rest', 'rest']);
-    expect(week5.days[0]).toEqual({ day: 'Monday', focus: 'Squat', state: 'done' });
-    expect(week5.days[1]).toEqual({ day: 'Tuesday', focus: 'Rest Day', state: 'rest' });
-    expect(week5.days[3]).toEqual({ day: 'Thursday', focus: '', state: 'rest' });
-    expect(week5).toMatchObject({ planned: 3, done: 2 });
-    expect(strength.weeks[1].days.map((d) => d.state)).toEqual(['done', 'rest', 'planned', 'rest', 'planned', 'rest', 'rest']);
-    expect(strength).toMatchObject({ sessionsPlanned: 6, sessionsDone: 3, isCurrent: true, defaultOpen: true });
-    expect(strength.progressLabel).toBe('Week 2 of 4');
-    expect(strength.weeks.filter((w) => w.isCurrent).map((w) => w.week)).toEqual([6]);
+  it('omits the goal when the program has none', () => {
+    expect(buildProgramStatus({ ...base, cycles: [cycle('a', 'Block', 3, 4)] }).goal).toBeNull();
   });
 
-  it('a day that is both completed and marked skipped reads as done', () => {
-    const groups = buildProgramOverview({
-      workoutProgram: { 5: threeDayWeek() },
-      cycles,
-      actualCurrentWeek: 5,
-      programStartDate: START,
-      isDayDone: doneSet('5-Monday'),
-      isDayMissed: doneSet('5-Monday'),
-    });
-    expect(groups[0].weeks[0].days[0].state).toBe('done');
+  it('after the last program: Finished and its name', () => {
+    const status = buildProgramStatus({ ...base, week: 9 });
+    expect(status.kind).toBe('finished');
+    expect(status.headline).toBe('Finished');
+    expect(status.subline).toBe('Last program: Strength Block');
+    expect(status.weekLabel).toBe('This week: Dec 28 \u2013 Jan 3');
+    expect(status.sessionsLabel).toBe('');
   });
 
-  it('opens only the current group by default; past ones stay closed', () => {
-    const groups = buildProgramOverview({
-      workoutProgram: {},
-      cycles,
-      actualCurrentWeek: 6,
-      programStartDate: START,
-      isDayDone: () => false,
-      isDayMissed: () => false,
-    });
-    expect(groups.map((g) => [g.title, g.defaultOpen])).toEqual([
-      ['Strength Base', true],
-      ['4-Week Program', false],
-    ]);
-    expect(groups[1].progressLabel).toBe('4 weeks');
+  it('between two programs it is not Finished: it is No program with the date range', () => {
+    const status = buildProgramStatus({ ...base, cycles: [block, cycle('b', 'Peak', 10, 2)], week: 8 });
+    expect(status.kind).toBe('none');
+    expect(status.headline).toBe('No program');
+    expect(status.subline).toBe('Dec 21 \u2013 27');
   });
 
-  it('opens the newest group when no program is current and it is small', () => {
-    const groups = buildProgramOverview({
-      workoutProgram: {},
-      cycles,
-      actualCurrentWeek: 12,
-      programStartDate: START,
-      isDayDone: () => false,
-      isDayMissed: () => false,
-    });
-    expect(groups.map((g) => g.defaultOpen)).toEqual([true, false]);
+  it('with no programs: No program and the date range', () => {
+    const status = buildProgramStatus({ ...base, cycles: [] });
+    expect(status.kind).toBe('none');
+    expect(status.headline).toBe('No program');
+    expect(status.subline).toBe('Nov 23 \u2013 29');
+    expect(status.weekLabel).toBe('This week: Nov 23 \u2013 29');
   });
 
-  it('an account with weeks but no cycles gets one "Other weeks" group, closed when it is long', () => {
-    const workoutProgram = {};
-    for (let w = 1; w <= 44; w += 1) workoutProgram[w] = threeDayWeek();
-    const groups = buildProgramOverview({
-      workoutProgram,
-      cycles: [],
-      actualCurrentWeek: 44,
-      programStartDate: START,
-      isDayDone: doneSet('44-Monday'),
-      isDayMissed: () => false,
-    });
-    expect(groups).toHaveLength(1);
-    expect(groups[0]).toMatchObject({
-      cycle: null, title: 'Other weeks', progressLabel: '44 weeks', sessionsPlanned: 132, sessionsDone: 1, isCurrent: true,
-    });
-    expect(groups[0].weeks[43].label).toBe(groups[0].weeks[43].dateRange);
-    expect(groups[0].weeks.some((w) => /44/.test(w.label))).toBe(false);
+  it('when cycles could not be loaded: only the date range, never No program', () => {
+    // Rows may even be present in the list; an unloaded flag must still win.
+    const status = buildProgramStatus({ ...base, cyclesLoaded: false });
+    expect(status.kind).toBe('unknown');
+    expect(status.headline).toBe('Nov 23 \u2013 29');
+    expect(status.subline).toBe('This week');
+    expect(status.weekLabel).toBe('This week: Nov 23 \u2013 29');
+    expect(JSON.stringify(status)).not.toMatch(/No program|Strength Block/);
   });
 
-  it('keeps a long run of unlabelled weeks closed when nothing is current', () => {
-    const workoutProgram = {};
-    for (let w = 1; w <= 20; w += 1) workoutProgram[w] = threeDayWeek();
-    const groups = buildProgramOverview({
-      workoutProgram, cycles: [], actualCurrentWeek: 30, programStartDate: START,
-      isDayDone: () => false, isDayMissed: () => false,
-    });
-    expect(groups[0].defaultOpen).toBe(false);
+  it('does not print an empty or broken label when the start date is unusable', () => {
+    const unknown = buildProgramStatus({ ...base, cyclesLoaded: false, programStartDate: 'garbage' });
+    expect(unknown.headline).toBe('This week');
+    expect(unknown.subline).toBe('');
+    expect(unknown.weekLabel).toBe('');
+    const none = buildProgramStatus({ ...base, cycles: [], programStartDate: null });
+    expect(none.headline).toBe('No program');
+    expect(none.subline).toBe('');
+    expect(JSON.stringify(none)).not.toMatch(/NaN|undefined|Invalid/);
   });
 
-  it('returns no groups for an empty account', () => {
-    expect(buildProgramOverview({
-      workoutProgram: {}, cycles: [], actualCurrentWeek: 1, programStartDate: START,
-    })).toEqual([]);
-    expect(buildProgramOverview({ workoutProgram: undefined, cycles: undefined, actualCurrentWeek: 1, programStartDate: START })).toEqual([]);
+  it('never exposes the running week number', () => {
+    const late = buildProgramStatus({ ...base, week: 44, cycles: [cycle('c', 'Long Block', 40, 12)] });
+    expect(late.headline).toBe('Week 5 of 12');
+    expect(JSON.stringify(late)).not.toMatch(/44/);
   });
 });

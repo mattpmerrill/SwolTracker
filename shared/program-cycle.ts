@@ -16,7 +16,7 @@
 export const CYCLE_MIN_WEEKS = 1;
 export const CYCLE_MAX_WEEKS = 12;
 export const CYCLE_SOURCES = ["app", "chad", "agent", "backfill"] as const;
-export type CycleSource = (typeof CYCLE_SOURCES)[number];
+type CycleSource = (typeof CYCLE_SOURCES)[number];
 
 export interface ProgramCycle {
   id: string;
@@ -118,7 +118,7 @@ export function findCycleForWeek(
   return found;
 }
 
-export type CycleStatus = "active" | "final_week" | "ended" | "upcoming" | "none";
+type CycleStatus = "active" | "final_week" | "ended" | "upcoming" | "none";
 
 export interface CyclePosition {
   status: CycleStatus;
@@ -254,7 +254,7 @@ export function groupWeeksByCycle(
   return [...groups.values()];
 }
 
-export type CycleWeekState = "done" | "partial" | "missed" | "current" | "upcoming" | "unplanned";
+type CycleWeekState = "done" | "partial" | "missed" | "current" | "upcoming" | "unplanned";
 
 export interface CycleWeekProgress {
   week: number; // program week number

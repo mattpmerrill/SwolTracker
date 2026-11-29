@@ -1,25 +1,19 @@
-import {
-  cycleEndWeek,
-  formatCyclePosition,
-  groupWeeksByCycle,
-  resolveCyclePosition,
-  summarizeCycleWeeks,
-} from '../../shared/program-cycle';
-import { DAYS_OF_WEEK } from '../constants';
+import { cycleEndWeek, summarizeCycleWeeks } from '../../shared/program-cycle';
 import { describeProgramWeek, weekDateRange } from '../utils/programWeekLabel';
-import { getScheduledTrainingDays, summarizeWeekTraining } from './programContinuity';
+import { summarizeWeekTraining } from './programContinuity';
 
 /**
- * Pure builders for the two program views on the workout screen: the compact strip and the
- * overview sheet. No React; completion lookups are injected so the logic stays testable and the
- * screen controls when a model is rebuilt.
+ * Pure builders for the program views: the compact strip on the workout screen (here) and the
+ * overview sheet (programOverviewSheet.js, which only the lazy sheet imports so it stays out of
+ * the entry chunk). No React; completion lookups are injected so the logic stays testable and
+ * the screen controls when a model is rebuilt.
  */
 
-// A cycle is at most 12 weeks; showing a newest group open is only kind while it stays about that size.
-const OPEN_BY_DEFAULT_MAX_WEEKS = 12;
-
-/** Planned and done training-day counts for one week, counted the way the rest of the app counts. */
-function countWeek(workoutProgram, week, isDayDone) {
+/**
+ * Planned and done training-day counts for one week, counted the way the rest of the app counts.
+ * Exported because the sheet builder and the status builder must count sessions identically.
+ */
+export function countWeek(workoutProgram, week, isDayDone) {
   const summary = summarizeWeekTraining({
     weekProgram: workoutProgram?.[week],
     weekNumber: week,
@@ -27,10 +21,6 @@ function countWeek(workoutProgram, week, isDayDone) {
     isWorkoutMissed: () => false,
   });
   return { planned: summary.scheduledDays.length, done: summary.completedDays.length };
-}
-
-function plural(count, word) {
-  return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
 /** Small uppercase line above the label; '' when there is nothing honest to say. */
@@ -58,6 +48,7 @@ function describeWeekSummary({ planned, done }) {
  * @returns {{
  *   kind: 'in_program' | 'between' | 'no_program',
  *   eyebrow: string,          // small uppercase line ('' = hide)
+ *   topLine: string,          // eyebrow, then the viewed day last so a long line loses the day first
  *   title: string,            // bold main label: 'Week 2 of 4' or the date range
  *   detail: string,           // secondary text: the date range; '' when the title already is the range
  *   dateRange: string,
@@ -120,14 +111,21 @@ export function buildProgramStrip({
   // The title already is the date range outside a program; saying it twice is noise.
   const detail = inProgram ? dateRange : '';
 
+  const eyebrow = describeEyebrow({ kind, cyclesLoaded, position, actualCurrentWeek, programName });
+  const viewingLabel = viewedDay && !isViewingToday ? `Viewing ${viewedDay}` : null;
+
   return {
     kind,
-    eyebrow: describeEyebrow({ kind, cyclesLoaded, position, actualCurrentWeek, programName }),
+    eyebrow,
+    // One line that truncates at its end, so the part that matters most goes first. That is the
+    // program name: the day being viewed is already named by the workout title card below, and a
+    // line that opened with "Viewing Saturday" cut the program name off on a phone.
+    topLine: [eyebrow, viewingLabel].filter(Boolean).join(' \u00b7 '),
     title,
     detail,
     dateRange,
     programName,
-    viewingLabel: viewedDay && !isViewingToday ? `Viewing ${viewedDay}` : null,
+    viewingLabel,
     isCurrentWeek: week === actualCurrentWeek,
     position,
     weekSummary,
@@ -137,98 +135,86 @@ export function buildProgramStrip({
   };
 }
 
-function describeDays(weekProgram, week, { isDayDone, isDayMissed }) {
-  const training = new Set(getScheduledTrainingDays(weekProgram));
-  return DAYS_OF_WEEK.map((day) => {
-    const focus = weekProgram?.[day]?.focus ?? '';
-    let state = 'rest';
-    if (training.has(day)) {
-      if (isDayDone?.(week, day)) state = 'done';
-      else if (isDayMissed?.(week, day)) state = 'missed';
-      else state = 'planned';
-    }
-    return { day, focus, state };
-  });
-}
-
-function groupTitle(group, firstCycleStart) {
-  if (group.cycle) return group.cycle.name;
-  return firstCycleStart !== null && group.weeks[group.weeks.length - 1] < firstCycleStart
-    ? 'Earlier training'
-    : 'Other weeks';
+function describeSessionsSoFar({ planned, done }) {
+  return planned === 0 ? 'No sessions planned yet' : `${done} of ${planned} sessions done so far`;
 }
 
 /**
- * Groups for the overview sheet, newest first, weeks ascending inside a group. Every week of every
- * cycle is listed even when it has no program row yet (`hasProgram: false`).
+ * Where the lifter stands in their program, for the surfaces that are not the workout screen
+ * (Progress card, Settings, profile). One decision, so they cannot word the same state three ways.
+ * Always about `week`, normally the actual current week.
  *
- * @returns {Array<{
- *   key: string, cycle: object|null, title: string, progressLabel: string, dateRange: string,
- *   isCurrent: boolean, defaultOpen: boolean, sessionsDone: number, sessionsPlanned: number,
- *   weeks: Array<{ week, label, dateRange, isCurrent, hasProgram, planned, done,
- *     days: Array<{ day: string, focus: string, state: 'done'|'missed'|'planned'|'rest' }> }>
- * }>}
+ * `kind`:
+ *  - in_program: `headline` 'Week 4 of 12', `subline` the program name.
+ *  - finished: the last program is over and none follows: 'Finished' / 'Last program: <name>'.
+ *  - none: cycles loaded and this week is in no program: 'No program' / the week's date range.
+ *  - unknown: cycles could not be loaded. Never claims 'No program': the date range / 'This week'.
+ * A week between two programs, or before the first, counts as none: calling it 'Finished' would be wrong.
+ *
+ * Outside a program the headline can be '' only when the start date is unusable and nothing
+ * honest remains; callers then show `subline` alone.
+ *
+ * @returns {{
+ *   kind: 'in_program' | 'finished' | 'none' | 'unknown',
+ *   headline: string, subline: string,
+ *   programName: string|null, goal: string|null,
+ *   programRange: string,       // first Monday to last Sunday of the program; '' outside one
+ *   weekLabel: string,          // 'This week: Week 4 of 12' or 'This week: Nov 23 – 29'; '' if unnamed
+ *   sessions: { planned: number, done: number } | null, // program weeks up to and including `week`
+ *   sessionsLabel: string,      // '9 of 12 sessions done so far'; '' outside a program
+ * }}
  */
-export function buildProgramOverview({
-  workoutProgram,
+export function buildProgramStatus({
+  week,
   cycles,
-  actualCurrentWeek,
+  cyclesLoaded,
   programStartDate,
+  workoutProgram,
   isDayDone,
-  isDayMissed,
 }) {
-  const usableCycles = Array.isArray(cycles) ? cycles : [];
-  const weekNumbers = new Set(
-    Object.keys(workoutProgram || {}).map(Number).filter((n) => Number.isInteger(n) && n >= 1),
-  );
-  for (const cycle of usableCycles) {
-    for (let w = cycle.startWeek; w <= cycleEndWeek(cycle); w += 1) weekNumbers.add(w);
-  }
-
-  const firstCycleStart = usableCycles.length > 0
-    ? Math.min(...usableCycles.map((c) => c.startWeek))
-    : null;
-  const lookups = { isDayDone, isDayMissed };
-
-  const groups = groupWeeksByCycle([...weekNumbers], usableCycles).map((group) => {
-    const weeks = group.weeks.map((week) => {
-      const label = describeProgramWeek({ week, cycles: usableCycles, programStartDate });
-      const weekProgram = workoutProgram?.[week];
-      const { planned, done } = countWeek(workoutProgram, week, isDayDone);
-      return {
-        week,
-        label: label.title,
-        dateRange: label.dateRange,
-        isCurrent: week === actualCurrentWeek,
-        hasProgram: weekProgram !== undefined,
-        planned,
-        done,
-        days: weekProgram === undefined ? [] : describeDays(weekProgram, week, lookups),
-      };
-    });
-    const firstWeek = group.weeks[0];
-    const lastWeek = group.weeks[group.weeks.length - 1];
-    const isCurrent = group.weeks.includes(actualCurrentWeek);
-    const position = group.cycle && isCurrent ? resolveCyclePosition(usableCycles, actualCurrentWeek) : null;
-    return {
-      key: group.cycle ? group.cycle.id : `weeks-${firstWeek}`,
-      cycle: group.cycle,
-      title: groupTitle(group, firstCycleStart),
-      progressLabel: position ? formatCyclePosition(position) : plural(group.weeks.length, 'week'),
-      dateRange: weekDateRange(programStartDate, firstWeek, lastWeek),
-      isCurrent,
-      defaultOpen: isCurrent,
-      sessionsDone: weeks.reduce((sum, w) => sum + w.done, 0),
-      sessionsPlanned: weeks.reduce((sum, w) => sum + w.planned, 0),
-      weeks,
-    };
+  const safeCycles = cyclesLoaded && Array.isArray(cycles) ? cycles : [];
+  const { title, programName, dateRange, position } = describeProgramWeek({
+    week,
+    cycles: safeCycles,
+    programStartDate,
   });
+  const weekLabel = title ? `This week: ${title}` : '';
+  const base = {
+    programName: null,
+    goal: null,
+    programRange: '',
+    weekLabel,
+    sessions: null,
+    sessionsLabel: '',
+  };
 
-  groups.reverse();
-  // Without a current program, open the newest group so the sheet is not a wall of closed rows,
-  // but only when it is small: a 44-week run of unlabelled weeks stays closed.
-  if (groups.length > 0 && !groups.some((g) => g.isCurrent) && groups[0].weeks.length <= OPEN_BY_DEFAULT_MAX_WEEKS) {
-    groups[0].defaultOpen = true;
+  if (!cyclesLoaded) {
+    return { ...base, kind: 'unknown', headline: dateRange || 'This week', subline: dateRange ? 'This week' : '' };
   }
-  return groups;
+
+  if (position.status === 'active' || position.status === 'final_week') {
+    const cycle = position.cycle;
+    const totals = { planned: 0, done: 0 };
+    for (let w = cycle.startWeek; w <= week; w += 1) {
+      const counts = countWeek(workoutProgram, w, isDayDone);
+      totals.planned += counts.planned;
+      totals.done += counts.done;
+    }
+    return {
+      ...base,
+      kind: 'in_program',
+      headline: title,
+      subline: programName,
+      programName,
+      goal: cycle.goal || null,
+      programRange: weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle)),
+      sessions: totals,
+      sessionsLabel: describeSessionsSoFar(totals),
+    };
+  }
+
+  if (position.status === 'ended' && !position.next) {
+    return { ...base, kind: 'finished', headline: 'Finished', subline: `Last program: ${position.cycle.name}` };
+  }
+  return { ...base, kind: 'none', headline: 'No program', subline: dateRange };
 }

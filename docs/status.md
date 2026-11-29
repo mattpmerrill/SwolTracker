@@ -2,6 +2,86 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**A program you can see: program cycles (2026-11-28, branch feat/phase2-program-cycles, not yet
+merged; builds on the Phase 1 branch below).** Design: [ADR-007](decisions/ADR-007-program-cycles.md)
+and the "Program cycles, the strip and the overview sheet" section of architecture.md.
+- **Program cycles.** A named run of program weeks per gym, so the app says "Week 2 of 4" instead
+  of "Week 44". Table and atomic create function in `migrations/045-program-cycles.sql`; logic in
+  `shared/program-cycle.ts`; the web label owner is `src/utils/programWeekLabel.js`. The running week
+  number is gone from the workout screen, Progress, Settings, the profile area and the number to
+  beat; it stays in text sent to an agent or to Chad and in coach notes.
+- **Strip and overview.** `ProgramStrip` (week position, one segment per week, week and day
+  controls) replaces the old bottom "This week" section and floating Today button, and a lazy
+  "Your program" sheet lists every program. Settings and the profile area show the same program
+  position, and the agent prompts in Settings now tell an agent to declare a program.
+- **MCP.** 45 tools. New `set_program_cycle` (scope `write:program`); the context bundle and
+  `get_program_overview` report the cycle position. `SKILL.md` has the rules.
+- **Demo seed** (`scripts/demo-seed.mjs`) declares two program cycles for the seeded weeks. It needs
+  migration 045 applied first and has not been run against a database since that change.
+- Tests: 102 files, 1345 tests pass (also with `TZ=UTC`), with the Phase 1 branch merged in.
+  `npm run lint`: 0 errors, 13 warnings; knip clean; both builds pass.
+- Known gaps and follow-ups:
+  - The Today pill's 44 px touch area (an invisible `::before` on the 32 px pill) was set from the
+    CSS and not measured or tapped on a phone.
+  - **Migration 045 is NOT applied to production.** Until it is, the app loads without cycles (it
+    shows date ranges, never "No program") and `set_program_cycle` cannot read the gym's programs.
+    Apply it before deploying code that writes cycles, and with Matt's OK.
+  - **The in-app generator returns an empty program for 4-week requests in production** (found
+    2026-11-28: HTTP 200 with empty content after 8000 completion tokens). Fix planned next, with the
+    rebuild of the generator modal and `useAiGenerator`.
+  - **The content column has no max width on desktop**; the strip and cards stretch to the window.
+  - **The browser cannot update an existing weekly program row directly** (no UPDATE policy on
+    `workout_programs`). The new `create_program_cycle` function is the supported path for writing a
+    whole program from the browser, and the generator does not use it yet.
+  - The migration 045 backfill only labels weeks written together (within ten minutes); an agent that
+    writes one week at a time gets no cycle until it calls `set_program_cycle`. See ADR-007.
+  - Not looked at in a browser signed in as a real account: the strip, sheet, Progress card, Settings
+    and profile were checked against the demo account with fixture cycles only.
+
+**Faster, honest writes (2026-11-28, branch perf/phase1-fast-honest-writes, not yet merged).**
+Why: one iPhone account kept seeing `logSet returned null` with no way to tell why, and every set
+tap refetched six reads. Design notes are in the "Offline queue" and "Error handling" sections of
+architecture.md.
+- **Measured** on the demo account against a local production build: a set tap went from 7
+  requests (1 write and 6 reads) to 1. Page load is unchanged at 25 requests. The entry bundle
+  grew 4.43 kB (1.86 kB gzip) against `main` at a242700.
+- **Writes say why they failed.** `src/lib/writeErrors.js` classifies a failed write as `network`,
+  `auth` or `db`. The logs repository (`logSet`, `markWorkoutComplete`, `unmarkWorkoutComplete`,
+  `logMissedDay`, `clearMissedDay`) now throws a `RepositoryWriteError` with that kind instead of
+  resolving `null`.
+  - A network failure is queued even when the browser says it is online (a dropped connection or a
+    phone that just woke up).
+  - An auth failure gets one session refresh and one replay (every write is an upsert on a unique
+    key or a delete by key, so the replay is safe). If that fails, the lifter is told to sign in
+    again and the set rolls back. For writes already in the queue, the backoff timer stops (each
+    attempt would only call the refresh again); a flush still runs when the tab becomes visible,
+    the browser comes online, or the app reloads.
+  - A database error rolls the UI back, toasts, and logs the real code to `error_logs`, for
+    example `logSet failed: db 42501`.
+- **The queue is safer.** It retries on a 5, 15, 30, then 60 second backoff while the browser is
+  online and the tab is visible (a flaky connection queues writes without ever firing an `online`
+  event). After a flush it removes only the entries it finished, matched by a write token, so a
+  set tapped during the flush is not lost. A write for a key that is already queued joins the queue
+  behind it, and a workout completion joins the queue behind anything pending, so an older queued
+  write cannot replay later and undo a newer one. The banner says "Sign in again to sync." when
+  the session is gone.
+- **Fewer reads.** Overload recommendations load once per finished day, not once per set tap
+  (`useOverloadRecommendations`). The generator context uses one history fetch
+  (`getTrainingInsightsBundle`), the insight queries are bounded by week, and
+  `getRecentWorkoutLogs` selects only the columns it needs and caps its rows. The MCP context
+  bundle resolves the user's clock and primary gym once per build and shares them across its
+  modules (`mcp/src/context-modules.ts`); the cache lives on the per-build deps object, never at
+  module level.
+- Tests: 95 files, 1152 tests pass on this branch. `npm run lint`: 0 errors, 13 warnings (9
+  `react-hooks/exhaustive-deps`, 4 `react-refresh/only-export-components`).
+- Known gaps and follow-ups:
+  - The sign-in-again banner and the queue behavior were covered by unit tests and one measured set
+    tap. They were not exercised in a browser with a dropped connection or an expired session.
+  - The read functions in the logs repository still swallow errors and return empty values.
+  - The cause of the historical `logSet returned null` failures on one iPhone account is not
+    confirmed. The working theory is an expired session after the phone locks. The new error codes
+    in `error_logs` will show it.
+
 **Chad's weekly check-in on Temporal (2026-10-31, merged in PR #15; shelved 2026-11-02).**
 Design: ADR-006, the "Chad weekly check-in" section of architecture.md, and the contract header in
 `shared/checkin-contract.ts`. Built to learn Temporal hands-on.
@@ -80,6 +160,8 @@ four movements and no time cap or scoring, and the AMRAP logged as four sets wit
   viewed in a browser yet; there are no render tests (no DOM in vitest).
 - After merge: backfill Week 38 Saturday (coach_notes + `forge` block, score 5 rounds + 10 reps),
   and update the Joi skill and morning brief to read `coach_notes` and blocks.
+- Correction (2026-11-28): `043` is applied to production. The table `workout_block_scores` exists
+  (checked read-only against the live database).
 
 **Aleesha feedback (2026-10-09, branch feat/aleesha-feedback, not yet merged).**
 Not on `main` yet.
@@ -106,6 +188,8 @@ Not on `main` yet.
   re-date the demo user. Demo seed re-dating fails until 042 is applied. Before applying, diff
   the live `get_current_week` against the rollback body in that file (read 2026-10-09). If the
   live function differs, the rollback is stale.
+- Correction (2026-11-28): `042` is applied to production. The trigger `profiles_start_date_write_once`
+  exists (checked read-only against the live database).
 
 **As of 2026-09-30.** The app is live at https://swol-tracker.vercel.app and deploys from `main`
 on every push. The Test and Knip workflows passed on the last `main` push (after merged PRs #3 to
@@ -133,6 +217,8 @@ Done while Snappy Coach is built, so the old app cannot undo a data repair:
 - A database-level guard for the start date is addressed by `migrations/042-authoritative-week.sql`
   once applied (trigger `profiles_start_date_write_once`). Until then, RLS still lets a signed-in
   user update their own `program_start_date` directly.
+- Correction (2026-11-28): `042` is applied, so that guard is live in production (trigger
+  `profiles_start_date_write_once`).
 
 The code is feature-complete for its current scope and is resting while a refactor is planned as a
 separate project. This docs pass (README, AGENTS.md, architecture, ADRs, this file, screenshots)
@@ -159,10 +245,11 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
 - An admin panel: usage stats, LLM provider selection, prompt templates, error logs.
 - Env-gated Sentry on web and functions (inert until a DSN is set).
 
-Migrations `001` to `040` are in `migrations/` (`040` is written but not yet applied). They are applied to production by hand, and the
+Migrations `001` to `045` are in `migrations/`. They are applied to production by hand, and the
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
-migration is applied. `migrations/042-authoritative-week.sql` is written and not applied (see the
-Aleesha feedback section).
+migration is applied. `042` to `044` are applied (checked read-only against the live database on
+2026-11-28: the trigger `profiles_start_date_write_once` and the tables `workout_block_scores` and
+`chad_checkins` exist). `045-program-cycles.sql` is NOT applied to production.
 
 ## Demo account
 
@@ -243,8 +330,10 @@ of AGENTS.md.
   revoke in `SettingsModal.jsx`, key creation in `useAgentOnboarding.js`, and the Realtime channels
   in `useAgentChat.js` and `useAgentOnboarding.js`. The client is also passed down as a `supabase`
   prop.
-- Repositories log to the console and return `[]`, `null` or `false` on error, so callers cannot
-  tell "empty" from "failed".
+- Most repository reads log to the console and return `[]`, `null` or `false` on error, so callers
+  cannot tell "empty" from "failed". The log write paths now throw classified errors, and the
+  program cycles read returns `null` for a failed load (as `blockScores` does), but the read
+  functions in the logs repository still swallow errors.
 - Zod is used for forms and MCP tool inputs, but not everywhere: `api/llm.js` and `api/push.js`
   validate by hand, AI responses are parsed with `JSON.parse` and no schema
   (`useAiGenerator.js`, `useExerciseSwap.js`, `useOnboardingActions.js`), and environment variables
@@ -267,7 +356,7 @@ of AGENTS.md.
 
 **Lint and dependencies**
 
-- `npm run lint` has 17 warnings: 13 `react-hooks/exhaustive-deps` and 4
+- `npm run lint` has 13 warnings (2026-11-28): 9 `react-hooks/exhaustive-deps` and 4
   `react-refresh/only-export-components`. Several react-hooks v7 compiler rules are switched off in
   `eslint.config.js` because they were too noisy. There is no boundary lint rule for the layers.
 - The two packages use different Zod majors and have separate lockfiles (`package-lock.json`,
