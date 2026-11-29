@@ -18,7 +18,11 @@ and the "Program cycles, the strip and the overview sheet" section of architectu
   `get_program_overview` report the cycle position. `SKILL.md` has the rules.
 - **Demo seed** (`scripts/demo-seed.mjs`) declares two program cycles for the seeded weeks. It needs
   migration 045 applied first and has not been run against a database since that change.
+- Tests: 102 files, 1345 tests pass (also with `TZ=UTC`), with the Phase 1 branch merged in.
+  `npm run lint`: 0 errors, 13 warnings; knip clean; both builds pass.
 - Known gaps and follow-ups:
+  - The Today pill's 44 px touch area (an invisible `::before` on the 32 px pill) was set from the
+    CSS and not measured or tapped on a phone.
   - **Migration 045 is NOT applied to production.** Until it is, the app loads without cycles (it
     shows date ranges, never "No program") and `set_program_cycle` cannot read the gym's programs.
     Apply it before deploying code that writes cycles, and with Matt's OK.
