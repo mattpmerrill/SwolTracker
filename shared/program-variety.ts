@@ -1,12 +1,14 @@
 import { PROGRAM_DAYS } from "./checkin-contract.js";
-import { normalizeExerciseName } from "./exercises.js";
+import { exerciseIdentityKey } from "./exercises.js";
 
 /**
  * How different a proposed program is from the last one, and whether a week is just last week
  * again. Pure and tolerant: the inputs are stored program weeks and model output, so a week that is
  * not an object, an `exercises` that is not an array or an exercise without a name is skipped,
- * never thrown on. Exercises are compared by `normalizeExerciseName`, so "bench press" and
- * "Barbell Bench Press" are the same movement.
+ * never thrown on. Exercises are compared by `exerciseIdentityKey` (exact: case, punctuation, a
+ * plural last word and exact aliases), so "bench press" and "Barbell Bench Press" are the same
+ * movement but "Goblet Squat" and "Trap Bar Deadlift" are not "Barbell Back Squat" and "Deadlift".
+ * The fuzzy `normalizeExerciseName` is not used: it maps near names onto one lift on purpose.
  *
  * The rule behind it (owner's): never present the same program week after week. Keep the main
  * lifts, rotate the rest, copy nothing forward automatically.
@@ -16,7 +18,7 @@ import { normalizeExerciseName } from "./exercises.js";
 export const VARIETY_LOW_SHARE = 1 / 3;
 
 export interface ProgramExercise {
-  /** `normalizeExerciseName` of the name: what two exercises are compared by. */
+  /** `exerciseIdentityKey` of the name: what two exercises are compared by. */
   key: string;
   /** The name as first written (trimmed), for showing to the lifter. */
   name: string;
@@ -56,10 +58,10 @@ const byName = (a: string, b: string): number => a.localeCompare(b, "en");
 function exerciseKey(name: unknown): ProgramExercise | null {
   if (typeof name !== "string") return null;
   const trimmed = name.trim();
-  // normalizeExerciseName("") matches every alias (the empty string is a substring of all of them),
-  // so a blank name must never reach it.
-  if (!trimmed) return null;
-  return { key: normalizeExerciseName(trimmed), name: trimmed };
+  // A blank name has no identity; a name of only punctuation cleans to a blank key too.
+  const key = exerciseIdentityKey(trimmed);
+  if (!key) return null;
+  return { key, name: trimmed };
 }
 
 /** The exercise objects of every day of every week, in week and day order. */

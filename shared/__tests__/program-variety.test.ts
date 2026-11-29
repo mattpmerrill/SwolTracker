@@ -34,17 +34,49 @@ describe("collectProgramExercises", () => {
       { ...week(ex("Plank")), Friday: { focus: "x", exercises: [ex("squat"), ex("Face Pulls")] } },
     ];
     expect(collectProgramExercises(weeks)).toEqual([
-      { key: "Barbell Back Squat", name: "Back Squat" },
-      { key: "Face Pulls", name: "Face Pulls" },
-      { key: "Plank", name: "Plank" },
+      { key: "barbell back squat", name: "Back Squat" },
+      { key: "face pulls", name: "Face Pulls" },
+      { key: "plank", name: "Plank" },
     ]);
   });
 
   it("treats case, spacing and aliases of one movement as the same exercise", () => {
     const found = collectProgramExercises([week(ex("Barbell Bench Press"), ex("BENCH PRESS"), ex(" flat bench "), ex("bb bench"))]);
     expect(found).toHaveLength(1);
-    expect(found[0]).toEqual({ key: "Barbell Bench Press", name: "Barbell Bench Press" });
+    expect(found[0]).toEqual({ key: "barbell bench press", name: "Barbell Bench Press" });
     expect(collectProgramExercises([week(ex("OHP"), ex("Overhead Press"), ex("RDL"), ex("Romanian Deadlift"))])).toHaveLength(2);
+  });
+
+  it("treats spelling variants of one exercise as the same exercise", () => {
+    const same: string[][] = [
+      ["Leg Raise", "  leg   RAISE "],
+      ["Pull-Up", "Pull Ups", "pull up"],
+      ["Chin-Up", "Chin Ups"],
+      ["Face Pull", "Face Pulls"],
+      ["Single-Leg Press", "single leg press", "Single_Leg Press"],
+      ["Sled Drag", "Sled Drags"],
+      ["Barbell Bench Press", "bench press"],
+      ["Overhead Press", "ohp"],
+    ];
+    for (const names of same) {
+      expect(collectProgramExercises([week(...names.map((n) => ex(n)))]), names.join(" / ")).toHaveLength(1);
+    }
+  });
+
+  it("does not take near names for one exercise", () => {
+    // normalizeExerciseName maps every left name onto the right one
+    const pairs: [string, string][] = [
+      ["Goblet Squat", "Barbell Back Squat"],
+      ["Close-Grip Bench Press", "Barbell Bench Press"],
+      ["Hammer Curl", "Dumbbell Curl"],
+      ["Incline Dumbbell Curl", "Barbell Curl"],
+      ["Stiff-Leg Deadlift", "Romanian Deadlift"],
+      ["Trap Bar Deadlift", "Deadlift"],
+      ["Seated Cable Row", "Cable Row"],
+    ];
+    for (const [a, b] of pairs) {
+      expect(collectProgramExercises([week(ex(a), ex(b))]), `${a} / ${b}`).toHaveLength(2);
+    }
   });
 
   it("ignores rest days and days without exercises", () => {
@@ -61,13 +93,12 @@ describe("collectProgramExercises", () => {
       { Monday: null, Tuesday: "x", Wednesday: { exercises: "bench" }, Thursday: { exercises: null }, Friday: [] },
       { Monday: { exercises: [null, 7, "Squat", {}, { name: 5 }, { name: "" }, { name: "   " }, { sets: 3 }, ex("Plank")] } },
     ];
-    expect(collectProgramExercises(weeks)).toEqual([{ key: "Plank", name: "Plank" }]);
+    expect(collectProgramExercises(weeks)).toEqual([{ key: "plank", name: "Plank" }]);
     for (const bad of [null, undefined, "x", 3, {}]) expect(collectProgramExercises(bad)).toEqual([]);
   });
 
   it("does not let a blank name match a real exercise", () => {
-    // normalizeExerciseName("") would return an arbitrary canonical name.
-    expect(collectProgramExercises([week({ name: "" }, { name: "  " })])).toEqual([]);
+    expect(collectProgramExercises([week({ name: "" }, { name: "  " }, { name: "---" })])).toEqual([]);
   });
 });
 
@@ -92,6 +123,49 @@ describe("scoreProgramVariety", () => {
     const score = scoreProgramVariety({ previousWeeks: previous, nextWeeks: next, mainLifts: [] });
     expect(score.repeatedExercises).toEqual(["bench press", "squat"]);
     expect(score.newExercises).toEqual(["Hip Thrust"]);
+  });
+
+  it("scores a different exercise with a similar name as new, not as a repeat", () => {
+    const pairs: [string, string][] = [
+      ["Barbell Back Squat", "Goblet Squat"],
+      ["Barbell Bench Press", "Close-Grip Bench Press"],
+      ["Dumbbell Curl", "Hammer Curl"],
+      ["Barbell Curl", "Incline Dumbbell Curl"],
+      ["Romanian Deadlift", "Stiff-Leg Deadlift"],
+      ["Deadlift", "Trap Bar Deadlift"],
+      ["Cable Row", "Seated Cable Row"],
+    ];
+    for (const [was, now] of pairs) {
+      const score = scoreProgramVariety({ previousWeeks: [week(ex(was))], nextWeeks: [week(ex(now))], mainLifts: [] });
+      expect(score.newExercises, `${was} -> ${now}`).toEqual([now]);
+      expect(score.repeatedExercises, `${was} -> ${now}`).toEqual([]);
+      expect(score.newShare).toBe(1);
+      // and the other way round
+      const back = scoreProgramVariety({ previousWeeks: [week(ex(now))], nextWeeks: [week(ex(was))], mainLifts: [] });
+      expect(back.newExercises, `${now} -> ${was}`).toEqual([was]);
+    }
+  });
+
+  it("does not keep the main lift Deadlift when the program swaps in Trap Bar Deadlift", () => {
+    const score = scoreProgramVariety({
+      previousWeeks: [week(ex("Deadlift"), ex("Leg Curl"))],
+      nextWeeks: [week(ex("Trap Bar Deadlift"), ex("Leg Curl"))],
+      mainLifts: ["Deadlift"],
+    });
+    expect(score.keptMainLifts).toEqual([]);
+    expect(score.droppedMainLifts).toEqual(["Deadlift"]);
+    // the trap bar pull is an accessory here, and a new one
+    expect(score.accessoryNew).toBe(1);
+  });
+
+  it("scores spelling variants of one exercise as repeated", () => {
+    const score = scoreProgramVariety({
+      previousWeeks: [week(ex("Face Pulls"), ex("Pull-Up"), ex("Leg Raise"))],
+      nextWeeks: [week(ex("face pull"), ex("Pull Ups"), ex("LEG  RAISE"))],
+      mainLifts: [],
+    });
+    expect(score.newExercises).toEqual([]);
+    expect(score.repeatedExercises).toEqual(["face pull", "LEG  RAISE", "Pull Ups"]);
   });
 
   it("keeps main lifts out of the accessory share and reports kept and dropped ones", () => {
