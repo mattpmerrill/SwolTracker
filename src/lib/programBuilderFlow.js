@@ -65,6 +65,7 @@ function fromCycle(cycle, workoutProgram) {
     // The program's real length, which can be more than the weeks that are in memory.
     weekCount: cycle.weekCount,
     cycleId: cycle.id,
+    range: null,
   }
 }
 
@@ -77,7 +78,9 @@ function fromCycle(cycle, workoutProgram) {
  *      recently, so they win over an older program;
  *   3. otherwise the most recent cycle that ended before `startWeek`;
  *   4. otherwise null: this is a first program.
- * @returns {{ name: string, goal: string, weeks: object[], weekCount: number, cycleId: string|null } | null}
+ * `range` is set only for the neutral name: the run of weeks a review of it covers (null for a program).
+ * @returns {{ name: string, goal: string, weeks: object[], weekCount: number, cycleId: string|null,
+ *   range: { startWeek: number, weekCount: number } | null } | null}
  */
 export function resolvePreviousProgram({ cycle = null, cycles = [], workoutProgram, startWeek }) {
   if (cycle) return fromCycle(cycle, workoutProgram)
@@ -102,6 +105,8 @@ export function resolvePreviousProgram({ cycle = null, cycles = [], workoutProgr
     weeks: planned.map((week) => workoutProgram[week]),
     weekCount: planned.length,
     cycleId: null,
+    // The weeks a review of these has to cover: from the first to the last, skipped weeks included.
+    range: { startWeek: planned[0], weekCount: planned[planned.length - 1] - planned[0] + 1 },
   }
 }
 
@@ -170,6 +175,20 @@ export function buildGenerationContext({ profile, profiles, equipment, previousP
 }
 
 /**
+ * The words for the review the builder reads itself: of the last program, or, when the lifter's last
+ * weeks were planned one at a time, of those weeks ("Review of your last 4 weeks").
+ * @param {{ weekCount: number } | null} [range] the run of weeks reviewed; null for a program
+ * @returns {{ label: string, reading: string }}
+ */
+export function describeReviewSource(range = null) {
+  if (!Number.isInteger(range?.weekCount) || range.weekCount < 1) {
+    return { label: 'Review of your last program', reading: 'Reading your last program...' }
+  }
+  const span = range.weekCount === 1 ? 'week' : `${range.weekCount} weeks`
+  return { label: `Review of your last ${span}`, reading: `Reading your last ${span}...` }
+}
+
+/**
  * What "What the coach will use" lists: every input that goes to the model, each as one line, and
  * the two the lifter can fix (goals, training days) flagged when they are missing.
  * @param {object} args
@@ -177,9 +196,11 @@ export function buildGenerationContext({ profile, profiles, equipment, previousP
  * @param {'profile'|'previous_program'|'none'} args.trainingDaysSource
  * @param {'loading'|'ready'|'failed'} args.insightsStatus
  * @param {'none'|'loading'|'ready'|'failed'} [args.reviewStatus] the builder's own read of the last program's review
+ * @param {{ weekCount: number } | null} [args.reviewRange] set when that review is of recent weeks in no program
  * @returns {Array<{ key: string, label: string, value: string, missing?: boolean }>}
  */
-export function describeCoachInputs({ context, trainingDaysSource, insightsStatus, reviewStatus = 'none' }) {
+export function describeCoachInputs({ context, trainingDaysSource, insightsStatus, reviewStatus = 'none', reviewRange = null }) {
+  const source = describeReviewSource(reviewRange)
   const liftCount = new Set(context.athletes.flatMap((athlete) => Object.keys(athlete.maxes))).size
   const recommendations = context.overloadRecommendations.length
   const insightsText = {
@@ -206,9 +227,9 @@ export function describeCoachInputs({ context, trainingDaysSource, insightsStatu
     },
     {
       key: 'review',
-      label: 'Review of your last program',
+      label: source.label,
       value: {
-        loading: 'Reading your last program...',
+        loading: source.reading,
         failed: 'Could not be read, so the program is written without it',
       }[reviewStatus] ?? (context.reviewLines.length > 0 ? plural(context.reviewLines.length, 'line') : 'None (not opened from a review)'),
     },

@@ -210,7 +210,7 @@ export function SetupFooter({ builder }) {
   const whyDisabledId = useId();
   const reading = [
     state.insights.status === 'loading' && 'Reading your recent training...',
-    state.review.status === 'loading' && 'Reading your last program...',
+    state.review.status === 'loading' && builder.reviewReading,
   ].find(Boolean);
   const blocked = Object.keys(problems).length > 0 || Boolean(reading);
   const whyBlocked = reading || problems.goal || problems.notes || '';

@@ -13,6 +13,17 @@ One bullet per item, added as they land.
   cycle is used as before, and a cycle the caller names (the review sheet, "Program complete") still
   wins over everything. Weeks with only rest days are skipped; a week at or after the start week
   never counts.
+- **The model gets a review of those weeks.** When the builder opens with no named program and the
+  previous program is the neutral recent weeks, `loadReview` reads a review for exactly that run of
+  weeks (first to last picked week) with the review sheet's own read and model (`reviewReadArgs`,
+  `db.getProgramReviewData`, `buildProgramReview`, `reviewLinesFor`). The range is given as
+  `createBuilderController({ reviewRange })` and shaped by `programFromWeekRange` (a name, the first
+  week and the length: no id, never stored, nothing written). The setup says "Review of your last 4
+  weeks: N lines" ("Reading your last 4 weeks..." while it loads; `describeReviewSource`); Write waits
+  for it like for the recent-training read, and a failed read is logged and only costs the review.
+  The review lines open with "Last program: Your recent training." (the same neutral name the previous
+  program carries). One more bounded read when the builder opens; nothing at app start. A program the
+  caller names still gets its own review, and the review sheet is unchanged.
 
 **Builder polish after the first real run (2026-11-29, branch fix/p3-builder-polish, task P3-POLISH; not
 merged, nothing pushed).** Five defects the first real run showed; one bullet each, added as they land.

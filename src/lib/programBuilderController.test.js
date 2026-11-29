@@ -12,7 +12,7 @@ const PREVIOUS = { name: 'Autumn Base Block', goal: 'build a base', weeks: makeC
 const PROFILE = { id: 'u1', name: 'Zelda Quill', fitness_goals: ['strength'], workout_days: ['Monday', 'Wednesday', 'Friday'] }
 const BUNDLE = { history: { summary: 'Completed 11 of 16 sessions.' }, overload: { recommendations: [{ message: 'Bench Press: ready to increase by 5 lb' }] } }
 
-function harness({ script, weekCount = 4, previousProgram = PREVIOUS, inputs = {}, dbOverrides = {}, brief, reviewCycle = null } = {}) {
+function harness({ script, weekCount = 4, previousProgram = PREVIOUS, inputs = {}, dbOverrides = {}, brief, reviewCycle = null, reviewRange = null } = {}) {
   const model = scriptedLlm(script, { weekCount })
   const signals = []
   const generateWithLlm = vi.fn(async (_provider, systemPrompt, userPrompt, requestType, _db, _userId, signal) => {
@@ -48,6 +48,7 @@ function harness({ script, weekCount = 4, previousProgram = PREVIOUS, inputs = {
     onChange: (state) => states.push(state),
     getInputs: () => current,
     reviewCycle,
+    reviewRange,
     deps: { db, generateWithLlm, logError, afterSave },
   })
   controller.attach()
@@ -592,5 +593,66 @@ describe('the review of the program that just ended', () => {
     expect(none.controller.start()).toBe(false) // still waiting for the insights only
     await none.controller.loadInsights()
     expect(none.controller.start()).not.toBe(false)
+  })
+})
+
+// An owner whose weeks were planned one at a time has no program to review. The builder reviews the weeks
+// it hands the model as "the previous program" with the same read and the same model, given as a range.
+describe('the review of recent weeks that belong to no program', () => {
+  const RANGE = { name: 'Your recent training', startWeek: 4, weekCount: 4 }
+  const trainingWeek = () => Object.fromEntries(['Monday', 'Wednesday', 'Friday'].map((day) => [day, { focus: 'Train', exercises: [{ name: 'Bench Press', sets: 3, reps: '5' }] }]))
+  const DATA = {
+    weeks: [4, 5, 6, 7].map((week) => ({ week_number: week, completed_days: ['Monday', 'Wednesday', 'Friday'], missed_days: [], sets: [] })),
+    maxes: {}, maxRows: [], baselineMaxRows: [], blockScores: [], truncated: false,
+  }
+  const options = (extra = {}) => ({
+    reviewRange: RANGE,
+    inputs: { reviewLines: [], workoutProgram: { 4: trainingWeek(), 5: trainingWeek(), 6: trainingWeek(), 7: trainingWeek() } },
+    dbOverrides: { getProgramReviewData: vi.fn(async () => DATA) },
+    ...extra,
+  })
+
+  it('reads exactly those weeks once, holds the request for it, and puts its lines in the prompt', async () => {
+    const h = harness(options())
+    expect(h.state().review.status).toBe('loading')
+    await h.controller.loadInsights()
+    expect(h.controller.start()).toBe(false)
+
+    await h.controller.loadReview()
+    await h.controller.loadReview()
+    expect(h.db.getProgramReviewData).toHaveBeenCalledTimes(1)
+    expect(h.db.getProgramReviewData).toHaveBeenCalledWith('u1', 'g1', expect.objectContaining({ fromWeek: 4, toWeek: 7 }))
+    expect(h.state().review.lines[0]).toBe('Last program: Your recent training.')
+
+    await h.controller.start()
+    const prompt = h.model.calls[0].userPrompt
+    expect(prompt).toContain('Last program: Your recent training.')
+    expect(prompt).toContain('12 of 12 planned sessions done')
+    expect(prompt).not.toContain('No review available.')
+  })
+
+  it('costs only the review when the read fails', async () => {
+    const h = harness(options({ dbOverrides: { getProgramReviewData: vi.fn(async () => { throw new Error('network') }) } }))
+    await h.controller.loadInsights()
+    await h.controller.loadReview()
+    expect(h.state().review).toEqual({ status: 'failed', lines: [] })
+    expect(h.logError).toHaveBeenCalled()
+    await h.controller.start()
+    expect(h.state().phase).toBe(PHASE.PREVIEW)
+    expect(h.model.calls[0].userPrompt).toContain('No review available.')
+  })
+
+  it('writes nothing: it only reads', async () => {
+    const h = harness(options())
+    await h.controller.loadInsights()
+    await h.controller.loadReview()
+    expect(h.db.createProgramCycle).not.toHaveBeenCalled()
+  })
+
+  it('reviews a named program instead of the range when both are given', async () => {
+    const named = harness(options({ reviewCycle: { id: 'c0', name: 'Named', goal: '', startWeek: 4, weekCount: 4 } }))
+    await named.controller.loadReview()
+    expect(named.db.getProgramReviewData).toHaveBeenCalledTimes(1)
+    expect(named.state().review.lines[0]).toBe('Last program: Named.')
   })
 })

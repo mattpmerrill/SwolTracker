@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgramReview, deriveMaxChanges, describeReviewHeader, programDateBounds, programReviewRange, reviewLinesFor, reviewReadArgs } from './programReview';
+import { buildProgramReview, deriveMaxChanges, describeReviewHeader, programDateBounds, programFromWeekRange, programReviewRange, reviewLinesFor, reviewReadArgs } from './programReview';
 
 const START = '2026-10-05'; // a Monday: week 1 is Oct 5 - 11, week 4 ends Sun Nov 1
 const cycle = (overrides = {}) => ({
@@ -392,5 +392,27 @@ describe('reviewReadArgs', () => {
 
   it('has no dates when the program start is unknown', () => {
     expect(reviewReadArgs({ cycle: cycle(), programStartDate: null, actualCurrentWeek: 6 })).toEqual({ fromWeek: 1, toWeek: 4, fromDate: null, toDate: null });
+  });
+});
+
+// Weeks planned one at a time belong to no program, but the builder still reviews them with the same
+// read and model. The run of weeks stands in for a program: it is never stored and has no id.
+describe('a review of a run of weeks that is not a program', () => {
+  const recent = programFromWeekRange({ name: 'Your recent training', startWeek: 2, weekCount: 3 });
+
+  it('carries only what a review reads: a name, no goal, the first week and the length', () => {
+    expect(recent).toEqual({ name: 'Your recent training', goal: null, startWeek: 2, weekCount: 3 });
+    expect(recent).not.toHaveProperty('id');
+  });
+
+  it('is read for exactly those weeks and the dates they span', () => {
+    expect(reviewReadArgs({ cycle: recent, programStartDate: START, actualCurrentWeek: 6 })).toEqual({ fromWeek: 2, toWeek: 4, ...programDateBounds(START, 2, 4) });
+  });
+
+  it('counts only those weeks and writes the lines the prompt takes', () => {
+    const model = buildProgramReview({ cycle: recent, data: fullData(), workoutProgram, programStartDate: START, actualCurrentWeek: 6 });
+    expect(model.weeks.map((entry) => entry.week)).toEqual([2, 3, 4]);
+    expect(model.sessions).toEqual({ planned: 9, done: 5, skipped: 2, unaccounted: 2, adherencePct: 56 });
+    expect(reviewLinesFor(model).slice(0, 2)).toEqual(['Last program: Your recent training.', '5 of 9 planned sessions done, 2 skipped.']);
   });
 });

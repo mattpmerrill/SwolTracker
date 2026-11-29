@@ -76,6 +76,16 @@ export function programDateBounds(programStartDate, fromWeek, toWeek) {
 }
 
 /**
+ * A run of weeks that belong to no program (planned one at a time), shaped as far as a review
+ * needs: a name, the first week and the length. Not a ProgramCycle: it has no id, is never stored
+ * and never reaches a cycle list. The review reads and counts it like a program, so the next-program
+ * builder can review what the lifter trained most recently.
+ */
+export function programFromWeekRange({ name, startWeek, weekCount }) {
+  return { name, goal: null, startWeek, weekCount };
+}
+
+/**
  * The arguments of `db.getProgramReviewData` for one program: the weeks its review covers and the
  * dates they span. One owner, so the review sheet and the next-program builder (which feeds a
  * review to the model) read the same rows.

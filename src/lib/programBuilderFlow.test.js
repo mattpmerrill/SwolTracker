@@ -161,6 +161,17 @@ describe('resolvePreviousProgram: weeks in no program after the last program', (
     })
   })
 
+  // The builder reads a review for exactly the weeks that were handed to the model.
+  it('says which run of weeks the neutral previous program covers, and none for a program', () => {
+    const neutral = resolvePreviousProgram({ cycles: [ended], workoutProgram: tagged(range(1, 12)), startWeek: 13 })
+    expect(neutral.range).toEqual({ startWeek: 9, weekCount: 4 })
+    // weeks 6 and 8 are the only planned ones: the span between them is the range read
+    const gap = resolvePreviousProgram({ cycles: [ended], workoutProgram: { ...tagged([1, 2, 3, 4, 6, 8]), ...tagged([5, 7], rest) }, startWeek: 9 })
+    expect(gap.range).toEqual({ startWeek: 6, weekCount: 3 })
+    expect(resolvePreviousProgram({ cycles: [ended], workoutProgram: tagged(range(1, 4)), startWeek: 5 }).range).toBeNull()
+    expect(resolvePreviousProgram({ cycle: ended, cycles: [ended], workoutProgram: tagged(range(1, 12)), startWeek: 13 }).range).toBeNull()
+  })
+
   it('never reaches back past the program into the weeks before it', () => {
     const workoutProgram = tagged(range(1, 14))
     const previous = resolvePreviousProgram({ cycles: [cycle({ id: 'mid', startWeek: 5, weekCount: 4 })], workoutProgram, startWeek: 11 })
@@ -275,6 +286,23 @@ describe('describeCoachInputs', () => {
     const derived = byKey(describeCoachInputs({ context, trainingDaysSource: 'previous_program', insightsStatus: 'loading' }))
     expect(derived.days.value).toBe('Mon, Fri (from your last program)')
     expect(derived.history.value).toMatch(/Reading/)
+  })
+
+  // The builder read the weeks the lifter trained in no program, so it says so instead of "last program".
+  it('names the weeks it reviewed when the review is of recent weeks, not of a program', () => {
+    const bare = buildGenerationContext({ profile: { name: 'Z' }, profiles: {}, equipment: [], previousProgram: null, insights: null, reviewLines: [] })
+    const withLines = { ...bare, reviewLines: ['a', 'b', 'c', 'd'] }
+    const range = { startWeek: 9, weekCount: 4 }
+    const ready = byKey(describeCoachInputs({ context: withLines, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'ready', reviewRange: range }))
+    expect(ready.review).toMatchObject({ label: 'Review of your last 4 weeks', value: '4 lines' })
+    const reading = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'loading', reviewRange: range }))
+    expect(reading.review.value).toBe('Reading your last 4 weeks...')
+    const unread = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'failed', reviewRange: range }))
+    expect(unread.review).toMatchObject({ label: 'Review of your last 4 weeks', value: 'Could not be read, so the program is written without it' })
+    const one = byKey(describeCoachInputs({ context: withLines, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'ready', reviewRange: { startWeek: 9, weekCount: 1 } }))
+    expect(one.review.label).toBe('Review of your last week')
+    // a review of a program keeps its old words
+    expect(byKey(describeCoachInputs({ context: withLines, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'ready' })).review.label).toBe('Review of your last program')
   })
 })
 
