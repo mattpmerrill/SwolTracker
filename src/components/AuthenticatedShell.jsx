@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { useToast } from './Toast';
 import { useAdmin } from '../hooks/useAdmin';
@@ -33,7 +33,7 @@ import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStren
  */
 export default function AuthenticatedShell({ authUser, signOut, bundle }) {
   const toast = useToast();
-  const { pending: pendingSync, online: syncOnline } = useOfflineSync({ toast });
+  const { pending: pendingSync, online: syncOnline, blocked: syncBlocked } = useOfflineSync({ toast });
   const { isAdmin, adminChecked, checkAdmin } = useAdmin(authUser);
   const {
     activeTab,
@@ -262,6 +262,12 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
   }, [showAdmin, isAdmin, adminChecked, closeAdmin]);
 
   const user = profiles[currentUser];
+  // buildStrengthTrends walks the whole exercise log; keep it off the render
+  // path of every unrelated shell update.
+  const strengthTrends = useMemo(
+    () => buildStrengthTrends(exerciseLog, user?.id, user?.maxes),
+    [exerciseLog, user?.id, user?.maxes],
+  );
 
   useEffect(() => {
     if (activeTab === 'buddies' && user?.acceptedNotifications?.length > 0) {
@@ -291,7 +297,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
         coachUnread={agentChat.hasUnread}
         onCoachClick={agentChat.open}
       />
-      <OfflineSyncBanner pending={pendingSync} online={syncOnline} />
+      <OfflineSyncBanner pending={pendingSync} online={syncOnline} blocked={syncBlocked} />
       <PwaInstallHint />
 
       <main className="px-5 py-6">
@@ -309,6 +315,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             groupMembers,
             gymId,
             exerciseLogSize: Object.keys(exerciseLog).length,
+            completedWorkoutCount: totalCompletedWorkouts,
             onPreviousWeek: goToPreviousWeek,
             onNextWeek: goToNextWeek,
             onDayChange: setCurrentDay,
@@ -358,7 +365,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
           }}
           progressProps={{
             user,
-            strengthTrends: buildStrengthTrends(exerciseLog, user?.id, user?.maxes),
+            strengthTrends,
             totalCompletedWorkouts: getTotalCompletedWorkouts(user?.id),
             weeksProgrammed: Object.keys(workoutProgram).length,
           }}

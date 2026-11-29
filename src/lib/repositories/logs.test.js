@@ -125,4 +125,30 @@ describe('logsRepo', () => {
     expect(gteCall?.[2]).toEqual(['week_number', 10]);
     expect(lteCall).toBeUndefined();
   });
+
+  it('getRecentWorkoutLogs selects only the columns it uses, bounds the rows, and groups by session', async () => {
+    const sb = createMockSupabase();
+    sb.respond('workout_logs', 'list', {
+      data: [
+        { week_number: 3, day_name: 'Friday', completed_at: '2026-11-27T10:00:00Z', exercise_name: 'Squat', prescribed_weight: 225, prescribed_reps: 5, actual_weight: 225, actual_reps: 5 },
+        { week_number: 3, day_name: 'Friday', completed_at: '2026-11-27T10:05:00Z', exercise_name: 'Squat', prescribed_weight: 225, prescribed_reps: 5, actual_weight: 225, actual_reps: 4 },
+        { week_number: 3, day_name: 'Wednesday', completed_at: '2026-11-25T10:00:00Z', exercise_name: 'Bench', prescribed_weight: 185, prescribed_reps: 8, actual_weight: 185, actual_reps: 8 },
+      ],
+      error: null,
+    });
+    const repo = createLogsRepo(sb);
+
+    const sessions = await repo.getRecentWorkoutLogs('u1', 1);
+
+    const select = sb.calls.find(([t, m]) => t === 'workout_logs' && m === 'select');
+    expect(select?.[2]?.[0]).toBe('week_number, day_name, completed_at, exercise_name, prescribed_weight, prescribed_reps, actual_weight, actual_reps');
+    const limit = sb.calls.find(([t, m]) => t === 'workout_logs' && m === 'limit');
+    expect(limit?.[2]).toEqual([75]);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({ week_number: 3, day_name: 'Friday' });
+    expect(sessions[0].exercises).toHaveLength(2);
+    expect(sessions[0].exercises[1]).toEqual({
+      exercise_name: 'Squat', prescribed_weight: 225, prescribed_reps: 5, actual_weight: 225, actual_reps: 4,
+    });
+  });
 });

@@ -1,6 +1,11 @@
 import { db } from './supabase';
 import { WRITE_TYPES } from './offlineQueue';
 
+/**
+ * Replays one queued write. The repository throws a RepositoryWriteError on failure and flushQueue
+ * decides from its kind whether the item stays queued; a falsy return only happens when there is
+ * no Supabase client, and is treated as a hard failure.
+ */
 export async function executeQueuedWrite(item) {
   const { type, payload } = item;
 
@@ -20,7 +25,7 @@ export async function executeQueuedWrite(item) {
   if (type === WRITE_TYPES.MARK_COMPLETE) {
     const missing = payload.missingSetLogs || [];
     for (const set of missing) {
-      const logged = await db.logSet(
+      await db.logSet(
         payload.userId,
         payload.gymId,
         payload.week,
@@ -30,16 +35,14 @@ export async function executeQueuedWrite(item) {
         set.exerciseName,
         set.logData,
       );
-      if (!logged) return null;
     }
     if (payload.clearMissed) {
-      const cleared = await db.clearMissedDay(
+      await db.clearMissedDay(
         payload.userId,
         payload.gymId,
         payload.week,
         payload.day,
       );
-      if (cleared === false) return null;
     }
     return db.markWorkoutComplete(
       payload.userId,
