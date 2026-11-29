@@ -71,7 +71,11 @@ change.
   (`~/Work/bot-native-sdk`), rebuild, and re-vendor. Never hand-edit the vendored files.
 - **Migrations.** New SQL goes in `migrations/0NN-name.sql` using the next number. `migrations/` is
   the source of truth; do not use `supabase/migrations/` or the root `*.sql` dumps. Apply to
-  production deliberately and say so in the PR.
+  production deliberately and say so in the PR. A new table the browser reads or writes MUST carry
+  an explicit `GRANT` to `authenticated` in the same migration (policies without a grant refuse
+  every request with 42501); a server-only table says so in a comment instead.
+  `shared/__tests__/migration-grants.test.ts` fails when a client table has no grant in any
+  migration; it reads the files, not the database.
 - **Styling.** Tailwind utility classes on the existing palette (zinc surfaces, orange and red
   accent, cyan and teal for the AI agent). A color, radius or shadow that repeats belongs in an
   `@theme` token in `src/index.css`, not as an arbitrary hex value in a component.
@@ -104,14 +108,17 @@ GitHub Actions, npm. `mobile/` (Expo) is paused and out of scope.
 | `src/lib/errorService.js` | Error categories, logging, `reportWriteFailure` |
 | `src/lib/validation.js` | Zod schemas for web forms |
 | `src/lib/llm.js` | Browser client for `/api/llm` |
+| `src/lib/programCycleState.js`, `programOverview.js`, `programWrapUp.js`, `programReview.js` | Program cycles in the app: which program a week belongs to, the overview, the finish line and the end-of-program review |
+| `src/lib/programBrief.js`, `programGeneration.js`, `programBuilder.js`, `programSchema.js` | The next-program generator: the brief, prompts (in code), the outline-then-weeks pipeline, and validation of model output |
+| `src/lib/programBuilderFlow.js`, `programBuilderState.js`, `programBuilderController.js` | The builder's flow and state, kept out of the components in `src/components/Program/` |
 | `src/lib/offlineQueue.js`, `offlineWrites.js` | Offline write queue |
 | `src/utils/` | Pure helpers; `date.js` and `e1rm.js` re-export `shared/` |
 | `api/` | Vercel functions: `llm.js`, `chad.js`, `checkin.js`, `checkin-worker.js`, `mcp.js`, `mcp/*`, `push.js`, `cron/reminders.js`; `_*.js` are helpers |
 | `worker/` | Standalone Temporal worker for Chad's weekly check-in (not deployed to Vercel); see its README |
 | `mcp/src/tools/` | MCP tool bodies by family: queries, actions, context, generation, coaching, natural-language, onboarding |
-| `mcp/src/sdk-adapter.ts` | Registers the 44 tools with names, schemas, categories and scopes |
+| `mcp/src/sdk-adapter.ts` | Registers the 45 tools with names, schemas, categories and scopes |
 | `mcp/src/__tests__/` | MCP contract, scope, IDOR, OpenAPI and skill tests |
-| `shared/` | Pure logic used by web and MCP: week math, exercises, estimated 1RM |
+| `shared/` | Pure logic used by web and MCP: week math, exercises, estimated 1RM, program cycles, program variety |
 | `vendor/bot-native-sdk/` | Vendored SDK build; see the rule above |
 | `migrations/` | Numbered SQL, source of truth for the schema |
 | `public/` | PWA manifest, icons, service worker |
@@ -157,7 +164,7 @@ GitHub Actions, npm. `mobile/` (Expo) is paused and out of scope.
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Vitest, all suites (web, `api/`, `mcp/src`, `shared/`) |
 | `npm run test:watch` | Vitest in watch mode |
-| `npm run lint` | ESLint on `src` and `api` (0 errors required; 17 known warnings) |
+| `npm run lint` | ESLint on `src` and `api` (0 errors required; 12 known warnings) |
 | `npm run knip` | Unused files, exports and dependencies |
 | `cd mcp && npm run build` | Compile `mcp/` and `shared/` to `mcp/dist/` (functions import this) |
 | `cd mcp && npm run dev` | `tsc --watch` |
