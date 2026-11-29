@@ -62,6 +62,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
     actualCurrentWeek,
     programCycles,
     programCyclesLoaded,
+    applyProgramCycles,
     addEquipment,
     removeEquipment,
     goToPreviousWeek,
@@ -169,8 +170,8 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
   const agentChat = useAgentChat({ currentUser, toast });
   // Members read the leader's program, so a refresh after a Chad edit must too.
   const programGymId = groupRole === 'member' && leaderGymId ? leaderGymId : gymId;
-  const chadChat = useChadChat({ currentUser, programGymId, setWorkoutProgram, toast });
-  const checkin = useCheckin({ currentUser, programGymId, setWorkoutProgram, toast, enabled: !CHECKIN_SHELVED });
+  const chadChat = useChadChat({ currentUser, programGymId, setWorkoutProgram, applyProgramCycles, toast });
+  const checkin = useCheckin({ currentUser, programGymId, setWorkoutProgram, applyProgramCycles, toast, enabled: !CHECKIN_SHELVED });
 
   // A check-in push opens /workout?checkin=<id> (or ?offer=<id>): refresh, ask the card to scroll
   // into view, and clear the param so a reload or a back tap does not replay it. Navigating to the
@@ -203,6 +204,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
     setGroupRole,
     setLeaderGymId,
     setWorkoutProgram,
+    applyProgramCycles,
     groupMembers,
     setGroupMembers,
     setBuddiesSearch,

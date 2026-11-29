@@ -6,7 +6,8 @@ vi.mock('react', async () => (await import('../test/hookHarness.js')).fakeReact)
 const db = vi.hoisted(() => ({}));
 vi.mock('../lib/supabase', () => ({ db }));
 
-import { resolveProgramCycles, useAppBootstrap } from './useAppBootstrap';
+import { useAppBootstrap } from './useAppBootstrap';
+import { resolveProgramCycles } from '../lib/programCycleState';
 
 const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 const authUser = { id: 'u1', email: 'a@x.com', user_metadata: {} };

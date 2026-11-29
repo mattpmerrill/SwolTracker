@@ -52,7 +52,7 @@ function clearSaved(userId) {
  * The shell mounts this once per signed-in user, so the saved chat is read
  * once on mount rather than re-hydrated when the user changes.
  */
-export function useChadChat({ currentUser, programGymId, setWorkoutProgram, toast }) {
+export function useChadChat({ currentUser, programGymId, setWorkoutProgram, applyProgramCycles, toast }) {
   const [isOpen, setIsOpen] = useState(false);
   // One read on mount, shared by both initializers.
   const [saved] = useState(() => loadSaved(currentUser));
@@ -87,7 +87,7 @@ export function useChadChat({ currentUser, programGymId, setWorkoutProgram, toas
   }), [currentUser, toast]);
 
   const refreshProgram = useCallback(async () => {
-    if (await reloadProgram({ programGymId, setWorkoutProgram })) {
+    if (await reloadProgram({ programGymId, setWorkoutProgram, applyProgramCycles })) {
       toast.success('Workout updated');
       return;
     }
@@ -101,7 +101,7 @@ export function useChadChat({ currentUser, programGymId, setWorkoutProgram, toas
       userMessage: 'Chad updated your workout, but it did not refresh. Reload to see it.',
       errorType: 'load_failed',
     });
-  }, [programGymId, setWorkoutProgram, toast, currentUser]);
+  }, [programGymId, setWorkoutProgram, applyProgramCycles, toast, currentUser]);
 
   const applyResponse = useCallback(async (response) => {
     if (response.reply) {
