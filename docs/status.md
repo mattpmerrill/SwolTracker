@@ -32,6 +32,16 @@ merged, nothing pushed).** Five defects the first real run showed; one bullet ea
   else the next training day of that week, else the first. The hook sets the week and the day
   (`setCurrentDay` is now passed from `AuthenticatedShell`). A program further away does not move the
   lifter.
+- **"Program complete" feeds the review to the next program.** Opened from that state the setup said
+  "Review of your last program: None (not opened from a review)" and the model got no review. The
+  builder now reads the review of the program that ended when it opens, only for a request that came
+  with a program but no review (`createBuilderController({ reviewCycle })`, `loadReview`): the same
+  `db.getProgramReviewData` read (arguments from `reviewReadArgs`, now also used by the review sheet's
+  hook) and the same `buildProgramReview` + `reviewLinesFor`. Like the recent-training read, Write
+  waits for it ("Reading your last program..."); a failed read is logged and the program is written
+  without a review, which the setup says. The wrap-up card has no plan button of its own (it opens the
+  review, whose button already passes the lines), so it had no gap. An extra read of the review data
+  happens when the builder opens from "Program complete" (one bounded read; nothing at app start).
 
 **The next-program builder (Phase 3, 2026-11-28, branch feat/p3-builder, tasks P3-BUILDER and
 P3-BUILDER-FINISH; not merged, nothing pushed).** Design: the "Next-program generation" and "The

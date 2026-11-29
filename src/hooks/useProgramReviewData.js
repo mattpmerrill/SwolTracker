@@ -4,8 +4,7 @@ import { ErrorCategory, ErrorSeverity, logError } from '../lib/errorService';
 import {
   buildProgramReview,
   describeReviewHeader,
-  programDateBounds,
-  programReviewRange,
+  reviewReadArgs,
 } from '../lib/programReview';
 import { describeReviewActions, shouldMarkReviewed } from '../lib/programWrapUp';
 
@@ -34,16 +33,10 @@ export function useProgramReviewData({
   applyProgramCycles,
 }) {
   const { startWeek, weekCount } = cycle;
-  const { fromWeek, toWeek } = useMemo(
-    () => programReviewRange({ startWeek, weekCount, actualCurrentWeek }),
-    [startWeek, weekCount, actualCurrentWeek],
+  const { fromWeek, toWeek, fromDate, toDate } = useMemo(
+    () => reviewReadArgs({ cycle: { startWeek, weekCount }, programStartDate, actualCurrentWeek }),
+    [startWeek, weekCount, programStartDate, actualCurrentWeek],
   );
-  const bounds = useMemo(
-    () => programDateBounds(programStartDate, fromWeek, toWeek),
-    [programStartDate, fromWeek, toWeek],
-  );
-  const fromDate = bounds?.fromDate ?? null;
-  const toDate = bounds?.toDate ?? null;
 
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState({ scope: null, status: REVIEW_STATUS.LOADING, data: null });

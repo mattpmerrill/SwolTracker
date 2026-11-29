@@ -191,6 +191,12 @@ describe('describeCoachInputs', () => {
     expect(items.review.value).toMatch(/not opened from a review/);
     expect(items.history.value).toMatch(/without it/)
 
+    // the review of the program that ended is read when the builder opens
+    const reading = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'loading' }))
+    expect(reading.review.value).toBe('Reading your last program...')
+    const unread = byKey(describeCoachInputs({ context: bare, trainingDaysSource: 'none', insightsStatus: 'ready', reviewStatus: 'failed' }))
+    expect(unread.review.value).toMatch(/without it/)
+
     const derived = byKey(describeCoachInputs({ context, trainingDaysSource: 'previous_program', insightsStatus: 'loading' }))
     expect(derived.days.value).toBe('Mon, Fri (from your last program)')
     expect(derived.history.value).toMatch(/Reading/)

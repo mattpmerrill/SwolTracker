@@ -31,7 +31,7 @@ export const PHASE = Object.freeze({
 
 const NO_PROGRESS = Object.freeze({ event: null, programName: '' })
 
-export function initialState(brief) {
+export function initialState(brief, { review = 'none' } = {}) {
   return {
     phase: PHASE.SETUP,
     brief,
@@ -54,6 +54,9 @@ export function initialState(brief) {
     // The recent-training read the prompt uses. The request waits for it to settle; a failed read does
     // not block the program, which is then written without that history (and the screen says so).
     insights: { status: 'loading', bundle: null },
+    // The review of the program this one follows, when the builder has to read it itself ('none' when it
+    // came with the request, or there is nothing to review). Same rule as the insights.
+    review: { status: review, lines: [] },
   }
 }
 
@@ -255,6 +258,12 @@ export function builderReducer(state, action) {
 
     case 'INSIGHTS_FAILED':
       return { ...state, insights: { status: 'failed', bundle: null } }
+
+    case 'REVIEW_LOADED':
+      return { ...state, review: { status: 'ready', lines: action.lines } }
+
+    case 'REVIEW_FAILED':
+      return { ...state, review: { status: 'failed', lines: [] } }
 
     case 'ASK_DISCARD':
       return { ...state, askDiscard: true }

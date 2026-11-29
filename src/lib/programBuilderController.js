@@ -5,10 +5,12 @@ import {
   changeBrief,
   describeBriefProblems,
   describeTargetRange,
+  effectiveReviewLines,
   resumeFrom,
   withRedoneWeek,
 } from './programBuilderFlow'
 import { builderReducer, initialState, PHASE } from './programBuilderState'
+import { buildProgramReview, reviewLinesFor, reviewReadArgs } from './programReview'
 
 /**
  * The effects of the next-program builder, as one plain object with no React in it: it owns the
@@ -22,16 +24,19 @@ import { builderReducer, initialState, PHASE } from './programBuilderState'
  *
  * @param {object} args
  * @param {object} args.brief the request to start from (defaultBriefFor)
+ * @param {object|null} [args.reviewCycle] the program that just ended when the request did not come with its
+ *   review ("Program complete"): `loadReview` reads and summarizes it with the review sheet's own read and model
  * @param {(state: object) => void} args.onChange called with every new state
  * @param {() => object} args.getInputs the lifter's data as it is now: `{ userId, gymId, profile, profiles,
  *   equipment, previousProgram, reviewLines, workoutProgram, cycles, actualCurrentWeek, programStartDate }`
  * @param {object} args.deps `db`, `generateWithLlm`, `logError`, `afterSave({ cycle, brief, program })`
  *   (reload the program, show the week, toast: the app's business, not the flow's)
  */
-export function createBuilderController({ brief, onChange, getInputs, deps }) {
-  let state = initialState(brief)
+export function createBuilderController({ brief, reviewCycle = null, onChange, getInputs, deps }) {
+  let state = initialState(brief, { review: reviewCycle ? 'loading' : 'none' })
   let attached = false
   let insightsRequested = false
+  let reviewRequested = false
   // The context the program on screen was written from; "redo this week" and the checks reuse it.
   let runContext = null
   let runAbort = null
@@ -70,7 +75,7 @@ export function createBuilderController({ brief, onChange, getInputs, deps }) {
       equipment: inputs.equipment,
       previousProgram: inputs.previousProgram,
       insights: state.insights.bundle,
-      reviewLines: inputs.reviewLines,
+      reviewLines: effectiveReviewLines({ given: inputs.reviewLines, review: state.review }),
     })
   }
 
@@ -157,14 +162,34 @@ export function createBuilderController({ brief, onChange, getInputs, deps }) {
       }
     },
 
+    /**
+     * Read the review of the program that just ended, once, for the prompt. The request waits for it; a
+     * failed read only costs the review. Not at app start: it runs when the builder opens, and only
+     * for a request that did not come with a review.
+     */
+    async loadReview() {
+      if (!reviewCycle || reviewRequested) return
+      reviewRequested = true
+      const { userId, gymId, workoutProgram, programStartDate, actualCurrentWeek } = getInputs()
+      try {
+        const data = await deps.db.getProgramReviewData(userId, gymId, reviewReadArgs({ cycle: reviewCycle, programStartDate, actualCurrentWeek }))
+        if (!data) throw new Error('The review data could not be read')
+        const review = buildProgramReview({ cycle: reviewCycle, data, workoutProgram, programStartDate, actualCurrentWeek })
+        dispatch({ type: 'REVIEW_LOADED', lines: reviewLinesFor(review) })
+      } catch (error) {
+        report('loadReview', error?.message || 'program review failed', error, {}, ErrorCategory.DATABASE)
+        dispatch({ type: 'REVIEW_FAILED' })
+      }
+    },
+
     editBrief(patch) {
       const { previousProgram } = getInputs()
       dispatch({ type: 'EDIT_BRIEF', brief: changeBrief(state.brief, patch, previousProgram) })
     },
 
-    /** "Write my program". Refused (nothing sent) while the request has problems or history is loading. */
+    /** "Write my program". Refused (nothing sent) while the request has problems or history or the review is loading. */
     start() {
-      if (state.insights.status === 'loading') return false
+      if (state.insights.status === 'loading' || state.review.status === 'loading') return false
       if (Object.keys(describeBriefProblems(state.brief, getInputs().previousProgram)).length > 0) return false
       if (state.phase !== PHASE.SETUP && state.phase !== PHASE.CANCELLED) return false
       dispatch({ type: 'START' })

@@ -10,6 +10,7 @@ import {
   describeBriefProblems,
   describeCoachInputs,
   describeStartChoice,
+  effectiveReviewLines,
   resolvePreviousProgram,
   resolveTrainingDays,
   savedMessage,
@@ -74,6 +75,8 @@ export function useProgramBuilder({
   if (!controllerRef.current) {
     controllerRef.current = createBuilderController({
       brief: defaultBriefFor({ entry, previousProgram, startChoice }),
+      // "Program complete" opens the builder with the program that ended but without its review: read it here.
+      reviewCycle: entry.review ? null : entry.cycle ?? null,
       onChange: (next) => setState(next),
       getInputs: () => inputsRef.current,
       deps: {
@@ -101,19 +104,20 @@ export function useProgramBuilder({
   useEffect(() => {
     controller.attach()
     controller.loadInsights()
+    controller.loadReview()
     return () => controller.detach()
   }, [controller])
 
   const current = state ?? controller.getState()
 
   const context = useMemo(
-    () => buildGenerationContext({ profile, profiles, equipment, previousProgram, insights: current.insights.bundle, reviewLines }),
-    [profile, profiles, equipment, previousProgram, current.insights.bundle, reviewLines],
+    () => buildGenerationContext({ profile, profiles, equipment, previousProgram, insights: current.insights.bundle, reviewLines: effectiveReviewLines({ given: reviewLines, review: current.review }) }),
+    [profile, profiles, equipment, previousProgram, current.insights.bundle, reviewLines, current.review],
   )
   const trainingDaysSource = resolveTrainingDays({ profile, previousProgram }).source
   const coachInputs = useMemo(
-    () => describeCoachInputs({ context, trainingDaysSource, insightsStatus: current.insights.status }),
-    [context, trainingDaysSource, current.insights.status],
+    () => describeCoachInputs({ context, trainingDaysSource, insightsStatus: current.insights.status, reviewStatus: current.review.status }),
+    [context, trainingDaysSource, current.insights.status, current.review.status],
   )
   const problems = useMemo(() => describeBriefProblems(current.brief, previousProgram), [current.brief, previousProgram])
 

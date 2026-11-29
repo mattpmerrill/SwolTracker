@@ -208,8 +208,12 @@ export default function SetupScreen({ builder, programStartDate, headingRef, onO
 export function SetupFooter({ builder }) {
   const { state, problems, actions } = builder;
   const whyDisabledId = useId();
-  const blocked = Object.keys(problems).length > 0 || state.insights.status === 'loading';
-  const whyBlocked = state.insights.status === 'loading' ? 'Reading your recent training...' : problems.goal || problems.notes || '';
+  const reading = [
+    state.insights.status === 'loading' && 'Reading your recent training...',
+    state.review.status === 'loading' && 'Reading your last program...',
+  ].find(Boolean);
+  const blocked = Object.keys(problems).length > 0 || Boolean(reading);
+  const whyBlocked = reading || problems.goal || problems.notes || '';
   return (
     <div>
       <button

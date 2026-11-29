@@ -137,6 +137,12 @@ export function normalizeInsights(bundle) {
 }
 
 /**
+ * The review lines the prompt carries: the ones the request came with (opened from the review), else
+ * the ones the builder read itself for the program that just ended.
+ */
+export const effectiveReviewLines = ({ given, review }) => (Array.isArray(given) && given.length > 0 ? given : review.lines)
+
+/**
  * The object `programContextSchema` takes (generateProgram validates it again). Athletes are every
  * member of the group: a percentage in the program applies to each lifter's own max.
  * `insights` is what db.getTrainingInsightsBundle returned, or null when that read failed.
@@ -168,9 +174,10 @@ export function buildGenerationContext({ profile, profiles, equipment, previousP
  * @param {object} args.context the object from buildGenerationContext
  * @param {'profile'|'previous_program'|'none'} args.trainingDaysSource
  * @param {'loading'|'ready'|'failed'} args.insightsStatus
+ * @param {'none'|'loading'|'ready'|'failed'} [args.reviewStatus] the builder's own read of the last program's review
  * @returns {Array<{ key: string, label: string, value: string, missing?: boolean }>}
  */
-export function describeCoachInputs({ context, trainingDaysSource, insightsStatus }) {
+export function describeCoachInputs({ context, trainingDaysSource, insightsStatus, reviewStatus = 'none' }) {
   const liftCount = new Set(context.athletes.flatMap((athlete) => Object.keys(athlete.maxes))).size
   const recommendations = context.overloadRecommendations.length
   const insightsText = {
@@ -198,7 +205,10 @@ export function describeCoachInputs({ context, trainingDaysSource, insightsStatu
     {
       key: 'review',
       label: 'Review of your last program',
-      value: context.reviewLines.length > 0 ? plural(context.reviewLines.length, 'line') : 'None (not opened from a review)',
+      value: {
+        loading: 'Reading your last program...',
+        failed: 'Could not be read, so the program is written without it',
+      }[reviewStatus] ?? (context.reviewLines.length > 0 ? plural(context.reviewLines.length, 'line') : 'None (not opened from a review)'),
     },
     {
       key: 'history',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgramReview, deriveMaxChanges, describeReviewHeader, programDateBounds, programReviewRange, reviewLinesFor } from './programReview';
+import { buildProgramReview, deriveMaxChanges, describeReviewHeader, programDateBounds, programReviewRange, reviewLinesFor, reviewReadArgs } from './programReview';
 
 const START = '2026-10-05'; // a Monday: week 1 is Oct 5 - 11, week 4 ends Sun Nov 1
 const cycle = (overrides = {}) => ({
@@ -377,5 +377,20 @@ describe('programReviewRange and programDateBounds', () => {
     expect(programDateBounds('not a date', 1, 4)).toBeNull();
     expect(programDateBounds(START, 4, 1)).toBeNull();
     expect(programDateBounds(START, 0, 1)).toBeNull();
+  });
+});
+
+describe('reviewReadArgs', () => {
+  // The review sheet and the next-program builder read the same rows for one program.
+  it('is the weeks the review covers and the dates they span', () => {
+    const done = reviewReadArgs({ cycle: cycle(), programStartDate: START, actualCurrentWeek: 6 });
+    expect(done).toEqual({ fromWeek: 1, toWeek: 4, ...programDateBounds(START, 1, 4) });
+    const running = reviewReadArgs({ cycle: cycle(), programStartDate: START, actualCurrentWeek: 2 });
+    expect(running).toEqual({ fromWeek: 1, toWeek: 2, ...programDateBounds(START, 1, 2) });
+    expect(done.fromDate).toEqual(expect.any(String));
+  });
+
+  it('has no dates when the program start is unknown', () => {
+    expect(reviewReadArgs({ cycle: cycle(), programStartDate: null, actualCurrentWeek: 6 })).toEqual({ fromWeek: 1, toWeek: 4, fromDate: null, toDate: null });
   });
 });

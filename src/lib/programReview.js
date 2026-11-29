@@ -76,6 +76,17 @@ export function programDateBounds(programStartDate, fromWeek, toWeek) {
 }
 
 /**
+ * The arguments of `db.getProgramReviewData` for one program: the weeks its review covers and the
+ * dates they span. One owner, so the review sheet and the next-program builder (which feeds a
+ * review to the model) read the same rows.
+ */
+export function reviewReadArgs({ cycle, programStartDate, actualCurrentWeek }) {
+  const { fromWeek, toWeek } = programReviewRange({ startWeek: cycle.startWeek, weekCount: cycle.weekCount, actualCurrentWeek });
+  const bounds = programDateBounds(programStartDate, fromWeek, toWeek);
+  return { fromWeek, toWeek, fromDate: bounds?.fromDate ?? null, toDate: bounds?.toDate ?? null };
+}
+
+/**
  * Net max changes per lift inside the program: the value before the first change (null when the
  * lift had no earlier max) and the value after the last one. A lift that ended where it started
  * is not a change.
