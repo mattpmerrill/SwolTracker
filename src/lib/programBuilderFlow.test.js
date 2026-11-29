@@ -276,6 +276,11 @@ describe('titles and dates', () => {
   it('names the screen by the length asked for', () => {
     expect(setupTitle({ weekCount: 1 })).toBe('Plan next week')
     expect(setupTitle({ weekCount: 2 })).toBe('Plan the next 2 weeks')
+    // With a start choice, a one-week title follows the selected week.
+    const choice = describeStartChoice({ entry: { startWeek: 8, weekCount: 1 }, actualCurrentWeek: 8, todayDayName: 'Monday', workoutProgram: {}, programStartDate: START })
+    expect(setupTitle({ weekCount: 1, startWeek: 8 }, choice)).toBe('Plan this week')
+    expect(setupTitle({ weekCount: 1, startWeek: 9 }, choice)).toBe('Plan next week')
+    expect(setupTitle({ weekCount: 1, startWeek: 9 }, null)).toBe('Plan next week')
     expect(setupTitle({ weekCount: 3 })).toBe('Plan your next program')
     expect(setupTitle({ weekCount: 12 })).toBe('Plan your next program')
   })

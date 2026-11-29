@@ -144,7 +144,7 @@ export default function SetupScreen({ builder, programStartDate, headingRef, onO
   return (
     <div className="space-y-6">
       <div>
-        <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>{setupTitle(brief)}</h2>
+        <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>{setupTitle(brief, startChoice)}</h2>
         {previousProgram && (
           <p className="mt-1 text-sm text-zinc-300">
             After <span className="font-semibold text-white">{previousProgram.name}</span>

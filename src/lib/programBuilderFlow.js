@@ -325,9 +325,13 @@ export function describeBriefProblems(brief, previousProgram) {
   return problems
 }
 
-/** The title of the setup screen, by the length asked for. */
-export function setupTitle(brief) {
-  if (brief.weekCount === 1) return 'Plan next week'
+/**
+ * The title of the setup screen, by the length asked for. A one-week request says which week when the
+ * lifter can choose (`startChoice`, from describeStartChoice): "Plan next week" over a selected "This
+ * week" would contradict itself.
+ */
+export function setupTitle(brief, startChoice = null) {
+  if (brief.weekCount === 1) return startChoice && brief.startWeek === startChoice.options[0].startWeek ? 'Plan this week' : 'Plan next week'
   if (brief.weekCount === 2) return 'Plan the next 2 weeks'
   return 'Plan your next program'
 }
