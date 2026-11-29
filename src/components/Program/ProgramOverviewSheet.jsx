@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
-import { buildProgramOverview } from '../../lib/programOverviewSheet';
+import { buildProgramOverview, describePlanProgramAction } from '../../lib/programOverviewSheet';
 
 const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400';
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -65,6 +65,24 @@ function WeekRow({ week, onSelect }) {
   );
 }
 
+// The whole-program builder's front door. Loud when the lifter is on no program (it is why they came),
+// quiet inside one.
+function PlanProgramButton({ action, onClick }) {
+  const look = action.prominent
+    ? 'min-h-12 text-base bg-gradient-to-r from-orange-700 to-red-700 text-white hover:opacity-90 transition-opacity'
+    : 'min-h-11 text-sm border border-zinc-700 bg-zinc-800/60 text-orange-300 hover:bg-zinc-800 hover:text-orange-200';
+  return (
+    <button
+      type="button"
+      data-testid="program-plan-open"
+      onClick={onClick}
+      className={`w-full rounded-xl px-4 font-semibold ${look} ${FOCUS_RING}`}
+    >
+      {action.label}
+    </button>
+  );
+}
+
 function Group({ group, open, onToggle, onSelectWeek, onReviewProgram }) {
   const bodyId = useId();
   const sessions = group.sessionsPlanned > 0 ? `${group.sessionsDone} of ${group.sessionsPlanned} sessions done` : 'No sessions planned';
@@ -126,8 +144,10 @@ export default function ProgramOverviewSheet({
   programStartDate,
   isDayDone,
   isDayMissed,
+  isOwner,
   onSelectWeek,
   onReviewProgram,
+  onPlanProgram,
   onClose,
 }) {
   const titleId = useId();
@@ -184,6 +204,11 @@ export default function ProgramOverviewSheet({
     row.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
   }, []);
 
+  const plan = describePlanProgramAction({ isOwner, cycles, cyclesLoaded, actualCurrentWeek });
+  const planBlock = plan.action
+    ? <PlanProgramButton action={plan.action} onClick={onPlanProgram} />
+    : <p className="text-sm text-zinc-400">{plan.note}</p>;
+
   const emptyNote = cyclesLoaded
     ? 'You are not on a program yet. A program names a block of weeks, like "Week 2 of 4", so you can see where you are in it.'
     : 'Programs could not be loaded right now, so weeks are shown by date.';
@@ -213,6 +238,7 @@ export default function ProgramOverviewSheet({
         </div>
         {/* The bottom padding adds the home-indicator inset, so the last row can scroll clear of the screen edge. */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3">
+          {plan.placement === 'top' && planBlock}
           {!cycles?.length && <p className="text-sm text-zinc-400">{emptyNote}</p>}
           {groups.length === 0 && <p className="text-sm text-zinc-500">No weeks have been planned yet.</p>}
           {groups.map((group) => (
@@ -225,6 +251,7 @@ export default function ProgramOverviewSheet({
               onReviewProgram={onReviewProgram}
             />
           ))}
+          {plan.placement === 'bottom' && planBlock}
         </div>
       </div>
     </div>

@@ -86,6 +86,13 @@ export default function ProgramStrip({
     overview.onReviewProgram(cycle, overviewButtonRef.current);
   };
 
+  // Same hand-off as the review: the overview closes, the builder takes focus and gives it back to
+  // the button that opened the overview when it closes.
+  const planProgram = () => {
+    closeSheet();
+    overview.onPlanProgram?.(overviewButtonRef.current);
+  };
+
   const closeSheet = () => {
     setSheetOpen(false);
     // The sheet unmounts, so hand focus back to the button that opened it.
@@ -209,7 +216,7 @@ export default function ProgramStrip({
             </div>
           )}
         >
-          <ProgramOverviewSheet {...overview} onSelectWeek={selectWeek} onReviewProgram={reviewProgram} onClose={closeSheet} />
+          <ProgramOverviewSheet {...overview} onSelectWeek={selectWeek} onReviewProgram={reviewProgram} onPlanProgram={planProgram} onClose={closeSheet} />
         </Suspense>
       )}
     </section>

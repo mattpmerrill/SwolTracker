@@ -292,6 +292,14 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
     setCurrentDay('Monday');
   }, [actualCurrentWeek, goToCurrentWeek, setCurrentWeek, setCurrentDay]);
 
+  // From the program overview, at any time: a whole program starting at the current week, so the
+  // builder offers "This week" or "Next week". No program is named: it follows what was trained last.
+  const openProgramBuilder = programBuilder.open;
+  const handlePlanProgram = useCallback(
+    ({ opener }) => openProgramBuilder(actualCurrentWeek, { opener }),
+    [openProgramBuilder, actualCurrentWeek],
+  );
+
   useEffect(() => {
     if (activeTab === 'buddies' && user?.acceptedNotifications?.length > 0) {
       confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
@@ -349,6 +357,8 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             onSelectWeek: handleSelectWeek,
             // The empty week and the week-end card: a short request (one week), as before.
             onGenerateWorkout: programBuilder.open,
+            // From the program overview (owner): a whole program from the current week, at any time.
+            onPlanProgram: handlePlanProgram,
             // From the program review and the "Program complete" state: a whole program that follows
             // this one, as long as this one was unless the lifter changes it.
             onPlanNextProgram: ({ cycle, review, opener }) => programBuilder.open(

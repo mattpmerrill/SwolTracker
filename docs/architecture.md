@@ -327,7 +327,10 @@ entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the en
 - **Entry points** (all call `programBuilder.open(startWeek, options)`): "Plan your next program" in the
   review sheet and in the Program complete state (the cycle is the previous program; the review's
   lines, `reviewLinesFor`, go to the prompt), the empty week and the week-end card (1 week), and
-  Settings (1 week). Focus returns to the button that opened it.
+  Settings (1 week). The program overview sheet has the owner's front door, "Plan a program" (or
+  "Plan your next program"): `open(actualCurrentWeek, { opener })` with no program named, so the
+  setup offers "This week / Next week" and the previous program is the most recent training.
+  Focus returns to the button that opened it.
 - **Members** cannot save a program (the server refuses non-owners). The empty state and Settings
   already show a "following the leader" note for members and the week-end card is owner-only; if a
   member still reaches the builder it shows "Your group leader chooses the next program." and no form.

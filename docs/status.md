@@ -6,6 +6,17 @@ Where the project stands and how to pick it up. Update this at the end of each w
 P3-FRONTDOOR; not merged, nothing pushed).** A gym owner whose agent writes one week at a time had no
 direct way to plan a whole program, and the builder compared against a program that ended long ago.
 One bullet per item, added as they land.
+- **A front door in the program overview.** The sheet opened by "See the whole program" always has a
+  way to plan a whole program (`describePlanProgramAction`, `programOverviewSheet.js`). The owner gets
+  one button that opens the builder at the current week, so the setup's "This week / Next week" choice
+  appears and no program is named (the previous program is what resolvePreviousProgram finds). Not on
+  a program: "Plan a program" (or "Plan your next program" when one starts later), a full-width orange
+  button above the list. Inside a program: "Plan your next program" as a quiet button below the list.
+  A member sees "Your group leader chooses the next program." in the same place instead. When the
+  programs could not be read the sheet cannot say whether one is running, so the owner gets the quiet
+  button at the bottom. Opening the builder closes the sheet; focus goes back to "See the whole
+  program" when the builder closes (`ProgramStrip` hands that button over, like the review). Wiring:
+  `AuthenticatedShell` `handlePlanProgram`, `WorkoutScreen` `overview.onPlanProgram`/`isOwner`.
 - **The previous program is what was trained most recently.** `resolvePreviousProgram`
   (`programBuilderFlow.js`) used to prefer the most recent cycle that ended before the start week.
   Planned weeks that come after that cycle and before the start week (weeks in no program) now win:
