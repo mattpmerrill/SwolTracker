@@ -66,7 +66,8 @@ describe('buildProgramStrip', () => {
     expect(strip.title).toBe('Week 1 of 4');
     expect(strip.isCurrentWeek).toBe(false);
     expect(strip.viewingLabel).toBe('Viewing Wednesday');
-    expect(strip.topLine).toBe('Viewing Wednesday \u00b7 Strength Block');
+    // The program name leads so a narrow screen truncates the tail (the day), not the name.
+    expect(strip.topLine).toBe('Strength Block \u00b7 Viewing Wednesday');
     expect(strip.segmentsLabel).toBe('Week 1 of 4, 3 of 3 sessions done this week');
     expect(strip.segments.filter((s) => s.isViewed).map((s) => s.week)).toEqual([3]);
     expect(strip.segments.filter((s) => s.isCurrent).map((s) => s.week)).toEqual([4]);
@@ -80,6 +81,14 @@ describe('buildProgramStrip', () => {
     expect(strip.detail).toBe('Dec 7 \u2013 13');
     expect(strip.weekSummaryLabel).toBe('Nothing planned');
     expect(strip.segmentsLabel).toBe('Week 4 of 4, nothing planned this week');
+  });
+
+  it('keeps the program name first on the top line in the final week, and shows the day alone when there is no eyebrow', () => {
+    const finalWeek = buildProgramStrip({ ...base, week: 6, actualCurrentWeek: 6, viewedDay: 'Saturday', isViewingToday: false });
+    expect(finalWeek.topLine).toBe('Strength Block \u00b7 Final week \u00b7 Viewing Saturday');
+    const unknown = buildProgramStrip({ ...base, cyclesLoaded: false, viewedDay: 'Saturday', isViewingToday: false });
+    expect(unknown.eyebrow).toBe('');
+    expect(unknown.topLine).toBe('Viewing Saturday');
   });
 
   it('does not show "Viewing" when the lifter is on today', () => {

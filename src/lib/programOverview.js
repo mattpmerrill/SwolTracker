@@ -48,7 +48,7 @@ function describeWeekSummary({ planned, done }) {
  * @returns {{
  *   kind: 'in_program' | 'between' | 'no_program',
  *   eyebrow: string,          // small uppercase line ('' = hide)
- *   topLine: string,          // eyebrow with the viewed day in front, the one small line of the header
+ *   topLine: string,          // eyebrow, then the viewed day last so a long line loses the day first
  *   title: string,            // bold main label: 'Week 2 of 4' or the date range
  *   detail: string,           // secondary text: the date range; '' when the title already is the range
  *   dateRange: string,
@@ -117,9 +117,10 @@ export function buildProgramStrip({
   return {
     kind,
     eyebrow,
-    // One line that truncates at its end. The viewed day goes first: it is the part the lifter
-    // cannot get anywhere else, while a long program name can lose its tail.
-    topLine: [viewingLabel, eyebrow].filter(Boolean).join(' \u00b7 '),
+    // One line that truncates at its end, so the part that matters most goes first. That is the
+    // program name: the day being viewed is already named by the workout title card below, and a
+    // line that opened with "Viewing Saturday" cut the program name off on a phone.
+    topLine: [eyebrow, viewingLabel].filter(Boolean).join(' \u00b7 '),
     title,
     detail,
     dateRange,
