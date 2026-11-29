@@ -159,7 +159,6 @@ function describeSessionsSoFar({ planned, done }) {
  *   programName: string|null, goal: string|null,
  *   programRange: string,       // first Monday to last Sunday of the program; '' outside one
  *   weekLabel: string,          // 'This week: Week 4 of 12' or 'This week: Nov 23 – 29'; '' if unnamed
- *   profileLine: string,        // 'Week 4 of 12 · Hypertrophy Block' or the weekLabel
  *   sessions: { planned: number, done: number } | null, // program weeks up to and including `week`
  *   sessionsLabel: string,      // '9 of 12 sessions done so far'; '' outside a program
  * }}
@@ -184,7 +183,6 @@ export function buildProgramStatus({
     goal: null,
     programRange: '',
     weekLabel,
-    profileLine: weekLabel,
     sessions: null,
     sessionsLabel: '',
   };
@@ -209,7 +207,6 @@ export function buildProgramStatus({
       programName,
       goal: cycle.goal || null,
       programRange: weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle)),
-      profileLine: `${title} \u00b7 ${programName}`,
       sessions: totals,
       sessionsLabel: describeSessionsSoFar(totals),
     };

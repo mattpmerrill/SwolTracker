@@ -442,13 +442,15 @@ const ProfileArea = ({
               <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Your Program</p>
               {programStatus.kind === 'in_program' ? (
                 <>
-                  <p className="text-lg font-semibold text-white">{programStatus.profileLine}</p>
+                  <p className="text-lg font-semibold text-white">{programStatus.headline}</p>
+                  <p className="text-sm text-zinc-300">{programStatus.programName}</p>
                   {programStatus.programRange && <p className="text-xs text-zinc-400 mt-1">{programStatus.programRange}</p>}
                 </>
               ) : (
                 <>
                   <p className="text-lg font-semibold text-white">{programStatus.weekLabel || programStatus.headline}</p>
                   {programStatus.kind === 'finished' && <p className="text-xs text-zinc-400 mt-1">{programStatus.subline}</p>}
+                  {programStatus.kind === 'none' && <p className="text-xs text-zinc-400 mt-1">No program</p>}
                 </>
               )}
             </div>

@@ -62,7 +62,7 @@ export default function SettingsModal({
               <p className="text-xs text-zinc-400">
                 {groupRole === 'member'
                   ? `Following ${groupLeader?.name}'s workouts`
-                  : 'Builds your program from your maxes and equipment'}
+                  : 'Built from your maxes and equipment'}
               </p>
             </div>
           </div>

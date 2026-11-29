@@ -161,7 +161,6 @@ describe('buildProgramStatus', () => {
     expect(status.goal).toBe('Build the squat');
     expect(status.programRange).toBe('Nov 16 \u2013 Dec 13');
     expect(status.weekLabel).toBe('This week: Week 2 of 4');
-    expect(status.profileLine).toBe('Week 2 of 4 \u00b7 Strength Block');
     expect(status.sessions).toEqual({ planned: 6, done: 4 });
     expect(status.sessionsLabel).toBe('4 of 6 sessions done so far');
   });
@@ -188,7 +187,6 @@ describe('buildProgramStatus', () => {
     expect(status.headline).toBe('Finished');
     expect(status.subline).toBe('Last program: Strength Block');
     expect(status.weekLabel).toBe('This week: Dec 28 \u2013 Jan 3');
-    expect(status.profileLine).toBe(status.weekLabel);
     expect(status.sessionsLabel).toBe('');
   });
 
