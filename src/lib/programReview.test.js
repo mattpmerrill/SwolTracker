@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgramReview, deriveMaxChanges, describeReviewHeader, programDateBounds, programReviewRange } from './programReview';
+import { buildProgramReview, deriveMaxChanges, describeReviewHeader, programDateBounds, programReviewRange, reviewLinesFor } from './programReview';
 
 const START = '2026-10-05'; // a Monday: week 1 is Oct 5 - 11, week 4 ends Sun Nov 1
 const cycle = (overrides = {}) => ({
@@ -234,6 +234,92 @@ describe('buildProgramReview: strength sentences stay true', () => {
   it('falls back to the number of updated maxes when there is no lift trend', () => {
     const data = fullData({ weeks: emptyWeeks(4) });
     expect(review({ data }).lines).toEqual(['2 maxes were updated during this program.']);
+  });
+});
+
+describe('the two lift cards agree', () => {
+  // Bench, Squat and Deadlift all have a trend AND a max change here, in an order the old trend
+  // order (by logged weight) did not share with the alphabetical max list.
+  const twoLifts = () => fullData({
+    weeks: [
+      row(1, { sets: [set('Monday', 'Squat', 225, 5), set('Monday', 'Bench Press', 135, 5)] }),
+      row(2, { sets: [set('Monday', 'Squat', 245, 5), set('Monday', 'Bench Press', 145, 5)] }),
+      row(3), row(4),
+    ],
+  });
+
+  it('lists the lifts by name in both cards, the same order', () => {
+    const model = review({ data: twoLifts() });
+    expect(model.lifts.map((l) => l.lift)).toEqual(['Bench Press', 'Squat']);
+    const shared = model.maxChanges.map((m) => m.lift).filter((lift) => model.lifts.some((l) => l.lift === lift));
+    expect(shared).toEqual(model.lifts.map((l) => l.lift));
+  });
+
+  it('says why an estimate can sit below a recorded max, and points to the maxes only when they are listed', () => {
+    const withMaxes = review({ data: twoLifts() });
+    expect(withMaxes.liftsExplanation).toBe('Estimated from the weights and reps you logged, so it can read lower than a max you recorded. Recorded maxes are listed below.');
+    const noMaxes = review({ data: fullData({ ...twoLifts(), maxRows: [], baselineMaxRows: [] }) });
+    expect(noMaxes.maxChanges).toEqual([]);
+    expect(noMaxes.liftsExplanation).toBe('Estimated from the weights and reps you logged, so it can read lower than a max you recorded.');
+  });
+
+  it('has no explanation when there are no lifts to explain', () => {
+    expect(review({ data: fullData({ weeks: emptyWeeks(4) }) }).liftsExplanation).toBe('');
+  });
+});
+
+describe('reviewLinesFor', () => {
+  it('is empty for no review', () => {
+    expect(reviewLinesFor(null)).toEqual([]);
+    expect(reviewLinesFor(undefined)).toEqual([]);
+  });
+
+  it('writes plain sentences from the review: program, sessions, the biggest lift moves, the skipped day', () => {
+    const data = fullData({
+      weeks: [
+        row(1, { done: ['Monday', 'Wednesday'], missed: [['Friday', 'travel']], sets: [set('Monday', 'Bench Press', 185, 5), set('Monday', 'Squat', 225, 5)] }),
+        row(2, { done: ['Monday'], sets: [set('Monday', 'Bench Press', 195, 5), set('Monday', 'Squat', 245, 5)] }),
+        row(3, { missed: [['Friday', 'Travel']] }),
+        row(4, { sets: [set('Monday', 'Bench Press', 205, 5), set('Monday', 'Squat', 235, 5)] }),
+      ],
+    });
+    const lines = reviewLinesFor(review({ data }));
+    expect(lines[0]).toBe('Last program: Strength Base, goal: Build a bigger squat.');
+    expect(lines[1]).toMatch(/^\d+ of 12 planned sessions done, 2 skipped\.$/);
+    expect(lines.find((line) => line.startsWith('Bench Press'))).toBe('Bench Press estimated 1RM rose from 215 to 240 lb (+25 lb).');
+    expect(lines.find((line) => line.startsWith('Squat'))).toBe('Squat estimated 1RM rose from 265 to 275 lb (+10 lb).');
+    expect(lines.at(-1)).toBe('You skipped Friday 2 times, more than any other day. Most common reason: travel (2 times).');
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(lines.length).toBeLessThanOrEqual(6);
+  });
+
+  it('puts the lift that moved most first among the lifts, says "fell" for a drop, and keeps three at most', () => {
+    const lifts = [
+      { lift: 'A', firstE1rm: 100, lastE1rm: 105, change: 5 },
+      { lift: 'B', firstE1rm: 200, lastE1rm: 190, change: -10 },
+      { lift: 'C', firstE1rm: 300, lastE1rm: 330, change: 30 },
+      { lift: 'D', firstE1rm: 150, lastE1rm: 152, change: 2 },
+    ];
+    const lines = reviewLinesFor({ programName: 'P', goal: null, scope: 'complete', sessions: { planned: 4, done: 4, skipped: 0 }, lifts, skippedDay: null });
+    expect(lines).toEqual([
+      'Last program: P.',
+      '4 of 4 planned sessions done.',
+      'C estimated 1RM rose from 300 to 330 lb (+30 lb).',
+      'B estimated 1RM fell from 200 to 190 lb (-10 lb).',
+      'A estimated 1RM rose from 100 to 105 lb (+5 lb).',
+    ]);
+  });
+
+  it('says "so far" for a running program and never invents what a review does not hold', () => {
+    const lines = reviewLinesFor(review({ data: fullData({ weeks: emptyWeeks(4), maxRows: [] }), actualCurrentWeek: 2 }));
+    expect(lines).toEqual(['Last program: Strength Base, goal: Build a bigger squat.', '0 of 6 planned sessions done so far.']);
+  });
+
+  it('says so when nothing was planned or when every lift held steady', () => {
+    const empty = reviewLinesFor(review({ workoutProgram: {} }));
+    expect(empty[1]).toBe('No workouts were planned in it.');
+    const held = reviewLinesFor({ programName: 'P', goal: 'G', scope: 'complete', sessions: { planned: 2, done: 2, skipped: 0 }, lifts: [{ lift: 'A', firstE1rm: 100, lastE1rm: 100, change: 0 }], skippedDay: null });
+    expect(held).toContain('The estimated 1RM of every main lift held steady.');
   });
 });
 

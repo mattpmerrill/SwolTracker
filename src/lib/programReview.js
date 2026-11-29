@@ -26,6 +26,9 @@ function isWholeWeek(week) {
   return Number.isInteger(week) && week >= 1;
 }
 
+// The order of every list of lifts in the review.
+const byLiftName = (a, b) => a.lift.localeCompare(b.lift);
+
 /**
  * The weeks a review covers and whether it is a review "so far". The program counts as running
  * through its final week (the lifter can still train in it), so only a week after it is `complete`.
@@ -95,7 +98,7 @@ export function deriveMaxChanges(rows, baselineRows) {
     const from = before.has(lift) ? before.get(lift) : null;
     if (Number.isFinite(to) && from !== to) changes.push({ lift, from, to });
   }
-  return changes.sort((a, b) => a.lift.localeCompare(b.lift));
+  return changes.sort(byLiftName);
 }
 
 /**
@@ -250,6 +253,7 @@ function describeStrength({ lifts, maxChanges }) {
  *   unaccountedLabel: string,
  *   weeks: Array<{ week, label, dateRange, planned, done, skipped, fraction, hasProgram }>,
  *   lifts: Array<{ lift, firstLabel, firstE1rm, lastLabel, lastE1rm, change }>,
+ *   liftsExplanation: string,
  *   liftsNote: string,
  *   maxChanges: Array<{ lift, from: number|null, to: number }>,
  *   blockScores: Array<{ key, label, type, score, weekLabel, attempts }>,
@@ -305,6 +309,8 @@ export function buildProgramReview({ cycle, data, workoutProgram, programStartDa
     adherencePct: totals.planned > 0 ? Math.round((totals.done / totals.planned) * 100) : null,
   };
 
+  // One order for both lift cards (estimates here, recorded maxes below), by name: the trend order
+  // is by how much was logged, which put the same lifts in a different order from the max list.
   const lifts = buildLiftTrends(
     (data?.weeks ?? []).filter((row) => row.week_number >= fromWeek && row.week_number <= toWeek),
     data?.maxes ?? {},
@@ -319,7 +325,7 @@ export function buildProgramReview({ cycle, data, workoutProgram, programStartDa
       lastE1rm: last.e1rm,
       change: last.e1rm - first.e1rm,
     };
-  });
+  }).sort(byLiftName);
 
   const maxChanges = deriveMaxChanges(data?.maxRows, data?.baselineMaxRows);
   const { headline, line } = describeSessions({ scope, sessions });
@@ -338,6 +344,11 @@ export function buildProgramReview({ cycle, data, workoutProgram, programStartDa
     unaccountedLabel: scope === 'so_far' ? 'Still open' : 'Not logged',
     weeks,
     lifts,
+    // The estimate comes from working sets, so it sits below a max the lifter recorded after a heavier
+    // single; without this line the two cards seem to disagree about the same lift.
+    liftsExplanation: lifts.length > 0
+      ? `Estimated from the weights and reps you logged, so it can read lower than a max you recorded.${maxChanges.length > 0 ? ' Recorded maxes are listed below.' : ''}`
+      : '',
     // Said only when there were sessions to learn from; an empty program needs no list of what is missing.
     liftsNote: lifts.length === 0 && sessions.done > 0
       ? 'No lift with a recorded max has two weeks of logged sets in this program, so there is no strength trend to show.'
@@ -346,4 +357,43 @@ export function buildProgramReview({ cycle, data, workoutProgram, programStartDa
     blockScores: buildBlockScoreRows(data?.blockScores, weekTitle),
     skippedDay: mostSkippedDay(skips),
   };
+}
+
+const MAX_REVIEW_LINES = 6;
+const MAX_LIFT_LINES = 3;
+
+/**
+ * The review as plain sentences for the next program's prompt (context.reviewLines): what was
+ * planned and done, the lifts whose estimated 1RM moved most, and the day skipped most with its
+ * reason. At most 6 lines, and fewer when the review has less to say: nothing is made up to reach a
+ * count. An empty list for a null review (the builder was not opened from one).
+ * @param {object|null} review the model from buildProgramReview
+ * @returns {string[]}
+ */
+export function reviewLinesFor(review) {
+  if (!review) return [];
+  const lines = [`Last program: ${review.programName}${review.goal ? `, goal: ${review.goal}` : ''}.`];
+
+  const { planned, done, skipped } = review.sessions;
+  if (planned === 0) {
+    lines.push('No workouts were planned in it.');
+  } else {
+    const soFar = review.scope === 'so_far' ? ' so far' : '';
+    lines.push(`${done} of ${plural(planned, 'planned session')} done${soFar}${skipped > 0 ? `, ${skipped} skipped` : ''}.`);
+  }
+
+  const moved = review.lifts
+    .filter((lift) => lift.change !== 0)
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
+    .slice(0, MAX_LIFT_LINES);
+  for (const lift of moved) {
+    const direction = lift.change > 0 ? 'rose' : 'fell';
+    lines.push(`${lift.lift} estimated 1RM ${direction} from ${lift.firstE1rm} to ${lift.lastE1rm} lb (${lift.change > 0 ? '+' : '-'}${Math.abs(lift.change)} lb).`);
+  }
+  if (moved.length === 0 && review.lifts.length > 0) lines.push('The estimated 1RM of every main lift held steady.');
+
+  if (review.skippedDay) {
+    lines.push([review.skippedDay.text, review.skippedDay.reasonText].filter(Boolean).join(' '));
+  }
+  return lines.slice(0, MAX_REVIEW_LINES);
 }
