@@ -9,6 +9,7 @@ import {
   defaultBriefFor,
   describeBriefProblems,
   describeCoachInputs,
+  describeStartChoice,
   resolvePreviousProgram,
   resolveTrainingDays,
   savedMessage,
@@ -34,6 +35,7 @@ import { needsDiscardConfirm, canClose } from '../lib/programBuilderState'
  * @param {object[]} props.cycles
  * @param {number} props.actualCurrentWeek
  * @param {string} props.programStartDate
+ * @param {string} props.todayDayName the lifter's day name, from the clock the workout screen uses
  * @param {Function} props.setWorkoutProgram
  * @param {Function} props.applyProgramCycles
  * @param {Function} props.setCurrentWeek
@@ -41,13 +43,19 @@ import { needsDiscardConfirm, canClose } from '../lib/programBuilderState'
  */
 export function useProgramBuilder({
   entry, userId, gymId, profile, profiles, equipment, workoutProgram, cycles,
-  actualCurrentWeek, programStartDate, setWorkoutProgram, applyProgramCycles, setCurrentWeek, toast,
+  actualCurrentWeek, programStartDate, todayDayName, setWorkoutProgram, applyProgramCycles, setCurrentWeek, toast,
 }) {
   const previousProgram = useMemo(
     () => resolvePreviousProgram({ cycle: entry.cycle ?? null, cycles, workoutProgram, startWeek: entry.startWeek }),
     [entry, cycles, workoutProgram],
   )
   const reviewLines = useMemo(() => reviewLinesFor(entry.review ?? null), [entry.review])
+  // This week or next, when the entry points at the week that is already under way. The default it
+  // holds is read once, for the first request; the options only label the two choices.
+  const startChoice = useMemo(
+    () => describeStartChoice({ entry, actualCurrentWeek, todayDayName, workoutProgram, programStartDate }),
+    [entry, actualCurrentWeek, todayDayName, workoutProgram, programStartDate],
+  )
 
   // What the controller reads each time it needs the lifter's data: always the latest render's.
   const inputs = {
@@ -64,7 +72,7 @@ export function useProgramBuilder({
   const controllerRef = useRef(null)
   if (!controllerRef.current) {
     controllerRef.current = createBuilderController({
-      brief: defaultBriefFor({ entry, previousProgram }),
+      brief: defaultBriefFor({ entry, previousProgram, startChoice }),
       onChange: (next) => setState(next),
       getInputs: () => inputsRef.current,
       deps: {
@@ -128,6 +136,7 @@ export function useProgramBuilder({
     state: current,
     previousProgram,
     reviewLines,
+    startChoice,
     coachInputs,
     problems,
     target,

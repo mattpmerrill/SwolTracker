@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { programBriefSchema } from './programBrief'
 import { programContextSchema } from './programGeneration'
 import { generateProgram } from './programBuilder'
+import { isLateInWeek } from './programContinuity'
 import { restDay } from './programSchema'
 import {
   announcedProgramName,
@@ -14,6 +15,7 @@ import {
   describePreviewWeeks,
   describeProgramDates,
   describeProgress,
+  describeStartChoice,
   describeTargetRange,
   describeWeekForPreview,
   normalizeInsights,
@@ -284,6 +286,95 @@ describe('titles and dates', () => {
     expect(describeProgramDates({ programStartDate: '', startWeek: 9, weekCount: 4 })).toBe('')
     expect(describeProgramDates({ programStartDate: 'nope', startWeek: 9, weekCount: 4 })).toBe('')
     expect(describeProgramDates({ programStartDate: START, startWeek: 0, weekCount: 4 })).toBe('')
+  })
+})
+
+describe('describeStartChoice', () => {
+  // Program week 8 is Nov 23 to 29 and week 9 is Nov 30 to Dec 6 (START is Mon Oct 5).
+  const choose = (entry, overrides = {}) => describeStartChoice({
+    entry, actualCurrentWeek: 8, todayDayName: 'Saturday', workoutProgram: {}, programStartDate: START, ...overrides,
+  })
+  const wholeProgram = { startWeek: 8 }
+  const shortRequest = { startWeek: 8, weekCount: 1 }
+  const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+  it('offers this week and next, each with its dates, when the entry points at the week under way', () => {
+    const choice = choose(wholeProgram)
+    expect(choice.options).toEqual([
+      { key: 'this', startWeek: 8, label: 'This week (Nov 23 to 29)' },
+      { key: 'next', startWeek: 9, label: 'Next week (Nov 30 to Dec 6)' },
+    ])
+  })
+
+  it('names both months when a week crosses one, and drops the dates when the start date is unknown', () => {
+    expect(choose({ startWeek: 9 }, { actualCurrentWeek: 9 }).options.map((option) => option.label)).toEqual(['This week (Nov 30 to Dec 6)', 'Next week (Dec 7 to 13)'])
+    expect(choose(wholeProgram, { programStartDate: '' }).options.map((option) => option.label)).toEqual(['This week', 'Next week'])
+  })
+
+  it('shows no choice when the entry already points at a future week, or at a past one', () => {
+    expect(choose({ startWeek: 9 })).toBeNull()
+    expect(choose({ startWeek: 12, weekCount: 1 })).toBeNull()
+    expect(choose({ startWeek: 7 })).toBeNull()
+    expect(choose(wholeProgram, { actualCurrentWeek: undefined })).toBeNull()
+  })
+
+  it('defaults a whole program to next week from Thursday on, and to this week before', () => {
+    const defaults = Object.fromEntries(WEEKDAYS.map((day) => [day, choose(wholeProgram, { todayDayName: day }).defaultStartWeek]))
+    expect(defaults).toEqual({ Monday: 8, Tuesday: 8, Wednesday: 8, Thursday: 9, Friday: 9, Saturday: 9, Sunday: 9 })
+  })
+
+  it('agrees with the day list the week-end prompt uses', () => {
+    for (const day of WEEKDAYS) expect(choose(wholeProgram, { todayDayName: day }).defaultStartWeek === 9).toBe(isLateInWeek(day))
+  })
+
+  it('defaults to next week on any day when this week already has training planned', () => {
+    for (const day of WEEKDAYS) {
+      expect(choose(wholeProgram, { todayDayName: day, workoutProgram: { 8: trained() } }).defaultStartWeek).toBe(9)
+      expect(choose(shortRequest, { todayDayName: day, workoutProgram: { 8: trained() } }).defaultStartWeek).toBe(9)
+    }
+  })
+
+  it('does not count a rest-only week as planned', () => {
+    expect(choose(wholeProgram, { todayDayName: 'Monday', workoutProgram: { 8: rest() } }).defaultStartWeek).toBe(8)
+  })
+
+  it('keeps this week as the default of a 1- or 2-week request from an empty week, on every day, and still shows the choice', () => {
+    for (const entry of [shortRequest, { startWeek: 8, weekCount: 2 }]) {
+      for (const day of WEEKDAYS) {
+        const choice = choose(entry, { todayDayName: day })
+        expect(choice.defaultStartWeek).toBe(8)
+        expect(choice.options).toHaveLength(2)
+      }
+    }
+  })
+
+  it('treats a request of 3 weeks or more as a whole program', () => {
+    expect(choose({ startWeek: 8, weekCount: 3 }, { todayDayName: 'Friday' }).defaultStartWeek).toBe(9)
+  })
+
+  it('becomes the start week of the request, and the dates of the length follow the chosen week', () => {
+    const entry = wholeProgram
+    const startChoice = choose(entry, { todayDayName: 'Saturday' })
+    const brief = defaultBriefFor({ entry, previousProgram: null, startChoice })
+    expect(brief.startWeek).toBe(9)
+    expect(describeProgramDates({ programStartDate: START, startWeek: brief.startWeek, weekCount: brief.weekCount })).toBe('Nov 30 to Dec 27')
+    const thisWeek = changeBrief(brief, { startWeek: 8 }, null)
+    expect(describeProgramDates({ programStartDate: START, startWeek: thisWeek.startWeek, weekCount: thisWeek.weekCount })).toBe('Nov 23 to Dec 20')
+    expect(describePreviewWeeks({ startWeek: thisWeek.startWeek, weekCount: 2, programStartDate: START, copiedWeeks: [] }).map((week) => week.dateRange)).toEqual(['Nov 23 – 29', 'Nov 30 – Dec 6'])
+  })
+
+  it('leaves the entry\'s week as the start when there is no choice', () => {
+    expect(defaultBriefFor({ entry: { startWeek: 9 }, previousProgram: null, startChoice: null }).startWeek).toBe(9)
+  })
+
+  it('moves what saving replaces and what the toast says with the chosen week', () => {
+    const workoutProgram = { 8: trained(), 9: trained(1) }
+    const range = (startWeek) => describeTargetRange({ startWeek, weekCount: 2, workoutProgram, cycles: [], actualCurrentWeek: 8, programStartDate: START })
+    // From this week: week 8 has workouts already, so the logged-workouts step applies.
+    expect(range(8)).toMatchObject({ plannedWeeks: [8, 9], loggedWeeks: [8], dateRange: 'Nov 23 to Dec 6' })
+    expect(range(9)).toMatchObject({ plannedWeeks: [9], loggedWeeks: [], confirmSteps: ['replace'], dateRange: 'Nov 30 to Dec 13' })
+    expect(savedMessage({ name: 'X', weekCount: 2, startWeek: 9, programStartDate: START })).toBe('X saved: 2 weeks from Nov 30.')
+    expect(weekToShowAfterSave({ startWeek: 9, actualCurrentWeek: 8 })).toBe(9)
   })
 })
 

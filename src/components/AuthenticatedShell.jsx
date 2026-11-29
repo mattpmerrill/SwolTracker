@@ -26,6 +26,7 @@ import EstimatedPrBanner from './Workout/EstimatedPrBanner';
 import PushOptInPrompt from './PushOptInPrompt';
 import { buildProgramStatus } from '../lib/programOverview';
 import { nextProgramStartWeek } from '../lib/programWrapUp';
+import { getTodayDayName } from '../utils/date';
 import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStrengthTrends } from '../utils/e1rm';
 
 /**
@@ -490,6 +491,8 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
           cycles: programCycles,
           actualCurrentWeek,
           programStartDate,
+          // The same call WorkoutScreen makes for its wrap-up decision, so "late in the week" means one thing.
+          todayDayName: getTodayDayName(),
           setWorkoutProgram,
           applyProgramCycles,
           setCurrentWeek,

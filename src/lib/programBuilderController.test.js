@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createBuilderController } from './programBuilderController'
-import { defaultBriefFor, describeFailure } from './programBuilderFlow'
+import { defaultBriefFor, describeFailure, describeStartChoice } from './programBuilderFlow'
 import { PHASE } from './programBuilderState'
 import { llmError, makeContext, makeWeek, scriptedLlm } from '../test/programFixtures'
 
@@ -403,6 +403,33 @@ describe('saving', () => {
     expect(h.afterSave).toHaveBeenCalledTimes(1)
     expect(h.afterSave.mock.calls[0][0]).toMatchObject({ cycle: { id: 'cycle-new' }, brief: { weekCount: 4, startWeek: 9 } })
     expect(h.state()).toMatchObject({ phase: PHASE.SAVED, saved: { id: 'cycle-new' } })
+  })
+
+  it('saves the program for the week the lifter chose, and reports and shows that week', async () => {
+    const entry = { startWeek: 8 }
+    const startChoice = describeStartChoice({ entry, actualCurrentWeek: 8, todayDayName: 'Saturday', workoutProgram: {}, programStartDate: '2026-10-05' })
+    const h = harness({ brief: defaultBriefFor({ entry, previousProgram: PREVIOUS, startChoice }) })
+    expect(h.state().brief.startWeek).toBe(9) // Saturday: this week's Monday is gone
+    await h.controller.loadInsights()
+    h.controller.editBrief({ startWeek: 8 }) // the lifter picks "This week"
+    await h.controller.start()
+    expect(h.controller.describeTarget().dateRange).toBe('Nov 23 to Dec 20')
+    await h.controller.requestSave()
+
+    expect(h.db.createProgramCycle.mock.calls[0][0]).toMatchObject({ startWeek: 8 })
+    expect(h.afterSave.mock.calls[0][0].brief).toMatchObject({ startWeek: 8, weekCount: 4 })
+    expect(h.state().saved).toMatchObject({ startWeek: 8 })
+  })
+
+  it('discards the preview when the start week changes, like any other change to the request', async () => {
+    const h = await written()
+    h.controller.changeRequest()
+    h.controller.editBrief({ startWeek: 10 })
+    expect(h.state()).toMatchObject({ phase: PHASE.SETUP, program: null, retained: false })
+    h.controller.backToPreview()
+    expect(h.state().phase).toBe(PHASE.SETUP)
+    await h.controller.start()
+    expect(h.state().runBrief.startWeek).toBe(10)
   })
 
   it('asks first when planned weeks are in the way, and saves only after the confirmation', async () => {

@@ -44,6 +44,39 @@ function Direction({ brief, onChange }) {
   );
 }
 
+// Shown only when the program could start on a Monday that has already passed (see describeStartChoice).
+function StartChoice({ choice, brief, onChange }) {
+  const name = useId();
+  return (
+    <fieldset className="space-y-2" data-testid="builder-start-choice">
+      <legend className="text-sm font-semibold text-zinc-300 mb-2">Start</legend>
+      {choice.options.map((option) => {
+        const checked = brief.startWeek === option.startWeek;
+        return (
+          <label
+            key={option.key}
+            className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-orange-400 ${checked ? 'border-orange-500 bg-orange-500/10' : 'border-zinc-700 bg-zinc-950/60 hover:bg-zinc-800/50'}`}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={option.key}
+              checked={checked}
+              onChange={() => onChange({ startWeek: option.startWeek })}
+              className="sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className={`h-4 w-4 shrink-0 rounded-full border-2 ${checked ? 'border-orange-400 bg-orange-400 shadow-[inset_0_0_0_3px_#18181b]' : 'border-zinc-500'}`}
+            />
+            <span className="min-w-0 text-base font-semibold text-white">{option.label}</span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
 function Length({ brief, programStartDate, onChange }) {
   const dates = describeProgramDates({ programStartDate, startWeek: brief.startWeek, weekCount: brief.weekCount });
   const step = (delta) => onChange({ weekCount: brief.weekCount + delta });
@@ -99,7 +132,7 @@ function CoachInputs({ items, onOpenProfile }) {
  * hook (the words and the checks are decided in programBuilderFlow.js).
  */
 export default function SetupScreen({ builder, programStartDate, headingRef, onOpenProfile }) {
-  const { state, previousProgram, coachInputs, problems, actions } = builder;
+  const { state, previousProgram, startChoice, coachInputs, problems, actions } = builder;
   const { brief, retained } = state;
   const short = isShortRequest(brief);
   const goalId = useId();
@@ -144,6 +177,8 @@ export default function SetupScreen({ builder, programStartDate, headingRef, onO
           {problems.goal && <p id={goalErrorId} className="mt-1 text-sm text-amber-300">{problems.goal}</p>}
         </div>
       )}
+
+      {startChoice && <StartChoice choice={startChoice} brief={brief} onChange={actions.editBrief} />}
 
       <Length brief={brief} programStartDate={programStartDate} onChange={actions.editBrief} />
 

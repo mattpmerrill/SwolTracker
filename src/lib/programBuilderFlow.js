@@ -4,6 +4,7 @@ import { formatDate, getWeekDates } from '../utils/date'
 import { weekDateRange } from '../utils/programWeekLabel'
 import { PROGRAM_GOAL_MAX, SHORT_PROGRAM_MAX_WEEKS } from './programBrief'
 import { assessProgram } from './programBuilder'
+import { isLateInWeek } from './programContinuity'
 import { aiNotesSchema } from './validation'
 
 /**
@@ -221,13 +222,60 @@ const clampWeeks = (count) => Math.min(MAX_WEEKS, Math.max(1, Math.round(count))
 /** A 1- or 2-week request: "plan my next week", with no direction to choose. */
 export const isShortRequest = (brief) => brief.weekCount <= SHORT_PROGRAM_MAX_WEEKS
 
+// "Nov 23 to 29" or "Nov 30 to Dec 6": one program week, in the words of the start choice.
+function weekSpanText(programStartDate, week) {
+  if (!programStartDate) return ''
+  const { start, end } = getWeekDates(programStartDate, week)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return ''
+  return `${formatDate(start)} to ${start.getMonth() === end.getMonth() ? end.getDate() : formatDate(end)}`
+}
+
+/**
+ * Whether the lifter chooses when the program starts, and which choice starts selected.
+ *
+ * The entry's start week is the actual current week when nothing is planned ahead (an empty week, or a
+ * program that ended some weeks ago: nextProgramStartWeek). A program that starts on a Monday that is
+ * already gone wastes its first week, so the lifter is offered this week or the next one. An entry
+ * that already points at a future week has nothing to choose.
+ *
+ * The default is next week when it is Thursday or later (the same days as the week-end prompt, so one
+ * definition of "late") or when this week already has workouts (this week would replace them). A short
+ * request keeps this week unless that would replace workouts: the lifter asked for this week.
+ *
+ * @param {object} args
+ * @param {{ startWeek: number, weekCount?: number }} args.entry
+ * @param {number} args.actualCurrentWeek
+ * @param {string} args.todayDayName the lifter's own day name, from the same clock the workout screen uses
+ * @param {object} args.workoutProgram weeks in memory, keyed by program week number
+ * @param {string} args.programStartDate
+ * @returns {{ options: Array<{ key: 'this'|'next', startWeek: number, label: string }>, defaultStartWeek: number } | null}
+ */
+export function describeStartChoice({ entry, actualCurrentWeek, todayDayName, workoutProgram, programStartDate }) {
+  if (!Number.isInteger(actualCurrentWeek) || entry?.startWeek !== actualCurrentWeek) return null
+  const short = Number.isFinite(entry.weekCount) && clampWeeks(entry.weekCount) <= SHORT_PROGRAM_MAX_WEEKS
+  const thisWeekHasTraining = weekHasTraining(workoutProgram?.[actualCurrentWeek])
+  const next = thisWeekHasTraining || (!short && isLateInWeek(todayDayName))
+  const label = (prefix, week) => {
+    const span = weekSpanText(programStartDate, week)
+    return span ? `${prefix} (${span})` : prefix
+  }
+  return {
+    options: [
+      { key: 'this', startWeek: actualCurrentWeek, label: label('This week', actualCurrentWeek) },
+      { key: 'next', startWeek: actualCurrentWeek + 1, label: label('Next week', actualCurrentWeek + 1) },
+    ],
+    defaultStartWeek: next ? actualCurrentWeek + 1 : actualCurrentWeek,
+  }
+}
+
 /**
  * The request the setup screen starts with.
  * @param {object} args
  * @param {{ startWeek: number, weekCount?: number, notes?: string }} args.entry what opened the builder
  * @param {{ goal: string, weekCount: number } | null} args.previousProgram
+ * @param {{ defaultStartWeek: number } | null} [args.startChoice] describeStartChoice; without one the entry's week is the start
  */
-export function defaultBriefFor({ entry, previousProgram }) {
+export function defaultBriefFor({ entry, previousProgram, startChoice = null }) {
   const asked = Number.isFinite(entry?.weekCount) ? clampWeeks(entry.weekCount) : null
   // A real program is as long as the one it follows (clamped to a real program's 3 to 12 weeks).
   const likePrevious = previousProgram ? Math.min(MAX_WEEKS, Math.max(MIN_REAL_PROGRAM_WEEKS, previousProgram.weekCount)) : DEFAULT_WEEKS
@@ -235,7 +283,7 @@ export function defaultBriefFor({ entry, previousProgram }) {
     direction: 'build_on',
     goal: previousProgram?.goal ?? '',
     weekCount: asked ?? likePrevious,
-    startWeek: entry.startWeek,
+    startWeek: startChoice?.defaultStartWeek ?? entry.startWeek,
     notes: typeof entry?.notes === 'string' ? entry.notes : '',
     forceVariety: false,
   }
