@@ -3,7 +3,8 @@
  * in one parallel wave and bounded in SQL by the program's weeks and dates (never the whole
  * history). Failure contract, as in programCycles.js and blockScores.js: `null` when the read
  * failed, so the sheet can show an error with a retry; an object with empty lists when there is
- * simply nothing logged.
+ * simply nothing logged. The one exception is the block scores: they are optional, so a failed
+ * scores read gives `blockScores: null` inside an otherwise good result.
  *
  * Planned days are not read here. The caller already holds the program rows in memory.
  */
@@ -33,7 +34,7 @@ export function createProgramReviewRepo(supabase) {
    *   weeks: Array<{ week_number: number, completed_days: string[], missed_days: Array<{day_name: string, reason: string|null}>,
    *     sets: Array<{ day_name: string, exercise_name: string, actual_weight: number, actual_reps: number }> }>,
    *   maxes: Record<string, number>,
-   *   maxRows: object[], baselineMaxRows: object[], blockScores: object[], truncated: boolean,
+   *   maxRows: object[], baselineMaxRows: object[], blockScores: object[]|null, truncated: boolean,
    * }>}
    */
   const getProgramReviewData = async (userId, gymId, { fromWeek, toWeek, fromDate = null, toDate = null } = {}) => {
@@ -103,11 +104,15 @@ export function createProgramReviewRepo(supabase) {
           .lte('week_number', toWeek),
       ])
 
-      const failed = [firstSets, completions, missed, current, inRange, baseline, scores].find((r) => r?.error)
+      const failed = [firstSets, completions, missed, current, inRange, baseline].find((r) => r?.error)
       if (failed) {
         console.error('Error fetching program review data:', failed.error)
         return null
       }
+      // Scores are one section of the review, not its core: without them the sessions, lifts and
+      // maxes are still true. `null` (not []) lets the review say they could not be loaded; it must
+      // not read as "no scores". (Seen for real: the table answered 403 for the signed-in role.)
+      if (scores.error) console.error('Error fetching block scores for the program review:', scores.error)
 
       let sets = firstSets.data || []
       let truncated = false
@@ -163,7 +168,7 @@ export function createProgramReviewRepo(supabase) {
         maxes,
         maxRows: inRange.data || [],
         baselineMaxRows: baseline.data || [],
-        blockScores: scores.data || [],
+        blockScores: scores.error ? null : scores.data || [],
         truncated,
       }
     } catch (error) {

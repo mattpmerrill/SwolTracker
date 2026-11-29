@@ -148,13 +148,23 @@ describe('programReviewRepo.getProgramReviewData', () => {
     expect(data.maxes).toEqual({});
   });
 
-  it('returns null on any read error, so the caller can tell it from "no data"', async () => {
-    for (const table of ['workout_logs', 'workout_completions', 'missed_days', 'current_user_maxes', 'user_maxes', 'workout_block_scores']) {
+  it('returns null on a failed read of the core data, so the caller can tell it from "no data"', async () => {
+    for (const table of ['workout_logs', 'workout_completions', 'missed_days', 'current_user_maxes', 'user_maxes']) {
       const sb = createMockSupabase();
       seed(sb);
       sb.respond(table, 'list', { data: null, error: { message: 'boom' } });
       expect(await createProgramReviewRepo(sb).getProgramReviewData('u1', 'g1', RANGE)).toBeNull();
     }
+  });
+
+  it('keeps the rest of the review when only the optional block scores fail to read', async () => {
+    const sb = createMockSupabase();
+    seed(sb);
+    sb.respond('workout_block_scores', 'list', { data: null, error: { code: '42501', message: 'permission denied' } });
+    const data = await createProgramReviewRepo(sb).getProgramReviewData('u1', 'g1', RANGE);
+    expect(data.blockScores).toBeNull(); // "could not load", not []
+    expect(data.weeks[0].completed_days).toEqual(['Monday']);
+    expect(data.maxes).toEqual({ 'Bench Press': 225 });
   });
 
   it('returns null when a request throws, and when a later page fails', async () => {

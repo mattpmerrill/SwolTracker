@@ -327,6 +327,7 @@ export function buildProgramReview({ cycle, data, workoutProgram, programStartDa
 
   const notes = [];
   if (data?.truncated) notes.push('Some logged sets were not loaded, so the lift numbers may be incomplete.');
+  if (data && data.blockScores === null) notes.push('Scores for timed blocks could not be loaded, so they are left out.');
 
   return {
     ...describeReviewHeader({ cycle, programStartDate, actualCurrentWeek }),

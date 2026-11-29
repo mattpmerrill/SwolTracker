@@ -132,6 +132,12 @@ describe('buildProgramReview: a finished program with data', () => {
     expect(review({ data: fullData({ truncated: true }) }).notes).toEqual(['Some logged sets were not loaded, so the lift numbers may be incomplete.']);
     expect(review().notes).toEqual([]);
   });
+
+  it('says so when the scores could not be loaded, instead of showing none as if there were none', () => {
+    const model = review({ data: fullData({ blockScores: null }) });
+    expect(model.blockScores).toEqual([]);
+    expect(model.notes).toEqual(['Scores for timed blocks could not be loaded, so they are left out.']);
+  });
 });
 
 describe('header and notes the sheet shows without further decisions', () => {
