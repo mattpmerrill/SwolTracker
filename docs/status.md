@@ -2,6 +2,18 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Builder polish after the first real run (2026-11-29, branch fix/p3-builder-polish, task P3-POLISH; not
+merged, nothing pushed).** Five defects the first real run showed; one bullet each, added as they land.
+- **No running week in the program name.** The real model named a program "Phase 2 Rebuild & Overload:
+  Weeks 13-16". The outline and week prompts no longer carry the start week ("program week N"; the
+  week request still says "week 2 of 4"), the outline rules say the name and goal carry no week numbers
+  or dates, and the recent-training summary (which does name past weeks by the running number) comes
+  with a note that those numbers are internal. A guard in `validateOutline`
+  (`src/lib/weekReferences.js`) removes "week"/"weeks"/"wk" plus a number, range or list from the name
+  and goal ("Weeks 13-16", "(Week 45)", "in Weeks 13 to 16"); durations ("8-Week Base"), phases and rep
+  schemes ("Phase 2", "5x5") stay. A name that is only a reference becomes "4-week program", a goal
+  falls back to the brief's goal. Themes, notes and focus texts are not cleaned.
+
 **The next-program builder (Phase 3, 2026-11-28, branch feat/p3-builder, tasks P3-BUILDER and
 P3-BUILDER-FINISH; not merged, nothing pushed).** Design: the "Next-program generation" and "The
 next-program builder" subsections of architecture.md.
