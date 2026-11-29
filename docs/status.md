@@ -18,6 +18,7 @@ One bullet per item, added as they land.
   button at the bottom. Opening the builder closes the sheet; focus goes back to "See the whole
   program" when the builder closes (`ProgramStrip` hands that button over, like the review). Wiring:
   `AuthenticatedShell` `handlePlanProgram`, `WorkoutScreen` `overview.onPlanProgram`/`isOwner`.
+- **Two wording fixes found in review.** The replace confirmation names the planned weeks it replaces by date when there are three or fewer ("the week of Nov 30"), instead of "1 of these 4 weeks"; and the setup line reads "After your recent training" for weeks that were in no program. `startDateText` returns nothing without a program start date instead of a date counted from 1970.
 - **The strip says a program can be planned.** For an owner whose current week is in no program the
   strip's title row ends with an orange "Plan a program" (`buildProgramStrip`'s `planHint`; no second
   row, no new card). Not for a member, not inside a program, not for a week other than the current

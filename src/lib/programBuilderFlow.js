@@ -110,6 +110,20 @@ export function resolvePreviousProgram({ cycle = null, cycles = [], workoutProgr
   }
 }
 
+/**
+ * The words after "After" under the setup title. A program keeps its name; weeks that were in no
+ * program have only the neutral label, which starts a sentence elsewhere and sits mid-sentence here.
+ * @returns {{ name: string, goal: string } | null}
+ */
+export function describeFollows(previousProgram) {
+  if (!previousProgram) return null
+  const neutral = previousProgram.cycleId === null && previousProgram.name === NEUTRAL_PREVIOUS_NAME
+  return {
+    name: neutral ? NEUTRAL_PREVIOUS_NAME.charAt(0).toLowerCase() + NEUTRAL_PREVIOUS_NAME.slice(1) : previousProgram.name,
+    goal: previousProgram.goal || '',
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // What goes to the model
 // ---------------------------------------------------------------------------------------------
@@ -390,6 +404,15 @@ function describeWeeks(weeks, programStartDate) {
   return `the weeks of ${starts.slice(0, -1).join(', ')} and ${starts[starts.length - 1]}`
 }
 
+// Which planned weeks go, by date when there are few enough to read ("1 of these 4 weeks" leaves the
+// lifter guessing which plan is lost); a count when there are many or the dates are unknown.
+function describePlannedWeeks(plannedWeeks, weekCount, programStartDate) {
+  const starts = plannedWeeks.map((week) => startDateText(programStartDate, week))
+  if (plannedWeeks.length > 3 || starts.some((text) => !text)) return `${plannedWeeks.length} of these ${weekCount} weeks`
+  if (plannedWeeks.length === 1) return `the week of ${starts[0]}`
+  return `the weeks of ${starts.slice(0, -1).join(', ')} and ${starts[starts.length - 1]}`
+}
+
 function describeCycleEffect(cycle, { startWeek, endWeek, programStartDate }) {
   const dates = weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle))
   const label = `"${cycle.name}"${dates ? ` (${dates})` : ''}`
@@ -431,7 +454,7 @@ export function describeTargetRange({ startWeek, weekCount, workoutProgram, cycl
     replaceLines.push(
       plannedWeeks.length === weekCount
         ? `The workouts already planned for ${weekCount === 1 ? 'this week' : `all ${weekCount} weeks`} will be replaced.`
-        : `The workouts already planned for ${plannedWeeks.length} of these ${weekCount} weeks will be replaced.`,
+        : `The workouts already planned for ${describePlannedWeeks(plannedWeeks, weekCount, programStartDate)} will be replaced.`,
     )
   }
   for (const cycle of overlapping) replaceLines.push(describeCycleEffect(cycle, { startWeek, endWeek, programStartDate }))
@@ -533,8 +556,10 @@ export function describeProgress({ event, programName }, weekCount) {
   return { headline, programName, weeksDone, weekCount, fraction: weekCount > 0 ? weeksDone / weekCount : 0 }
 }
 
-/** 'Nov 30' for the first Monday of the program. */
+/** 'Nov 30' for the first Monday of the program; '' when the start date is unknown. */
 const startDateText = (programStartDate, startWeek) => {
+  // Without a start date the week math would count from 1970 and print a real-looking wrong date.
+  if (!programStartDate) return ''
   const { start } = getWeekDates(programStartDate, startWeek)
   return Number.isNaN(start.getTime()) ? '' : formatDate(start)
 }

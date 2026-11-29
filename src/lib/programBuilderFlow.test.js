@@ -24,6 +24,7 @@ import {
   normalizeInsights,
   notesLimit,
   resolvePreviousProgram,
+  describeFollows,
   resolveTrainingDays,
   resumeFrom,
   savedMessage,
@@ -551,6 +552,22 @@ describe('landingAfterSave', () => {
   })
 })
 
+describe('describeFollows: the line under the setup title', () => {
+  it('names a program as it is called', () => {
+    expect(describeFollows({ name: 'Winter Base', goal: 'Build a base', cycleId: 'c1' })).toEqual({ name: 'Winter Base', goal: 'Build a base' })
+  })
+
+  it('reads as a sentence for weeks that were in no program ("After your recent training")', () => {
+    const previous = resolvePreviousProgram({ cycles: [], workoutProgram: { 3: trained(), 4: trained(1) }, startWeek: 5 })
+    expect(previous.name).toBe('Your recent training')
+    expect(describeFollows(previous)).toEqual({ name: 'your recent training', goal: '' })
+  })
+
+  it('is null for a first program', () => {
+    expect(describeFollows(null)).toBeNull()
+  })
+})
+
 describe('describeConfirmation: what each confirmation screen says', () => {
   const OLD_BLOCK = { id: 'k', gymId: 'g1', name: 'Old Block', goal: null, startWeek: 6, weekCount: 4, source: 'app', createdBy: null, createdAt: null, reviewedAt: null }
   const target = (overrides = {}) => describeTargetRange({
@@ -563,7 +580,7 @@ describe('describeConfirmation: what each confirmation screen says', () => {
     expect(describeConfirmation({ step: 'replace', programName: 'Winter Block', isLastStep: false, target: range })).toEqual({
       testId: 'builder-confirm-replace',
       title: 'Replace what is planned?',
-      body: 'The workouts already planned for 2 of these 4 weeks will be replaced.',
+      body: 'The workouts already planned for the weeks of Nov 23 and Dec 7 will be replaced.',
       lines: ['Winter Block will cover Nov 23 to Dec 20.'],
       confirmLabel: 'Continue',
       cancelLabel: 'Go back',
@@ -574,7 +591,7 @@ describe('describeConfirmation: what each confirmation screen says', () => {
     expect(describeConfirmation({ step: 'logged', programName: 'Winter Block', isLastStep: true, target: target() })).toEqual({
       testId: 'builder-confirm-logged',
       title: 'Your logged workouts will not match',
-      body: 'The workouts already planned for 2 of these 4 weeks will be replaced.',
+      body: 'The workouts already planned for the weeks of Nov 23 and Dec 7 will be replaced.',
       lines: ['This includes the week of Nov 23, which has workouts already. Sessions you logged in it stay saved, but they will no longer match the new workouts.'],
       confirmLabel: 'Save anyway',
       cancelLabel: 'Go back',
@@ -585,7 +602,8 @@ describe('describeConfirmation: what each confirmation screen says', () => {
     const range = target({ startWeek: 9, workoutProgram: { 10: trained() }, cycles: [OLD_BLOCK] })
     expect(range.confirmSteps).toEqual(['replace'])
     const words = describeConfirmation({ step: 'replace', programName: 'Winter Block', isLastStep: true, target: range })
-    expect(words.body).toBe('The workouts already planned for 1 of these 4 weeks will be replaced.')
+    // One week: named by its date, so the lifter knows which plan goes.
+    expect(words.body).toBe('The workouts already planned for the week of Dec 7 will be replaced.')
     expect(words.lines[0]).toMatch(/^"Old Block" \(.*\) will end before this program starts\./)
     expect(words.lines[words.lines.length - 1]).toBe('Winter Block will cover Nov 30 to Dec 27.')
     expect(words.confirmLabel).toBe('Save program')
@@ -624,7 +642,13 @@ describe('describeTargetRange', () => {
 
   it('asks to replace the workouts already planned in the range, and says how many weeks', () => {
     const some = describe_({ workoutProgram: planned(10, 11), actualCurrentWeek: 8 })
-    expect(some.replaceLines).toEqual(['The workouts already planned for 2 of these 4 weeks will be replaced.'])
+    expect(some.replaceLines).toEqual(['The workouts already planned for the weeks of Dec 7 and Dec 14 will be replaced.'])
+    // Without the dates there is nothing to name the weeks by, so it falls back to a count.
+    expect(describe_({ workoutProgram: planned(10, 11), programStartDate: null }).replaceLines)
+      .toEqual(['The workouts already planned for 2 of these 4 weeks will be replaced.'])
+    // More than three dates stop being readable: a count again.
+    expect(describe_({ weekCount: 6, workoutProgram: planned(9, 10, 11, 12) }).replaceLines)
+      .toEqual(['The workouts already planned for 4 of these 6 weeks will be replaced.'])
     expect(some.confirmSteps).toEqual(['replace'])
     expect(some.loggedLine).toBe('')
     const all = describe_({ workoutProgram: planned(9, 10, 11, 12) })
