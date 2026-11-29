@@ -85,19 +85,21 @@ export default function ProgramStrip({
   return (
     <section data-testid="program-strip" aria-label="Program" className="mb-4 rounded-2xl bg-zinc-900/70 border border-zinc-800">
       <div className="relative">
-        {/* The chevron is the last thing in the row in every state. The Today pill is laid over the
-            row, to the chevron's left, so the text reserves room for it instead of the chevron moving. */}
+        {/* The chevron is the last thing in the row in every state (its -mr-1 cancels the empty edge of
+            the icon's box, so the drawn arrow lines up with the segments). The Today pill is laid over
+            the row, to the chevron's left, so the text reserves room for it instead of the chevron
+            moving. A strip without segments still keeps a 64px floor so states do not jump in height. */}
         <button
           type="button"
           data-testid="program-strip-toggle"
           onClick={() => setExpanded((open) => !open)}
           aria-expanded={expanded}
           aria-controls={panelId}
-          className={`w-full flex items-center gap-3 pl-4 pr-4 py-2 text-left rounded-2xl hover:bg-zinc-800/40 transition-colors ${FOCUS_RING}`}
+          className={`w-full flex items-center gap-3 pl-4 pr-4 py-2 text-left rounded-2xl hover:bg-zinc-800/40 transition-colors ${strip.segments.length > 0 ? '' : 'min-h-16'} ${FOCUS_RING}`}
         >
-          <span className={`min-w-0 flex-1 block ${isViewingToday ? '' : 'pr-20'}`}>
+          <span className={`min-w-0 flex-1 block ${isViewingToday ? '' : 'pr-[4.75rem]'}`}>
             {strip.topLine && (
-              <span className={`block text-[11px] font-semibold uppercase tracking-wider truncate ${eyebrowTone}`}>
+              <span className={`block text-[11px] font-semibold uppercase tracking-wide truncate ${eyebrowTone}`}>
                 {strip.topLine}
               </span>
             )}
@@ -109,7 +111,7 @@ export default function ProgramStrip({
           </span>
           <ChevronDown
             aria-hidden="true"
-            className={`w-5 h-5 shrink-0 text-zinc-500 motion-safe:transition-transform ${expanded ? 'rotate-180' : ''}`}
+            className={`w-5 h-5 shrink-0 -mr-1 text-zinc-500 motion-safe:transition-transform ${expanded ? 'rotate-180' : ''}`}
           />
         </button>
         {!isViewingToday && (
@@ -120,7 +122,7 @@ export default function ProgramStrip({
               onGoToCurrentWeek();
               setExpanded(false);
             }}
-            className={`absolute right-11 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold ${FOCUS_RING}`}
+            className={`absolute right-10 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold ${FOCUS_RING}`}
           >
             Today
           </button>
