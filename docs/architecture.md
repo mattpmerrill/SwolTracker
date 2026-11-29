@@ -13,9 +13,9 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | Functions | `api/` | Vercel serverless functions in JavaScript: the LLM proxy (`llm.js`), the in-app coach (`chad.js`), Chad's weekly check-in (`checkin.js` for the browser, `checkin-worker.js` for the Temporal worker), the MCP endpoint and its siblings (`mcp.js`, `mcp/context.js`, `mcp/skill.js`, `mcp/openapi.js`), web push (`push.js`) and the reminder cron (`cron/reminders.js`). Files starting with `_` are shared helpers, not routes. |
 | Worker | `worker/` | Standalone TypeScript package: the Temporal worker that runs Chad's weekly check-in workflow (`coachLoopWorkflow`, one per opted-in user). Not deployed to Vercel; shelved (not running) since 2026-11-02. Its activities only call `/api/checkin-worker` over HTTP. See [ADR-006](decisions/ADR-006-temporal-chad-checkins.md). |
 | MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
-| Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
+| Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores), program cycles (`program-cycle.ts`: "Week 2 of 4" math). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
-| Database | `migrations/` | Numbered SQL files, `001` to `044`. This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
+| Database | `migrations/` | Numbered SQL files, `001` to `045` (`045-program-cycles.sql` is not applied to production yet). This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
 
 `mobile/` (an Expo iOS app) is paused and out of scope. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
 
@@ -47,6 +47,7 @@ the code is arranged and how new code should be placed.
   | ---------- | ---- |
   | `profiles` | profile reads and writes, onboarding fields |
   | `programs` | weekly programs (save, load, all weeks for a gym) |
+  | `programCycles` | program cycles (`program_cycles`): `getProgramCycles(gymId)` answers `[]` for no rows and `null` for a failed read, `createProgramCycle` (the `create_program_cycle` RPC) and `markProgramCycleReviewed` throw a `RepositoryWriteError` |
   | `maxes` | 1RM records and overload recommendations |
   | `logs` | set logs, completions, missed days, training history; its writes throw a classified `RepositoryWriteError` |
   | `insights` + `insightsBuilders` | progress insights and summaries |
@@ -59,7 +60,11 @@ the code is arranged and how new code should be placed.
   | `onboarding` | onboarding state |
 
 - **Contexts** (`src/contexts/`) hold domain state. `SessionContext` is the auth session.
-  `ProgramContext` is gym, equipment, program, start date and the week and day cursor.
+  `ProgramContext` is gym, equipment, program, start date, the week and day cursor and the program
+  cycles: `programCycles`, `programCyclesLoaded` (false after a failed read, so an empty list means
+  "unknown" and not "no program"), `applyProgramCycles(rows)` (the one way to set both together; a
+  `null` argument is a failed read), and `cyclePosition` and `viewedCyclePosition` (the
+  `resolveCyclePosition` result for the actual current week and for the viewed week).
   `WorkoutLogContext` is set logs, completions and missed days. `ProgramProvider` and
   `WorkoutLogProvider` mount only after the bootstrap bundle has loaded, so consumers always see
   hydrated data. Some shell state (social, maxes editing, modals) still lives in
@@ -88,7 +93,8 @@ PR confetti from `canvas-confetti`.
 ```
 Google sign-in (Supabase Auth) -> SessionContext
   -> useAppBootstrap: wave 1 (profile, buddies, maxes, gyms, unread coach notes, agent key)
-                      wave 2 (equipment, programs, last 8 weeks of set logs, completions, missed days)
+                      wave 2 (equipment, programs, last 8 weeks of set logs, completions, missed days,
+                              program cycles for the program's gym)
   -> ProgramProvider / WorkoutLogProvider hydrate from the bundle
 user action (tap a set) -> hook updates UI optimistically
   -> db.logSet -> repository -> supabase-js (anon key + user JWT) -> Postgres, RLS decides
@@ -143,7 +149,7 @@ Sibling endpoints:
 | Endpoint | Auth | Purpose |
 | -------- | ---- | ------- |
 | `POST /api/mcp` | bearer `swol_` key | The MCP server (Streamable HTTP). |
-| `GET/POST /api/mcp/context` | bearer key with `read` | One-call context bundle, 2000-token budget, seven priority-ranked modules (`current_program`, `recent_logs`, `maxes`, `streak`, `unread_coach_notes`, `gym_equipment`, `upcoming_deload`). The modules load in parallel; the user's clock and primary gym are resolved once per build and shared (cached on the per-build deps object, never across requests). |
+| `GET/POST /api/mcp/context` | bearer key with `read` | One-call context bundle, 2000-token budget, seven priority-ranked modules (`current_program`, `recent_logs`, `maxes`, `streak`, `unread_coach_notes`, `gym_equipment`, `upcoming_deload`; `current_program` also carries the program cycle position). The modules load in parallel; the user's clock and primary gym are resolved once per build and shared (cached on the per-build deps object, never across requests). |
 | `GET /api/mcp/skill` | none | `SKILL.md` as markdown, or JSON with parsed frontmatter when `Accept: application/json`. |
 | `GET /api/mcp/openapi` | none | OpenAPI 3.1 document generated from the registered tools' Zod schemas and scopes. The tool shapes are not sensitive; calls still need a key. |
 
@@ -395,6 +401,48 @@ through both paths. The reminder cron imports the compiled copy from `mcp/dist/s
 Server day and week decisions go through `resolveUserClock` in `mcp/src/user-clock.ts`: the profile
 time zone, or `America/Denver` when it is missing or invalid, not the UTC process clock. Logged-set
 labels (`hit`, `missed`, `done_unmeasured`, `not_logged`) come from `shared/set-outcome.ts`.
+
+## Program cycles, the strip and the overview sheet
+
+The database counts program weeks up forever from the start date, so "Week 44" says nothing about
+where a lifter is. A **program cycle** is a named, contiguous range of program weeks in one gym
+("Strength Base", weeks 45 to 48) that lets the app say "Week 2 of 4". The table is `program_cycles`
+(migration `045-program-cycles.sql`, not applied to production yet); an exclusion constraint on
+`(gym_id, int4range(start_week, start_week + week_count))` makes overlapping cycles impossible, and
+the `create_program_cycle` RPC writes a cycle and its weekly rows in one transaction. The reasoning
+and the backfill rules are in [ADR-007](decisions/ADR-007-program-cycles.md).
+
+- **One owner for the math.** `shared/program-cycle.ts` is pure and total: `cycleFromRow`,
+  `resolveCyclePosition` (status `active`, `final_week`, `ended`, `upcoming` or `none`),
+  `formatCyclePosition`, `groupWeeksByCycle`, `summarizeCycleWeeks` and `findOverlappingCycles`.
+  The web app and the MCP tools (`set_program_cycle`, the cycle fields of `current_program` and
+  `get_program_overview`) import it; neither re-declares it.
+- **One owner for naming a week.** `describeProgramWeek` in `src/utils/programWeekLabel.js` is the
+  only place that turns a week number into display text: "Week 2 of 4" inside a program, otherwise
+  the week's date range. The running number is never returned. Text that goes to an agent or to
+  Chad and coach notes is the exception and still uses it.
+- **Strip and status.** `buildProgramStrip` (`src/lib/programOverview.js`) builds everything
+  `ProgramStrip` renders at the top of the workout screen: the top line, the title, one segment
+  per week of the program and the week summary. `buildProgramStatus` in the same file words the
+  program position for Progress, Settings and the profile area (`in_program`, `finished`, `none`,
+  `unknown`), built once in `AuthenticatedShell`. The components only lay the result out.
+- **The overview sheet is lazy.** `ProgramOverviewSheet` is imported on first open from
+  `ProgramStrip`, so it is its own chunk. Its builder, `buildProgramOverview`, lives in its own
+  module (`src/lib/programOverviewSheet.js`) so the strip does not carry code that only the sheet
+  uses. It groups every week by program from data already in memory and makes no request.
+- **A failed read is "unknown", never "No program".** The repository answers `null` for a failed
+  cycles read. `resolveProgramCycles` (`src/lib/programCycleState.js`) turns that into
+  `programCyclesLoaded: false`, `readProgramCycles` turns a rejected read into `null` too, and the
+  builders treat `cyclesLoaded: false` as no cycles and use date ranges. This keeps a network blip
+  or an unmigrated table from telling a lifter they have no program.
+- **Where cycles are read.** At bootstrap the read joins the existing wave 2 `Promise.all` (it
+  needs `programGymId`, so it cannot be earlier), so it adds no round trip, and it targets the same
+  gym as the program rows, so a group member sees the leader's programs. `reloadProgram`
+  (`src/lib/reloadProgram.js`, used by Chad's chat edits and check-in applies) reads cycles in the
+  same parallel step as the weeks and applies them only when the read succeeded, so a blip keeps
+  what the app knows. Accepting a group invite reads the leader's cycles together with the leader's
+  program, and leaving a group applies an empty list together with clearing the program.
+  All of these go through `applyProgramCycles`.
 
 ## Coach Board
 
