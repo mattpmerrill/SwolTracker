@@ -30,6 +30,63 @@ export const PROVIDER_CONFIGS = {
   },
 };
 
+// The one table of request types. `maxTokens` is the output budget sent to every provider; `model`
+// names which entry of PROVIDER_CONFIGS[provider].models answers it. The two program_* types are for
+// week-by-week generation (a short outline once, then one week per request), so each reply is small;
+// they reuse the provider's `weekly` model rather than adding model names.
+export const REQUEST_TYPES = {
+  onboarding: { maxTokens: 4000, model: 'onboarding' },
+  swap: { maxTokens: 4000, model: 'swap' },
+  weekly: { maxTokens: 8000, model: 'weekly' },
+  program_outline: { maxTokens: 3000, model: 'weekly' },
+  program_week: { maxTokens: 8000, model: 'weekly' },
+};
+
+const DEFAULT_MAX_TOKENS = 4000;
+
+// callLlmInternal callers are trusted code, so a type outside the table degrades to the old defaults
+// instead of failing; the public proxy rejects such a type before it gets here.
+export function maxTokensFor(requestType) {
+  return Object.hasOwn(REQUEST_TYPES, requestType) ? REQUEST_TYPES[requestType].maxTokens : DEFAULT_MAX_TOKENS;
+}
+
+export function modelForRequestType(config, requestType) {
+  const entry = Object.hasOwn(REQUEST_TYPES, requestType) ? REQUEST_TYPES[requestType] : null;
+  return (entry && config.models[entry.model]) || config.defaultModel;
+}
+
+// Providers say "stopped at the output token limit" in their own words.
+const CUT_OFF_FINISH = new Set(['length', 'max_tokens', 'MAX_TOKENS']);
+
+/**
+ * A reply that came back with a 2xx status but cannot be used. `code` is 'truncated' (the provider
+ * stopped at the output token limit) or 'empty' (no text). The message is ours, never provider text,
+ * so it is safe to log; `usage` and `model` are what the provider reported, for the usage log.
+ */
+export class LlmOutputError extends Error {
+  constructor(code, { usage = null, model = null } = {}) {
+    super(code === 'truncated'
+      ? 'llm_truncated: the reply was cut off at the output token limit'
+      : 'llm_empty: the reply had no text');
+    this.name = 'LlmOutputError';
+    this.code = code;
+    this.usage = usage;
+    this.model = model;
+  }
+}
+
+/**
+ * The single rule every provider caller applies to a 2xx reply. A cut-off is reported even when some
+ * text came back (it is incomplete JSON, and a program would be saved half-written); it wins over
+ * 'empty' because a reply that hit the limit with no text means the budget is wrong, which retrying
+ * cannot fix. Returns the content when it is usable.
+ */
+export function assertUsableOutput({ content, finish, usage = null, model = null }) {
+  if (CUT_OFF_FINISH.has(finish)) throw new LlmOutputError('truncated', { usage, model });
+  if (typeof content !== 'string' || content.trim() === '') throw new LlmOutputError('empty', { usage, model });
+  return content;
+}
+
 export const ENV_KEYS = {
   openai: 'OPENAI_API_KEY',
   claude: 'ANTHROPIC_API_KEY',
@@ -70,13 +127,26 @@ async function fetchWithTimeout(url, options, timeoutMs = TIMEOUT_MS) {
   }
 }
 
-async function withRetry(fn, maxRetries = MAX_RETRIES, delayMs = RETRY_DELAY_MS) {
+const MAX_EMPTY_ATTEMPTS = 2; // an empty reply is retried once
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// `sleep` is injectable so the retry decisions can be tested without waiting.
+export async function withRetry(fn, { maxRetries = MAX_RETRIES, delayMs = RETRY_DELAY_MS, sleep = wait } = {}) {
   let lastError;
+  let emptyReplies = 0;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       return await fn();
     } catch (error) {
       lastError = error;
+      // A cut-off reply would be cut off again at the same budget, and each try costs the full
+      // output. An empty one is usually a one-off, so it gets a single retry.
+      if (error instanceof LlmOutputError) {
+        if (error.code === 'truncated') throw error;
+        emptyReplies += 1;
+        if (emptyReplies >= MAX_EMPTY_ATTEMPTS) throw error;
+      }
       const message = error.message?.toLowerCase() || '';
       if (message.includes('invalid api key') || message.includes('unauthorized') || message.includes('401') || message.includes('403')) {
         throw error;
@@ -85,7 +155,7 @@ async function withRetry(fn, maxRetries = MAX_RETRIES, delayMs = RETRY_DELAY_MS)
         throw error;
       }
       if (attempt < maxRetries) {
-        await new Promise(resolve => setTimeout(resolve, delayMs * Math.pow(2, attempt)));
+        await sleep(delayMs * Math.pow(2, attempt));
       }
     }
   }
@@ -93,7 +163,7 @@ async function withRetry(fn, maxRetries = MAX_RETRIES, delayMs = RETRY_DELAY_MS)
 }
 
 async function callOpenAI(apiKey, systemPrompt, userPrompt, model, requestType = 'onboarding') {
-  const maxTokens = requestType === 'weekly' ? 8000 : 4000;
+  const maxTokens = maxTokensFor(requestType);
   const response = await fetchWithTimeout('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
@@ -111,15 +181,18 @@ async function callOpenAI(apiKey, systemPrompt, userPrompt, model, requestType =
   }
 
   const data = await response.json();
-  return {
-    content: data.choices[0]?.message?.content || '',
-    usage: { prompt_tokens: data.usage?.prompt_tokens || 0, completion_tokens: data.usage?.completion_tokens || 0 },
+  const usage = { prompt_tokens: data.usage?.prompt_tokens || 0, completion_tokens: data.usage?.completion_tokens || 0 };
+  const content = assertUsableOutput({
+    content: data.choices?.[0]?.message?.content,
+    finish: data.choices?.[0]?.finish_reason,
+    usage,
     model,
-  };
+  });
+  return { content, usage, model };
 }
 
 async function callClaude(apiKey, systemPrompt, userPrompt, model, requestType = 'onboarding') {
-  const maxTokens = requestType === 'weekly' ? 8000 : 4000;
+  const maxTokens = maxTokensFor(requestType);
   const response = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -141,18 +214,18 @@ async function callClaude(apiKey, systemPrompt, userPrompt, model, requestType =
   }
 
   const data = await response.json();
-  if (data.stop_reason === 'max_tokens') {
-    throw new Error('The AI response was cut off because the workout program was too large. Try generating fewer weeks at a time.');
-  }
-  return {
-    content: data.content?.[0]?.text || '',
-    usage: { prompt_tokens: data.usage?.input_tokens || 0, completion_tokens: data.usage?.output_tokens || 0 },
+  const usage = { prompt_tokens: data.usage?.input_tokens || 0, completion_tokens: data.usage?.output_tokens || 0 };
+  const content = assertUsableOutput({
+    content: data.content?.[0]?.text,
+    finish: data.stop_reason,
+    usage,
     model,
-  };
+  });
+  return { content, usage, model };
 }
 
 async function callGemini(apiKey, systemPrompt, userPrompt, model, requestType = 'onboarding') {
-  const maxTokens = requestType === 'weekly' ? 8000 : 4000;
+  const maxTokens = maxTokensFor(requestType);
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   const response = await fetchWithTimeout(endpoint, {
     method: 'POST',
@@ -170,15 +243,18 @@ async function callGemini(apiKey, systemPrompt, userPrompt, model, requestType =
 
   const data = await response.json();
   const usageMetadata = data.usageMetadata || {};
-  return {
-    content: data.candidates?.[0]?.content?.parts?.[0]?.text || '',
-    usage: { prompt_tokens: usageMetadata.promptTokenCount || 0, completion_tokens: usageMetadata.candidatesTokenCount || 0 },
+  const usage = { prompt_tokens: usageMetadata.promptTokenCount || 0, completion_tokens: usageMetadata.candidatesTokenCount || 0 };
+  const content = assertUsableOutput({
+    content: data.candidates?.[0]?.content?.parts?.[0]?.text,
+    finish: data.candidates?.[0]?.finishReason,
+    usage,
     model,
-  };
+  });
+  return { content, usage, model };
 }
 
 async function callOpenRouter(apiKey, systemPrompt, userPrompt, model, requestType = 'onboarding') {
-  const maxTokens = requestType === 'weekly' ? 8000 : 4000;
+  const maxTokens = maxTokensFor(requestType);
   const response = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -201,14 +277,16 @@ async function callOpenRouter(apiKey, systemPrompt, userPrompt, model, requestTy
   }
 
   const data = await response.json();
-  return {
-    content: data.choices?.[0]?.message?.content || '',
-    usage: {
-      prompt_tokens: data.usage?.prompt_tokens || 0,
-      completion_tokens: data.usage?.completion_tokens || 0,
-    },
-    model: data.model || model,
-  };
+  const usage = { prompt_tokens: data.usage?.prompt_tokens || 0, completion_tokens: data.usage?.completion_tokens || 0 };
+  // openrouter/auto routes to a different model per request; report the one that answered.
+  const routedModel = data.model || model;
+  const content = assertUsableOutput({
+    content: data.choices?.[0]?.message?.content,
+    finish: data.choices?.[0]?.finish_reason,
+    usage,
+    model: routedModel,
+  });
+  return { content, usage, model: routedModel };
 }
 
 /**
@@ -252,7 +330,7 @@ export async function callLlmInternal(supabase, { systemPrompt, userPrompt, requ
   const envKey = ENV_KEYS[provider];
   const apiKey = process.env[envKey];
 
-  let model = config.models[requestType] || config.defaultModel;
+  let model = modelForRequestType(config, requestType);
   const { data: modelOverride } = await supabase.rpc('get_app_setting', { p_key: `llm_model_${provider}` });
   if (modelOverride && typeof modelOverride === 'string' && modelOverride.trim() !== '') {
     model = modelOverride.trim();

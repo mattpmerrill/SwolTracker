@@ -3,8 +3,10 @@ import {
   utf8Bytes,
   isPromptTooLarge,
   publicLlmError,
+  rateLimitFor,
   MAX_PROMPT_BYTES,
 } from './_llm-guard.js';
+import { LlmOutputError } from './_llm-core.js';
 
 describe('utf8Bytes / isPromptTooLarge', () => {
   it('counts UTF-8 bytes', () => {
@@ -31,5 +33,37 @@ describe('publicLlmError', () => {
   it('maps timeout and rate limit', () => {
     expect(publicLlmError(new Error('timeout after 270s')).status).toBe(504);
     expect(publicLlmError(new Error('429 rate limit')).status).toBe(429);
+  });
+
+  it('maps a cut-off or empty reply to a fixed sentence and a code, without the message', () => {
+    // The messages carry words the generic rules would match ('timeout', '429', 'api key').
+    const truncated = publicLlmError(new LlmOutputError('truncated', { usage: { prompt_tokens: 1, completion_tokens: 2 } }));
+    expect(truncated).toEqual({ status: 502, error: 'The AI ran out of room before it finished. Try again.', code: 'llm_truncated' });
+    const empty = publicLlmError(new LlmOutputError('empty'));
+    expect(empty).toEqual({ status: 502, error: 'The AI returned an empty reply. Try again.', code: 'llm_empty' });
+  });
+
+  it('adds no code to the other mappings', () => {
+    expect(publicLlmError(new Error('boom'))).toEqual({ status: 500, error: 'Failed to generate. Try again.' });
+  });
+});
+
+describe('rateLimitFor', () => {
+  it.each(['onboarding', 'swap', 'weekly', 'program_outline'])('%s shares the 20 a day ai_generation allowance', (requestType) => {
+    expect(rateLimitFor(requestType)).toEqual({
+      operation: 'ai_generation',
+      max: 20,
+      windowMinutes: 1440,
+      message: 'Daily AI generation limit reached (20/day). Try again tomorrow.',
+    });
+  });
+
+  it('counts program_week under its own operation with 80 a day', () => {
+    expect(rateLimitFor('program_week')).toEqual({
+      operation: 'ai_program_week',
+      max: 80,
+      windowMinutes: 1440,
+      message: 'Daily AI program-week limit reached (80/day). Try again tomorrow.',
+    });
   });
 });

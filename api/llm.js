@@ -3,12 +3,18 @@
 // Provider dispatch lives in ./_llm-core.js and is shared with api/mcp.js.
 
 import { createClient } from '@supabase/supabase-js';
-import { PROVIDER_CONFIGS, ENV_KEYS, callLlmWithConfig, resolveProviderWithFallback } from './_llm-core.js';
+import {
+  PROVIDER_CONFIGS,
+  ENV_KEYS,
+  REQUEST_TYPES,
+  LlmOutputError,
+  callLlmWithConfig,
+  modelForRequestType,
+  resolveProviderWithFallback,
+} from './_llm-core.js';
 import { setCorsHeaders } from './_mcp-shared.js';
-import { isPromptTooLarge, publicLlmError } from './_llm-guard.js';
+import { isPromptTooLarge, publicLlmError, rateLimitFor } from './_llm-guard.js';
 import { captureException, initSentry } from './_sentry.js';
-
-const AI_DAILY_LIMIT = 20; // max AI generations per user per day
 
 initSentry();
 
@@ -30,6 +36,11 @@ export default async function handler(req, res) {
 
     if (!provider || !systemPrompt || !userPrompt) {
       return res.status(400).json({ error: 'Missing required fields: provider, systemPrompt, userPrompt' });
+    }
+
+    // Own-property check: 'constructor' and '__proto__' must not pass as request types.
+    if (typeof requestType !== 'string' || !Object.hasOwn(REQUEST_TYPES, requestType)) {
+      return res.status(400).json({ error: `Unknown requestType. Use one of: ${Object.keys(REQUEST_TYPES).join(', ')}.` });
     }
 
     if (isPromptTooLarge(systemPrompt, userPrompt)) {
@@ -88,21 +99,22 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Invalid or expired token.' });
     }
 
-    // Daily AI generation rate limit
+    // Daily AI rate limit; which allowance a request type draws from is decided in rateLimitFor.
+    const limit = rateLimitFor(requestType);
     const { data: allowed } = await supabase.rpc('check_rate_limit', {
       p_user_id: user.id,
-      p_operation: 'ai_generation',
-      p_max_requests: AI_DAILY_LIMIT,
-      p_window_minutes: 1440,
+      p_operation: limit.operation,
+      p_max_requests: limit.max,
+      p_window_minutes: limit.windowMinutes,
     });
 
     if (allowed === false) {
-      return res.status(429).json({ error: `Daily AI generation limit reached (${AI_DAILY_LIMIT}/day). Try again tomorrow.` });
+      return res.status(429).json({ error: limit.message });
     }
 
     // Per-provider model override from app_settings (request-scoped — never mutate
     // PROVIDER_CONFIGS, which is module-level shared state. F-013.)
-    effectiveModel = effectiveConfig.models[requestType] || effectiveConfig.defaultModel;
+    effectiveModel = modelForRequestType(effectiveConfig, requestType);
     const modelOverrideKey = `llm_model_${effectiveProvider}`;
     const { data: modelOverride } = await supabase
       .rpc('get_app_setting', { p_key: modelOverrideKey });
@@ -135,21 +147,29 @@ export default async function handler(req, res) {
     return res.status(200).json({ ...result, provider: effectiveProvider });
   } catch (error) {
     console.error('LLM proxy error:', error);
-    captureException(error, { tags: { endpoint: 'llm' } });
-    if (supabase && user) {
-      supabase.rpc('log_api_usage', {
-        p_user_id: user.id,
-        p_request_type: requestType,
-        p_model: effectiveModel,
-        p_prompt_tokens: null,
-        p_completion_tokens: null,
-        p_success: false,
-        p_error_message: (error?.message || 'error').slice(0, 500),
-      }).then(({ error: logError }) => {
-        if (logError) console.error('log_api_usage failed:', logError.message);
-      });
+    // A cut-off or empty reply is an expected product error, already counted in api_usage_logs;
+    // sending it to Sentry as a crash would only bury real ones.
+    if (!(error instanceof LlmOutputError)) {
+      captureException(error, { tags: { endpoint: 'llm' } });
     }
-    const mapped = publicLlmError(error);
-    return res.status(mapped.status).json({ error: mapped.error });
+    if (supabase && user) {
+      // Awaited so the failed call (and the tokens it burned) is recorded before the function ends.
+      try {
+        const { error: logError } = await supabase.rpc('log_api_usage', {
+          p_user_id: user.id,
+          p_request_type: requestType,
+          p_model: error?.model || effectiveModel,
+          p_prompt_tokens: error?.usage?.prompt_tokens ?? null,
+          p_completion_tokens: error?.usage?.completion_tokens ?? null,
+          p_success: false,
+          p_error_message: (error?.message || 'error').slice(0, 500),
+        });
+        if (logError) console.error('log_api_usage failed:', logError.message);
+      } catch (logFailure) {
+        console.error('log_api_usage failed:', logFailure?.message);
+      }
+    }
+    const { status, ...body } = publicLlmError(error);
+    return res.status(status).json(body);
   }
 }
