@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { builderReducer, canClose, initialState, isRedoing, needsDiscardConfirm, PHASE } from './programBuilderState'
+import { builderReducer, canClose, describeDiscard, initialState, isRedoing, needsDiscardConfirm, PHASE } from './programBuilderState'
 
 const BRIEF = { direction: 'build_on', goal: 'Bigger squat', weekCount: 4, startWeek: 9, notes: '', forceVariety: false }
 const week = (n) => ({ Monday: { focus: `W${n}`, exercises: [{ name: 'Squat', sets: 3, reps: '5' }] } })
@@ -307,6 +307,15 @@ describe('closing and the discard question', () => {
     const asked = run(previewing(), { type: 'ASK_DISCARD' })
     expect(asked.askDiscard).toBe(true)
     expect(builderReducer(asked, { type: 'KEEP_EDITING' }).askDiscard).toBe(false)
+  })
+
+  it('says what would be lost, for each place the question can come from', () => {
+    expect(describeDiscard(generating())).toMatchObject({ title: 'Discard this program?', body: 'The request is stopped and nothing is saved.', discard: 'Discard', keep: 'Keep writing' })
+    expect(describeDiscard(previewing()).body).toBe('It has not been saved. If you leave now it is gone.')
+    const retained = run(previewing(), { type: 'CHANGE_REQUEST' })
+    expect(describeDiscard(retained).body).toBe('It has not been saved. If you leave now it is gone.')
+    const failure = run(generating(), { type: 'RUN_DONE', runId: 1, result: failed() })
+    expect(describeDiscard(failure)).toMatchObject({ body: 'The weeks that were written are lost.', keep: 'Go back' })
   })
 
   it('Stop clears a pending question: the run is over', () => {

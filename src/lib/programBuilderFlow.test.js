@@ -24,6 +24,7 @@ import {
   savedMessage,
   setupTitle,
   weekHasTraining,
+  weeksByNumber,
   weekToShowAfterSave,
   withRedoneWeek,
 } from './programBuilderFlow'
@@ -399,6 +400,10 @@ describe('progress, saving and failure wording', () => {
     expect(weekToShowAfterSave({ startWeek: 9, actualCurrentWeek: 8 })).toBe(9)
     expect(weekToShowAfterSave({ startWeek: 10, actualCurrentWeek: 8 })).toBeNull()
     expect(weekToShowAfterSave({ startWeek: 3, actualCurrentWeek: 8 })).toBeNull()
+  })
+
+  it('keys the saved weeks by their program week number', () => {
+    expect(weeksByNumber({ startWeek: 9, weeks: ['a', 'b'] })).toEqual({ 9: 'a', 10: 'b' })
   })
 
   it('says what a failure kept and whether trying again can work', () => {

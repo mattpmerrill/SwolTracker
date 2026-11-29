@@ -425,6 +425,14 @@ export function weekToShowAfterSave({ startWeek, actualCurrentWeek }) {
 }
 
 /**
+ * The saved weeks keyed by program week number: what the app holds in memory after a save, used when
+ * the re-read from the server fails so the lifter still sees the program they just saved.
+ */
+export function weeksByNumber({ startWeek, weeks }) {
+  return Object.fromEntries(weeks.map((week, index) => [startWeek + index, week]))
+}
+
+/**
  * What a failed run shows: the engine's sentence, what was kept, and whether trying again can work.
  * No retry for the daily allowance (it stays used up until tomorrow) or for a request the engine
  * refused before sending anything (the same request fails the same way).

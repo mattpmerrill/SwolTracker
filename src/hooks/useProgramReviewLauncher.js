@@ -15,12 +15,15 @@ export function useProgramReviewLauncher() {
     setCycleId(cycle.id);
   }, []);
 
+  // Returns the opener it let go of, so a caller that moves on to another dialog can hand it on:
+  // that dialog's close then returns focus to the button that started all this.
   const close = useCallback(({ restoreFocus = true } = {}) => {
     setCycleId(null);
     const opener = openerRef.current;
     openerRef.current = null;
     // Some browsers do not focus a button on click, and the opener can be gone by now.
     if (restoreFocus && opener?.isConnected) opener.focus();
+    return opener;
   }, []);
 
   return { cycleId, open, close };

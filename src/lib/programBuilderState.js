@@ -280,6 +280,14 @@ export function needsDiscardConfirm(state) {
   return false
 }
 
+/** The words of the "Discard this program?" question, for what would be lost. */
+export function describeDiscard(state) {
+  const base = { title: 'Discard this program?', discard: 'Discard', keep: 'Keep editing' }
+  if (state.phase === PHASE.GENERATING) return { ...base, body: 'The request is stopped and nothing is saved.', keep: 'Keep writing' }
+  if (state.phase === PHASE.FAILED) return { ...base, body: 'The weeks that were written are lost.', keep: 'Go back' }
+  return { ...base, body: 'It has not been saved. If you leave now it is gone.', keep: 'Go back' }
+}
+
 /** Closing is refused while the save is in flight: it cannot be recalled, and its outcome must be seen. */
 export const canClose = (state) => state.phase !== PHASE.SAVING
 
