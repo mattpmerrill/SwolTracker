@@ -2,6 +2,47 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**A finished program gets a finish line (2026-11-28, branch feat/phase3-finish-line, task
+P3-REVIEW, commits on `feat/p3-review`; not merged).** Design: the "The program wrap-up and the
+review" subsection of architecture.md.
+- **Wrap-up.** `decideProgramWrapUp` (`src/lib/programWrapUp.js`) offers a "Program wrap-up" card in a
+  program's final week once every planned day is done or skipped, or from Thursday, and a "Program
+  complete" state when the last program has ended, nothing follows and this week has no workouts. A
+  failed cycles read offers nothing. The "plan one more week" card no longer shows inside a program
+  (`shouldPromptWeekEndReview`); it stays for people on no program.
+- **Review.** A lazy "Program review" sheet (own chunk) from the card, the complete state and a
+  "Review" button per started program in the overview. One bounded read,
+  `db.getProgramReviewData`; a pure model, `buildProgramReview`: sessions and adherence, weeks, main
+  lifts (best estimated 1RM, first to last week, from logged weight and reps), maxes updated, best
+  scores, the weekday skipped most. A running program says "so far". Opening the review of a program
+  whose final week has come marks it reviewed (owner only; a failed mark is only logged). "Plan your
+  next program" opens the existing generator for now. Members see their own review and a note that
+  their group leader chooses.
+- Tests: 109 files, 1525 tests pass (also with `TZ=UTC`). `npm run lint`: 0 errors, 13 warnings;
+  knip clean; both builds pass. Entry chunk 273.90 kB (82.85 gzip) before, 282.21 kB (85.05 gzip)
+  after; the review sheet is its own 17.28 kB (6.05 gzip) chunk.
+- Looked at in a browser: the demo account (an owner, in week 12) with fixture cycles, at 390 px and
+  1280 px: the wrap-up card (full, and quiet after the review), the "Program complete" state, the
+  overview's "Review" buttons, the review with real logged data, a running program, the error state
+  and its retry, and a refused mark (fixture 403). Every mark PATCH was answered inside the harness;
+  nothing was written.
+- Known gaps:
+  - **Not looked at:** a group member's view (the demo account cannot be one; covered by unit tests
+    only), the sheet's loading state (too brief to capture), a real account with a reviewed program,
+    and anything on a real phone. A lift or max with a long name was not tried at 390 px.
+  - **`workout_block_scores` answers 403 ("permission denied", missing GRANT to `authenticated`) for
+    the demo account in production** (seen as the review's scores read). Migration 043 has no GRANT,
+    unlike 045. The review shows everything else and says the scores could not be loaded; the fix
+    is a migration, not part of this task. It probably breaks the scored-block UI the same way
+    (not checked).
+  - An AMRAP movement is logged as one set holding its total reps, so a movement with 10 reps or
+    fewer in total would be read as a set for the lift trend. Not handled.
+  - The wrap-up uses the screen's device-zone `getTodayDayName()`, like the weekly prompt it replaces,
+    not the profile time zone the week number uses; the two can differ near midnight for someone
+    whose device is in another zone.
+  - A max change's old value comes from the newest 200 earlier `user_maxes` rows; a lifter with more
+    than that for other lifts could see "set at" for a lift that had an older max.
+
 **A program you can see: program cycles (2026-11-28, branch feat/phase2-program-cycles, not yet
 merged; builds on the Phase 1 branch below).** Design: [ADR-007](decisions/ADR-007-program-cycles.md)
 and the "Program cycles, the strip and the overview sheet" section of architecture.md.
