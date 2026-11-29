@@ -17,6 +17,13 @@ export function isPromptTooLarge(systemPrompt, userPrompt) {
   );
 }
 
+/**
+ * Sent with the 429 for a used-up daily allowance. The provider's own rate limit is also a 429, and
+ * the browser must tell them apart (one means "stop until tomorrow", the other "try again shortly");
+ * a code says so without parsing the sentence, which is written for people and may be reworded.
+ */
+export const DAILY_LIMIT_CODE = 'daily_limit';
+
 const AI_DAILY_LIMIT = 20;
 const AI_PROGRAM_WEEK_DAILY_LIMIT = 80;
 const DAY_MINUTES = 1440;

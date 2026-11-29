@@ -3,7 +3,6 @@ import {
   buildOutlinePrompt,
   buildShortOutline,
   buildWeekPrompt,
-  FIELD_LIMITS,
   OUTLINE_LIMITS,
   outlineSchema,
   parseOutline,
@@ -11,7 +10,7 @@ import {
   resolveGoal,
   trackedLifts,
 } from './programGeneration'
-import { restDay, weekProgramSchema } from './programSchema'
+import { FIELD_LIMITS, restDay, weekProgramSchema } from './programSchema'
 import { PROGRAM_DIRECTIONS, programBriefSchema } from './programBrief'
 import { validate } from './validation'
 import { makeBrief, makeContext, makeOutline, makeWeek, TRAINING_DAYS } from '../test/programFixtures'
@@ -471,8 +470,14 @@ describe('buildShortOutline', () => {
       expect(outline.weeks).toHaveLength(weekCount)
       expect(outline.goal).toBe('build a base')
     }
-    expect(buildShortOutline(makeBrief({ weekCount: 1, startWeek: 30 }), makeContext()).name).toBe('Week 30 plan')
-    expect(buildShortOutline(makeBrief({ weekCount: 2, startWeek: 30 }), makeContext()).name).toBe('Weeks 30-31 plan')
+  })
+
+  // The app never shows a running week number to a lifter, and a program name is shown as it is.
+  it('names a short plan without a running week number', () => {
+    for (const startWeek of [1, 30, 45]) {
+      expect(buildShortOutline(makeBrief({ weekCount: 1, startWeek }), makeContext()).name).toBe('One-week plan')
+      expect(buildShortOutline(makeBrief({ weekCount: 2, startWeek }), makeContext()).name).toBe('Two-week plan')
+    }
   })
 
   it('makes week 1 a deload for deload_first and only week 1', () => {

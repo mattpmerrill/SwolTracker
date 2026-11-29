@@ -7,6 +7,9 @@ import { supabase } from './supabase';
 // while the server keeps spending tokens. The small types only fail slowly when something is wrong,
 // so they keep the short limit.
 const DEFAULT_TIMEOUT_MS = 65000;
+
+// The `code` api/llm.js sends with the 429 for a used-up daily allowance (api/_llm-guard.js).
+const DAILY_LIMIT_CODE = 'daily_limit';
 const TIMEOUT_MS_BY_REQUEST_TYPE = {
   weekly: 280000, // just above the server's 270 s
   program_week: 150000,
@@ -25,9 +28,11 @@ function categorizeLlmError(error) {
 
   // The proxy answers 429 for two different things: the lifter's daily allowance ("Daily AI ...
   // limit reached (20/day). Try again tomorrow.") and a provider that is rate limited ("The AI
-  // service is rate limited. Try again shortly."). Only the first one means "stop for today", so
-  // the wording decides until the proxy sends a code for it.
-  if (error.status === 429 && /\bdaily\b.*\blimit\b/i.test(error.message || '')) {
+  // service is rate limited. Try again shortly."). Only the first one means "stop for today". The
+  // server says which with a code; the sentence match is only for a server that predates the code
+  // (a tab opened before a deploy talks to the old one until it reloads).
+  if (error.code === DAILY_LIMIT_CODE) return { type: 'daily_limit', severity: ErrorSeverity.WARNING };
+  if (error.code === undefined && error.status === 429 && /\bdaily\b.*\blimit\b/i.test(error.message || '')) {
     return { type: 'daily_limit', severity: ErrorSeverity.WARNING };
   }
 
@@ -57,18 +62,30 @@ function categorizeLlmError(error) {
  *   selects the model, the output budget and the timeout
  * @param {Object} db - Optional database helper for error logging
  * @param {string} userId - Optional user ID for error context
+ * @param {AbortSignal} [signal] - Optional: aborting it stops the request. That is reported as a cancel
+ *   (`errorType` 'cancelled', error name 'AbortError'), never as a timeout, and is not logged as an error.
  * @returns {Promise<{content: string, usage: {prompt_tokens: number, completion_tokens: number}, model: string}>}
- *   On failure throws an Error with `errorType` ('daily_limit', 'rate_limit', 'timeout', 'output_truncated',
- *   'output_empty', 'invalid_key', 'server_error' or 'default'), the server's `code` for a cut-off or empty
- *   reply, the HTTP `status` when there was a response, and `originalError`.
+ *   On failure throws an Error with `errorType` ('daily_limit', 'rate_limit', 'timeout', 'cancelled',
+ *   'output_truncated', 'output_empty', 'invalid_key', 'server_error' or 'default'), the server's `code`
+ *   (cut-off or empty reply, daily allowance), the HTTP `status` when there was a response, and `originalError`.
  */
-export async function generateWithLlm(provider, systemPrompt, userPrompt, requestType = 'weekly', db = null, userId = null) {
+export async function generateWithLlm(provider, systemPrompt, userPrompt, requestType = 'weekly', db = null, userId = null, signal = null) {
+  // One controller for the request, aborted by the timeout or by the caller. `timedOut` is what tells
+  // the two apart afterwards: both surface as the same AbortError from fetch.
+  const controller = new AbortController();
+  let timedOut = false;
+  let timeoutId = null;
+  const onCallerAbort = () => controller.abort();
   try {
-    const controller = new AbortController();
     const timeoutMs = Object.hasOwn(TIMEOUT_MS_BY_REQUEST_TYPE, requestType)
       ? TIMEOUT_MS_BY_REQUEST_TYPE[requestType]
       : DEFAULT_TIMEOUT_MS;
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener('abort', onCallerAbort, { once: true });
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
 
     // Get auth token for rate limiting
     const headers = { 'Content-Type': 'application/json' };
@@ -88,7 +105,8 @@ export async function generateWithLlm(provider, systemPrompt, userPrompt, reques
         signal: controller.signal,
       });
     } catch (fetchError) {
-      if (fetchError.name === 'AbortError') {
+      // A caller's abort passes through as it is; the catch below reports it as a cancel.
+      if (fetchError.name === 'AbortError' && timedOut) {
         throw new Error('Request timed out. The AI service is taking too long to respond.');
       }
       throw fetchError;
@@ -106,6 +124,15 @@ export async function generateWithLlm(provider, systemPrompt, userPrompt, reques
 
     return await response.json();
   } catch (error) {
+    if (signal?.aborted && !timedOut) {
+      // The lifter pressed Stop. Nothing went wrong, so nothing is logged.
+      const cancelled = new Error('The request was cancelled.');
+      cancelled.name = 'AbortError';
+      cancelled.originalError = error;
+      cancelled.category = ErrorCategory.LLM;
+      cancelled.errorType = 'cancelled';
+      throw cancelled;
+    }
     const { type, severity } = categorizeLlmError(error);
 
     if (db) {
@@ -130,5 +157,8 @@ export async function generateWithLlm(provider, systemPrompt, userPrompt, reques
     enhancedError.code = error.code;
     enhancedError.status = error.status;
     throw enhancedError;
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onCallerAbort);
   }
 }

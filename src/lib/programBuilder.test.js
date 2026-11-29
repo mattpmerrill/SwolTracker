@@ -459,7 +459,7 @@ describe('generateProgram: a 1- or 2-week request', () => {
 
     expect(result.ok).toBe(true)
     expect(types(llm)).toEqual(['program_week'])
-    expect(result.program.name).toBe('Week 30 plan')
+    expect(result.program.name).toBe('One-week plan')
     expect(result.program.weeks).toHaveLength(1)
     expect(result.usage.requests).toBe(1)
     expect(llm.calls[0].userPrompt).toContain('Weekly split: not fixed')

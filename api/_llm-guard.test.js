@@ -35,6 +35,11 @@ describe('publicLlmError', () => {
     expect(publicLlmError(new Error('429 rate limit')).status).toBe(429);
   });
 
+  // Both are a 429; only the lifter's own allowance carries the code that makes the browser stop.
+  it('gives the provider\'s rate limit no daily_limit code', () => {
+    expect(publicLlmError(new Error('429 rate limit')).code).toBeUndefined();
+  });
+
   it('maps a cut-off or empty reply to a fixed sentence and a code, without the message', () => {
     // The messages carry words the generic rules would match ('timeout', '429', 'api key').
     const truncated = publicLlmError(new LlmOutputError('truncated', { usage: { prompt_tokens: 1, completion_tokens: 2 } }));

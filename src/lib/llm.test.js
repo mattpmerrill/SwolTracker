@@ -66,6 +66,62 @@ describe('timeout per request type', () => {
   });
 });
 
+describe('a caller\'s abort signal', () => {
+  const callWith = (signal, db = null) => generateWithLlm('openrouter', 'sys', 'usr', 'program_week', db, 'user-1', signal);
+
+  it('stops the request and reports a cancel, not a timeout, and logs nothing', async () => {
+    vi.useFakeTimers();
+    const fetchMock = hangingFetch();
+    const db = { logError: vi.fn(async () => 'log-1') };
+    const caller = new AbortController();
+    const outcome = callWith(caller.signal, db).then(() => 'resolved', (error) => error);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    caller.abort();
+    const error = await outcome;
+
+    expect(error.name).toBe('AbortError');
+    expect(error.errorType).toBe('cancelled');
+    expect(error.message).not.toMatch(/too long|timed out/i);
+    expect(db.logError).not.toHaveBeenCalled();
+    // The timeout timer must not outlive the request.
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('cancels at once for a signal that is already aborted', async () => {
+    const fetchMock = vi.fn((_url, { signal }) => (signal.aborted
+      ? Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+      : new Promise(() => {})));
+    vi.stubGlobal('fetch', fetchMock);
+    const caller = new AbortController();
+    caller.abort();
+
+    const error = await callWith(caller.signal).catch((e) => e);
+
+    expect(error.errorType).toBe('cancelled');
+  });
+
+  it('still times out on its own timer when the caller never aborts', async () => {
+    vi.useFakeTimers();
+    hangingFetch();
+    const caller = new AbortController();
+    const outcome = callWith(caller.signal).then(() => 'resolved', (error) => error);
+    await vi.advanceTimersByTimeAsync(150_000);
+    const error = await outcome;
+    expect(error.errorType).toBe('timeout');
+    expect(error.name).not.toBe('AbortError');
+  });
+
+  it('leaves no listener on the caller\'s signal after a normal answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(200, { content: 'ok', usage: {}, model: 'm' })));
+    const caller = new AbortController();
+    const removeListener = vi.spyOn(caller.signal, 'removeEventListener');
+    await callWith(caller.signal);
+    expect(removeListener).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+});
+
 describe('request', () => {
   it('sends the access token and the request type', async () => {
     const fetchMock = vi.fn(async () => jsonResponse(200, { content: 'ok', usage: {}, model: 'm' }));
@@ -134,6 +190,22 @@ describe('errors from the server', () => {
     expect(error.status).toBe(429);
     expect(error.message).toBe(sentence);
     expect(error.originalError.message).toBe(sentence);
+  });
+
+  // The server names the daily allowance with a code, so a reworded sentence cannot hide it.
+  it('classifies the daily allowance by its code, whatever the sentence says', async () => {
+    const sentence = 'You have used up the program-writing allowance for today.';
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(429, { error: sentence, code: 'daily_limit' })));
+    const error = await generate('program_week').catch((e) => e);
+    expect(error.errorType).toBe('daily_limit');
+    expect(error.code).toBe('daily_limit');
+    expect(error.message).toBe(sentence);
+  });
+
+  it('does not take a daily-sounding sentence for the allowance when the server sent another code', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(429, { error: 'Daily limit of the provider reached', code: 'provider_busy' })));
+    const error = await generate('program_week').catch((e) => e);
+    expect(error.errorType).not.toBe('daily_limit');
   });
 
   it('keeps the provider rate limit (also a 429) apart from the daily allowance', async () => {

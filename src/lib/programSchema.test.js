@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseGeneratedWeek, weekProgramSchema, programDaySchema, restDay } from './programSchema'
+import { parseGeneratedWeek, parseJsonObject, weekProgramSchema, programDaySchema, restDay } from './programSchema'
 import { WEEK_PROGRAM_CASES } from '../../shared/__tests__/week-program-cases'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -222,5 +222,24 @@ describe('parseGeneratedWeek', () => {
     for (const input of ['{}', '{"a":', '{"Monday":null}', '{"week1":null}', '{"":{}}', '```', '{', '}{']) {
       expect(() => parseGeneratedWeek(input, { trainingDays: ['Monday'] })).not.toThrow()
     }
+  })
+})
+
+// The one reader the week parser and the outline parser (programGeneration.js) share.
+describe('parseJsonObject', () => {
+  it('reads an object out of fences and prose', () => {
+    expect(parseJsonObject('Here:\n```json\n{"a": 1}\n```\nDone.')).toEqual({ value: { a: 1 } })
+  })
+
+  it.each([
+    [undefined, 'empty'],
+    ['  ```  ', 'empty'],
+    ['no braces here', 'not_json'],
+    ['{"a":', 'not_json'],
+    ['}{', 'not_json'],
+  ])('reports %j as %s', (input, error) => {
+    const result = parseJsonObject(input)
+    expect(result.error).toBe(error)
+    expect(result.issues).toHaveLength(1)
   })
 })
