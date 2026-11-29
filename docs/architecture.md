@@ -15,7 +15,7 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
 | Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores), program cycles (`program-cycle.ts`: "Week 2 of 4" math). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
-| Database | `migrations/` | Numbered SQL files, `001` to `046` (`045-program-cycles.sql` and `046-block-scores-grants.sql` are not applied to production yet). This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
+| Database | `migrations/` | Numbered SQL files, `001` to `046`. This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
 
 `mobile/` (an Expo iOS app) is paused and out of scope. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
 
@@ -507,7 +507,7 @@ labels (`hit`, `missed`, `done_unmeasured`, `not_logged`) come from `shared/set-
 The database counts program weeks up forever from the start date, so "Week 44" says nothing about
 where a lifter is. A **program cycle** is a named, contiguous range of program weeks in one gym
 ("Strength Base", weeks 45 to 48) that lets the app say "Week 2 of 4". The table is `program_cycles`
-(migration `045-program-cycles.sql`, not applied to production yet); an exclusion constraint on
+(migration `045-program-cycles.sql`); an exclusion constraint on
 `(gym_id, int4range(start_week, start_week + week_count))` makes overlapping cycles impossible, and
 the `create_program_cycle` RPC writes a cycle and its weekly rows in one transaction. The reasoning
 and the backfill rules are in [ADR-007](decisions/ADR-007-program-cycles.md).
@@ -643,7 +643,7 @@ All tables have RLS on. Schema history is in `migrations/`; the tables the app u
 | `gyms`, `gym_members`, `gym_equipment` | a gym is a personal training space or a workout group; `gym_members.role` is constrained to `owner`, `admin`, `member`; the app's `leader`, `member` and `independent` group roles are derived by the `get_group_role` RPC; equipment per gym |
 | `user_maxes` (view `current_user_maxes`) | 1RM records with history; the view returns the current value per lift |
 | `workout_programs` | one row per `(gym_id, week_number)`, the week's program as JSONB keyed by day name |
-| `program_cycles` | a named run of program weeks in one gym ("Strength Base", weeks 45 to 48), so the app and agents can say "Week 2 of 4"; migration 045, not applied yet. Cycle math lives in `shared/program-cycle.ts`; the MCP tool `set_program_cycle` writes it with source `agent` |
+| `program_cycles` | a named run of program weeks in one gym ("Strength Base", weeks 45 to 48), so the app and agents can say "Week 2 of 4"; migration 045. Cycle math lives in `shared/program-cycle.ts`; the MCP tool `set_program_cycle` writes it with source `agent` |
 | `workout_logs` | one row per set, unique on `(user_id, gym_id, week_number, day_name, exercise_index, set_index)` |
 | `workout_completions` | a day marked done, with `completion_type` (`full` or `partial`) and logged and planned set counts |
 | `missed_days` | days skipped on purpose, with a reason |
