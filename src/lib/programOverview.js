@@ -1,5 +1,5 @@
 import { cycleEndWeek, summarizeCycleWeeks } from '../../shared/program-cycle';
-import { describeProgramWeek } from '../utils/programWeekLabel';
+import { describeProgramWeek, weekDateRange } from '../utils/programWeekLabel';
 import { summarizeWeekTraining } from './programContinuity';
 
 /**
@@ -125,4 +125,91 @@ export function buildProgramStrip({
     weekSummaryLabel: describeWeekSummary(weekSummary),
     segmentsLabel: inProgram ? `${title}, ${describeWeekSummary(weekSummary).toLowerCase()} this week` : '',
   };
+}
+
+function describeSessionsSoFar({ planned, done }) {
+  return planned === 0 ? 'No sessions planned yet' : `${done} of ${planned} sessions done so far`;
+}
+
+/**
+ * Where the lifter stands in their program, for the surfaces that are not the workout screen
+ * (Progress card, Settings, profile). One decision, so they cannot word the same state three ways.
+ * Always about `week`, normally the actual current week.
+ *
+ * `kind`:
+ *  - in_program: `headline` 'Week 4 of 12', `subline` the program name.
+ *  - finished: the last program is over and none follows: 'Finished' / 'Last program: <name>'.
+ *  - none: cycles loaded and this week is in no program: 'No program' / the week's date range.
+ *  - unknown: cycles could not be loaded. Never claims 'No program': the date range / 'This week'.
+ * A week between two programs, or before the first, counts as none: calling it 'Finished' would be wrong.
+ *
+ * Outside a program the headline can be '' only when the start date is unusable and nothing
+ * honest remains; callers then show `subline` alone.
+ *
+ * @returns {{
+ *   kind: 'in_program' | 'finished' | 'none' | 'unknown',
+ *   headline: string, subline: string,
+ *   programName: string|null, goal: string|null,
+ *   programRange: string,       // first Monday to last Sunday of the program; '' outside one
+ *   weekLabel: string,          // 'This week: Week 4 of 12' or 'This week: Nov 23 – 29'; '' if unnamed
+ *   profileLine: string,        // 'Week 4 of 12 · Hypertrophy Block' or the weekLabel
+ *   sessions: { planned: number, done: number } | null, // program weeks up to and including `week`
+ *   sessionsLabel: string,      // '9 of 12 sessions done so far'; '' outside a program
+ * }}
+ */
+export function buildProgramStatus({
+  week,
+  cycles,
+  cyclesLoaded,
+  programStartDate,
+  workoutProgram,
+  isDayDone,
+}) {
+  const safeCycles = cyclesLoaded && Array.isArray(cycles) ? cycles : [];
+  const { title, programName, dateRange, position } = describeProgramWeek({
+    week,
+    cycles: safeCycles,
+    programStartDate,
+  });
+  const weekLabel = title ? `This week: ${title}` : '';
+  const base = {
+    programName: null,
+    goal: null,
+    programRange: '',
+    weekLabel,
+    profileLine: weekLabel,
+    sessions: null,
+    sessionsLabel: '',
+  };
+
+  if (!cyclesLoaded) {
+    return { ...base, kind: 'unknown', headline: dateRange || 'This week', subline: dateRange ? 'This week' : '' };
+  }
+
+  if (position.status === 'active' || position.status === 'final_week') {
+    const cycle = position.cycle;
+    const totals = { planned: 0, done: 0 };
+    for (let w = cycle.startWeek; w <= week; w += 1) {
+      const counts = countWeek(workoutProgram, w, isDayDone);
+      totals.planned += counts.planned;
+      totals.done += counts.done;
+    }
+    return {
+      ...base,
+      kind: 'in_program',
+      headline: title,
+      subline: programName,
+      programName,
+      goal: cycle.goal || null,
+      programRange: weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle)),
+      profileLine: `${title} \u00b7 ${programName}`,
+      sessions: totals,
+      sessionsLabel: describeSessionsSoFar(totals),
+    };
+  }
+
+  if (position.status === 'ended' && !position.next) {
+    return { ...base, kind: 'finished', headline: 'Finished', subline: `Last program: ${position.cycle.name}` };
+  }
+  return { ...base, kind: 'none', headline: 'No program', subline: dateRange };
 }

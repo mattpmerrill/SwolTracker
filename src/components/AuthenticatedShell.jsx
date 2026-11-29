@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { useToast } from './Toast';
 import { useAdmin } from '../hooks/useAdmin';
@@ -24,6 +24,7 @@ import OfflineSyncBanner from './OfflineSyncBanner';
 import PwaInstallHint from './PwaInstallHint';
 import EstimatedPrBanner from './Workout/EstimatedPrBanner';
 import PushOptInPrompt from './PushOptInPrompt';
+import { buildProgramStatus } from '../lib/programOverview';
 import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStrengthTrends } from '../utils/e1rm';
 
 /**
@@ -271,6 +272,29 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
     [exerciseLog, user?.id, user?.maxes],
   );
 
+  // Progress, Settings and the profile all word the program position from this one model, so it is
+  // built once per change of its inputs instead of once per surface.
+  const userId = user?.id;
+  const programStatus = useMemo(() => buildProgramStatus({
+    week: actualCurrentWeek,
+    cycles: programCycles,
+    cyclesLoaded: programCyclesLoaded,
+    programStartDate,
+    workoutProgram,
+    isDayDone: (week, day) => isWorkoutComplete(week, day, userId),
+  }), [actualCurrentWeek, programCycles, programCyclesLoaded, programStartDate, workoutProgram, isWorkoutComplete, userId]);
+
+  // Stable on its real inputs: the overview sheet rebuilds its model whenever this changes, and a
+  // set tap re-renders the shell without touching any of them.
+  const handleSelectWeek = useCallback((week) => {
+    if (week === actualCurrentWeek) {
+      goToCurrentWeek();
+      return;
+    }
+    setCurrentWeek(week);
+    setCurrentDay('Monday');
+  }, [actualCurrentWeek, goToCurrentWeek, setCurrentWeek, setCurrentDay]);
+
   useEffect(() => {
     if (activeTab === 'buddies' && user?.acceptedNotifications?.length > 0) {
       confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
@@ -324,14 +348,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             onDayChange: setCurrentDay,
             onGoToCurrentWeek: goToCurrentWeek,
             // From the program overview: the current week lands on today, any other on its Monday.
-            onSelectWeek: (week) => {
-              if (week === actualCurrentWeek) {
-                goToCurrentWeek();
-                return;
-              }
-              setCurrentWeek(week);
-              setCurrentDay('Monday');
-            },
+            onSelectWeek: handleSelectWeek,
             onGenerateWorkout: aiGen.openAiGenerator,
             isSetLogged,
             onLogSet: handleLogSet,
@@ -379,7 +396,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
             user,
             strengthTrends,
             totalCompletedWorkouts: getTotalCompletedWorkouts(user?.id),
-            weeksProgrammed: Object.keys(workoutProgram).length,
+            programStatus,
           }}
           buddiesProps={{
             currentUser,
@@ -435,7 +452,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
           workoutProgram,
           equipment,
           programStartDate,
-          actualCurrentWeek,
+          programStatus,
           isAdmin,
           // Shelved check-ins have no settings card (and no status call to ask whether to show one).
           checkin: CHECKIN_SHELVED ? null : {
@@ -499,7 +516,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
           onUploadAvatar: handleUploadAvatar,
           equipment,
           programStartDate,
-          actualCurrentWeek,
+          programStatus,
         } : null}
       />
 

@@ -5,6 +5,7 @@
  */
 import { amrapMovementTotals, formatBlockScore, compareBlockScores } from './workoutBlocks';
 import { formatClock } from './blockTimer';
+import { weekDateRange } from './programWeekLabel';
 
 const COUNT_MAX = 999;
 
@@ -147,8 +148,13 @@ export function indexBlockScores(rows) {
   return byKey;
 }
 
-export function numberToBeatLabel(previous) {
-  return `Number to beat: ${formatBlockScore(previous)} (Week ${previous.week_number})`;
+/**
+ * The earlier week is named by its dates, not its running number ("Week 37" means nothing to the
+ * lifter); with no usable start date the score is shown without a when.
+ */
+export function numberToBeatLabel(previous, programStartDate) {
+  const when = weekDateRange(programStartDate, previous.week_number);
+  return `Number to beat: ${formatBlockScore(previous)}${when ? ` (${when})` : ''}`;
 }
 
 export function isNewBest(score, previous) {

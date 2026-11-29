@@ -18,7 +18,7 @@ export default function SettingsModal({
   workoutProgram,
   equipment,
   programStartDate,
-  actualCurrentWeek,
+  programStatus,
   isAdmin,
   supabase,
   checkin,
@@ -62,7 +62,7 @@ export default function SettingsModal({
               <p className="text-xs text-zinc-400">
                 {groupRole === 'member'
                   ? `Following ${groupLeader?.name}'s workouts`
-                  : 'Powered by ChatGPT'}
+                  : 'Builds your program from your maxes and equipment'}
               </p>
             </div>
           </div>
@@ -94,26 +94,7 @@ export default function SettingsModal({
             </button>
           )}
 
-          <div className="mt-4 grid grid-cols-4 gap-2">
-            {[1, 2, 3, 4, 5, 6, 7, 8].map(weekNum => {
-              const hasProgram = workoutProgram[weekNum];
-              return (
-                <div
-                  key={weekNum}
-                  className={`p-2 rounded-lg border text-center ${
-                    hasProgram
-                      ? 'bg-green-500/20 border-green-500/30'
-                      : 'bg-zinc-800/50 border-zinc-700'
-                  }`}
-                >
-                  <p className="text-xs font-bold text-zinc-300">W{weekNum}</p>
-                  {hasProgram && (
-                    <Check className="w-3 h-3 text-green-500 mx-auto mt-1" />
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <YourProgram status={programStatus} />
         </div>
 
         {/* Workout reminders — standalone, not nested in agent sections */}
@@ -193,11 +174,39 @@ export default function SettingsModal({
               year: 'numeric'
             })}
           </p>
-          <p className="text-xs text-zinc-500 mt-1">
-            Currently on Week {actualCurrentWeek}
-          </p>
+          {programStatus.weekLabel && (
+            <p className="text-xs text-zinc-500 mt-1">{programStatus.weekLabel}</p>
+          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Where the lifter is in their program. Every word comes from buildProgramStatus; this lays it out.
+ * Outside a program (finished, none, could not load) only the two summary lines are shown.
+ */
+function YourProgram({ status }) {
+  const inProgram = status.kind === 'in_program';
+  return (
+    <div data-testid="settings-program" className="mt-4 rounded-xl bg-zinc-900/60 border border-zinc-700/50 p-3">
+      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Your program</h4>
+      {inProgram ? (
+        <>
+          <p className="text-sm font-semibold text-white">{status.programName}</p>
+          <p className="text-sm text-zinc-300">
+            {[status.headline, status.programRange].filter(Boolean).join(' \u00b7 ')}
+          </p>
+          {status.goal && <p className="text-xs text-zinc-400 mt-1">{status.goal}</p>}
+          <p className="text-xs text-zinc-400 mt-1">{status.sessionsLabel}</p>
+        </>
+      ) : (
+        <>
+          <p className="text-sm font-semibold text-white">{status.headline}</p>
+          {status.subline && <p className="text-xs text-zinc-400">{status.subline}</p>}
+        </>
+      )}
     </div>
   );
 }
@@ -426,6 +435,7 @@ const WEEKLY_REVIEW_PROMPT_TEXT = `Set up a weekly cron job (every Sunday at 8 P
 4. Call \`get_streak\` for my consistency streak
 5. Analyze my performance and write a personalized coach note using \`send_coach_message\` with message_type "weekly_review" and include the week_number
 6. If I need program adjustments based on my progress, use \`save_workout_program\` to update next week's exercises, then note the changes with \`send_coach_message\` using message_type "program_update"
+7. If the \`cycle\` in the context bundle (or \`current_cycle\` in \`get_program_overview\`) is in its final week, review the whole program with me and plan the next one with different accessory work. Confirm it with me, save it, and declare it with \`set_program_cycle\`
 
 Be encouraging but honest. Reference specific exercises and numbers from my data. Keep reviews under 500 words.`;
 
@@ -440,8 +450,9 @@ const PROGRAM_GENERATION_PROMPT_TEXT = `Please create my next 4 weeks of SwolTra
 1. Read the SwolTracker skill guide and call \`get_prompt_template\` for the programming philosophy
 2. Call \`get_context_bundle\`, \`get_profile\`, \`get_maxes\`, and \`get_training_history_summary\`
 3. Draft the program and confirm it with me before saving
-4. Save the confirmed program with \`generate_workout_program\`
-5. Send me a short summary through \`send_coach_message\` using message_type "program_update"
+4. Save the confirmed program with \`generate_workout_program\` (or \`save_workout_program\` week by week)
+5. Call \`set_program_cycle\` once for those weeks with a name, a one-line goal, the first week and the number of weeks, so the app shows me "Week 2 of 4"
+6. Send me a short summary through \`send_coach_message\` using message_type "program_update"
 
 Use my available equipment, workout days, goals, current maxes, and recent performance.`;
 

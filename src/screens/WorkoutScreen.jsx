@@ -316,6 +316,7 @@ export default function WorkoutScreen({
                     movements={section.indexes.map((index) => ({ index, exercise: todayWorkout.exercises[index] }))}
                     score={blockScores?.scoreFor(block.id) ?? null}
                     previous={blockScores?.previousFor(block) ?? null}
+                    programStartDate={programStartDate}
                     status={blockScores?.status}
                     historyStatus={blockScores?.historyStatus}
                     onSave={blockScores?.saveScore}

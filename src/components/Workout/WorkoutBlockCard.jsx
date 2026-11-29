@@ -210,6 +210,7 @@ function ScoreForm({ block, draft, onChange, onSave, onCancel, saving, error }) 
  *   historyStatus- BLOCK_DATA_STATUS of the benchmark history
  *   onSave       - (block, draft) => Promise<{ ok, error? }>
  *   onRetry      - reload scores after a failed load
+ *   programStartDate - names the earlier week by its dates
  *   userId/week/day - identify this block instance so its timer survives a reload
  */
 export default function WorkoutBlockCard({
@@ -217,6 +218,7 @@ export default function WorkoutBlockCard({
   movements,
   score = null,
   previous = null,
+  programStartDate = null,
   status = BLOCK_DATA_STATUS.READY,
   historyStatus = BLOCK_DATA_STATUS.READY,
   onSave,
@@ -289,7 +291,7 @@ export default function WorkoutBlockCard({
         {previous && (
           <p className="flex items-center gap-1.5 text-sm font-medium text-orange-300">
             <Trophy className="w-4 h-4" aria-hidden="true" />
-            {numberToBeatLabel(previous)}
+            {numberToBeatLabel(previous, programStartDate)}
           </p>
         )}
 

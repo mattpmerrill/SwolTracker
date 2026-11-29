@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgramStrip } from './programOverview';
+import { buildProgramStatus, buildProgramStrip } from './programOverview';
 
 // Monday 2026-11-02 is week 1: week 4 is Nov 23 - 29, week 5 is Nov 30 - Dec 6.
 const START = '2026-11-02';
@@ -136,5 +136,99 @@ describe('buildProgramStrip', () => {
   it('never puts the running week number in a label', () => {
     const late = buildProgramStrip({ ...base, week: 44, actualCurrentWeek: 44, cycles: [] });
     expect(`${late.eyebrow}|${late.title}|${late.detail}`).not.toMatch(/44/);
+  });
+});
+
+describe('buildProgramStatus', () => {
+  const block = cycle('a', 'Strength Block', 3, 4, 'Build the squat'); // weeks 3-6
+  const workoutProgram = { 3: threeDayWeek(), 4: threeDayWeek(), 5: threeDayWeek(), 6: threeDayWeek() };
+  const base = {
+    week: 4,
+    cycles: [block],
+    cyclesLoaded: true,
+    programStartDate: START,
+    workoutProgram,
+    isDayDone: doneSet('3-Monday', '3-Wednesday', '3-Friday', '4-Monday'),
+  };
+
+  it('inside a program: Week N of M, the name, the goal, the range and sessions so far', () => {
+    const status = buildProgramStatus(base);
+    expect(status.kind).toBe('in_program');
+    expect(status.headline).toBe('Week 2 of 4');
+    expect(status.subline).toBe('Strength Block');
+    expect(status.goal).toBe('Build the squat');
+    expect(status.programRange).toBe('Nov 16 \u2013 Dec 13');
+    expect(status.weekLabel).toBe('This week: Week 2 of 4');
+    expect(status.profileLine).toBe('Week 2 of 4 \u00b7 Strength Block');
+    expect(status.sessions).toEqual({ planned: 6, done: 4 });
+    expect(status.sessionsLabel).toBe('4 of 6 sessions done so far');
+  });
+
+  it('counts only the weeks up to and including the viewed week, not the rest of the program', () => {
+    expect(buildProgramStatus({ ...base, week: 3 }).sessions).toEqual({ planned: 3, done: 3 });
+    expect(buildProgramStatus({ ...base, week: 6 }).sessions).toEqual({ planned: 12, done: 4 });
+  });
+
+  it('counts sessions the way the strip does: a week with no program row adds nothing', () => {
+    const status = buildProgramStatus({ ...base, workoutProgram: { 3: threeDayWeek() } });
+    expect(status.sessions).toEqual({ planned: 3, done: 3 });
+    const none = buildProgramStatus({ ...base, workoutProgram: {} });
+    expect(none.sessionsLabel).toBe('No sessions planned yet');
+  });
+
+  it('omits the goal when the program has none', () => {
+    expect(buildProgramStatus({ ...base, cycles: [cycle('a', 'Block', 3, 4)] }).goal).toBeNull();
+  });
+
+  it('after the last program: Finished and its name', () => {
+    const status = buildProgramStatus({ ...base, week: 9 });
+    expect(status.kind).toBe('finished');
+    expect(status.headline).toBe('Finished');
+    expect(status.subline).toBe('Last program: Strength Block');
+    expect(status.weekLabel).toBe('This week: Dec 28 \u2013 Jan 3');
+    expect(status.profileLine).toBe(status.weekLabel);
+    expect(status.sessionsLabel).toBe('');
+  });
+
+  it('between two programs it is not Finished: it is No program with the date range', () => {
+    const status = buildProgramStatus({ ...base, cycles: [block, cycle('b', 'Peak', 10, 2)], week: 8 });
+    expect(status.kind).toBe('none');
+    expect(status.headline).toBe('No program');
+    expect(status.subline).toBe('Dec 21 \u2013 27');
+  });
+
+  it('with no programs: No program and the date range', () => {
+    const status = buildProgramStatus({ ...base, cycles: [] });
+    expect(status.kind).toBe('none');
+    expect(status.headline).toBe('No program');
+    expect(status.subline).toBe('Nov 23 \u2013 29');
+    expect(status.weekLabel).toBe('This week: Nov 23 \u2013 29');
+  });
+
+  it('when cycles could not be loaded: only the date range, never No program', () => {
+    // Rows may even be present in the list; an unloaded flag must still win.
+    const status = buildProgramStatus({ ...base, cyclesLoaded: false });
+    expect(status.kind).toBe('unknown');
+    expect(status.headline).toBe('Nov 23 \u2013 29');
+    expect(status.subline).toBe('This week');
+    expect(status.weekLabel).toBe('This week: Nov 23 \u2013 29');
+    expect(JSON.stringify(status)).not.toMatch(/No program|Strength Block/);
+  });
+
+  it('does not print an empty or broken label when the start date is unusable', () => {
+    const unknown = buildProgramStatus({ ...base, cyclesLoaded: false, programStartDate: 'garbage' });
+    expect(unknown.headline).toBe('This week');
+    expect(unknown.subline).toBe('');
+    expect(unknown.weekLabel).toBe('');
+    const none = buildProgramStatus({ ...base, cycles: [], programStartDate: null });
+    expect(none.headline).toBe('No program');
+    expect(none.subline).toBe('');
+    expect(JSON.stringify(none)).not.toMatch(/NaN|undefined|Invalid/);
+  });
+
+  it('never exposes the running week number', () => {
+    const late = buildProgramStatus({ ...base, week: 44, cycles: [cycle('c', 'Long Block', 40, 12)] });
+    expect(late.headline).toBe('Week 5 of 12');
+    expect(JSON.stringify(late)).not.toMatch(/44/);
   });
 });
