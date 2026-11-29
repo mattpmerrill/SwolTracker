@@ -6,6 +6,7 @@ export {
   calculateCurrentWeek,
   getTodayDayName,
   getWeekDates,
+  formatWeekRangeCompact,
   isValidTimeZone,
 } from '../../shared/week-math'
 

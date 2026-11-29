@@ -17,6 +17,14 @@ describe('programsRepo', () => {
     expect(programs).toEqual({ 1: { days: ['Push'] }, 2: { days: ['Pull'] } });
   });
 
+  it('getAllWorkoutPrograms reads only the two columns it uses', async () => {
+    const sb = createMockSupabase();
+    sb.respond('workout_programs', 'list', { data: [], error: null });
+    await createProgramsRepo(sb).getAllWorkoutPrograms('g1');
+    const select = sb.calls.find(([table, name]) => table === 'workout_programs' && name === 'select');
+    expect(select[2]).toEqual(['week_number, program_data']);
+  });
+
   it('saveWorkoutProgram upserts and returns the row', async () => {
     const sb = createMockSupabase();
     sb.respond('workout_programs', 'single', {

@@ -7,7 +7,7 @@ import { ProgressStats, StrengthLevels, StrengthTrends } from '../components/Pro
 export default function ProgressScreen({
   user,
   totalCompletedWorkouts,
-  weeksProgrammed,
+  programStatus,
   strengthTrends,
 }) {
   return (
@@ -19,7 +19,7 @@ export default function ProgressScreen({
 
       <ProgressStats
         totalCompletedWorkouts={totalCompletedWorkouts}
-        weeksProgrammed={weeksProgrammed}
+        programStatus={programStatus}
       />
 
       <StrengthLevels maxes={user?.maxes} />

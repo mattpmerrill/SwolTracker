@@ -113,7 +113,8 @@ afterEach(() => {
 
 describe('context bundle output is stable', () => {
   // Captured from the code before the per-build cache. Any difference in
-  // module data, summaries, ordering or trimming is a behavior change.
+  // module data, summaries, ordering or trimming is a behavior change. The only
+  // addition since is `cycle: null` (the fixture has no program_cycles rows).
   it('matches the pinned bundle at the production token budget', async () => {
     const sb = createMcpMockSupabase();
     seedFixture(sb);
@@ -148,6 +149,7 @@ describe('context bundle output is stable', () => {
         time_zone: "America/Denver",
         gym_id: "g1",
         gym_name: "Home",
+        cycle: null,
         session_count: 3,
         set_count: 4,
         top_exercises: [
@@ -232,6 +234,7 @@ describe('context bundle output is stable', () => {
         time_zone: "America/Denver",
         gym_id: "g1",
         gym_name: "Home",
+        cycle: null,
         session_count: 3,
         set_count: 4,
         top_exercises: [
@@ -269,8 +272,44 @@ describe('context bundle output is stable', () => {
   });
 });
 
+describe('program cycles in the bundle', () => {
+  it('puts the position in data and the summary, reading program_cycles once', async () => {
+    const sb = createMcpMockSupabase();
+    seedFixture(sb);
+    // Week 19 is week 2 of a 4-week program that started in week 18.
+    sb.respond('program_cycles.list', {
+      data: [{ id: 'c1', gym_id: 'g1', name: 'Strength Base', goal: null, start_week: 18, week_count: 4, source: 'agent' }],
+      error: null,
+    });
+    const bundle = await build(sb, 2000);
+    expect(bundle.data.cycle).toEqual({
+      name: 'Strength Base',
+      goal: null,
+      week_in_cycle: 2,
+      week_count: 4,
+      weeks_left: 2,
+      status: 'active',
+    });
+    expect(bundle.summary).toContain('Pull, 2 exercises. Week 2 of 4 of "Strength Base". Last 7 days:');
+    expect(queryCounts(sb).program_cycles).toBe(1);
+  });
+
+  it('still builds the whole bundle when the cycles read fails', async () => {
+    const sb = createMcpMockSupabase();
+    seedFixture(sb);
+    sb.respond('program_cycles.list', { data: null, error: { code: '42P01', message: 'relation does not exist' } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const bundle = await build(sb, 2000);
+    expect(bundle.data.cycle).toBeNull();
+    expect(bundle.data.focus).toBe('Pull');
+    expect(bundle.data.set_count).toBe(4);
+    expect(queryCounts(sb).program_cycles).toBe(1);
+    warn.mockRestore();
+  });
+});
+
 describe('clock and primary gym are resolved once per bundle build', () => {
-  it('reads profiles once and gym_members once, and every other table exactly as before', async () => {
+  it('reads profiles once and gym_members once, program_cycles once, and every other table exactly as before', async () => {
     const sb = createMcpMockSupabase();
     seedFixture(sb);
     await build(sb, 2000);
@@ -278,6 +317,7 @@ describe('clock and primary gym are resolved once per bundle build', () => {
       profiles: 1,
       gym_members: 1,
       workout_programs: 1,
+      program_cycles: 1,
       workout_logs: 2,
       current_user_maxes: 1,
       workout_completions: 1,

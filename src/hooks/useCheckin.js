@@ -31,7 +31,7 @@ const CLOCK_TICK_MS = 60000;
  *
  * `enabled: false` (check-ins shelved) makes it inert: no reads, no polling, no cards.
  */
-export function useCheckin({ currentUser, programGymId, setWorkoutProgram, toast, enabled = true }) {
+export function useCheckin({ currentUser, programGymId, setWorkoutProgram, applyProgramCycles, toast, enabled = true }) {
   const [checkinRows, setCheckinRows] = useState([]);
   const [offerRows, setOfferRows] = useState([]);
   const [now, setNow] = useState(() => Date.now());
@@ -106,7 +106,7 @@ export function useCheckin({ currentUser, programGymId, setWorkoutProgram, toast
   }), [currentUser, toast]);
 
   const refreshProgram = useCallback(async () => {
-    if (await reloadProgram({ programGymId, setWorkoutProgram })) return true;
+    if (await reloadProgram({ programGymId, setWorkoutProgram, applyProgramCycles })) return true;
     await reportWriteFailure({
       db,
       toast,
@@ -118,7 +118,7 @@ export function useCheckin({ currentUser, programGymId, setWorkoutProgram, toast
       errorType: 'load_failed',
     });
     return false;
-  }, [programGymId, setWorkoutProgram, toast, currentUser]);
+  }, [programGymId, setWorkoutProgram, applyProgramCycles, toast, currentUser]);
 
   // Mount: read the rows. Only ask the server about status when the user has the switch on (or we
   // cannot tell): that call also restarts a workflow that ended, and it is a wasted request for

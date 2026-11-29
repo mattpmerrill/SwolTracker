@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { db } from '../lib/supabase';
+import { readProgramCycles, resolveProgramCycles } from '../lib/programCycleState';
 import {
   BOOTSTRAP_LOG_LOOKBACK_WEEKS,
   exerciseLogFromRows,
@@ -201,6 +202,7 @@ async function loadUserBundle(authUser) {
   let missedWorkouts = {};
   let logFromWeek = 1;
   let programGymId = gymId;
+  let cyclesResult = resolveProgramCycles(null);
 
   if (gymId) {
     if (groupRoleData.role === 'member' && leaderGymId) {
@@ -208,13 +210,16 @@ async function loadUserBundle(authUser) {
     }
     logFromWeek = getBootstrapLogFromWeek(currentWeek, BOOTSTRAP_LOG_LOOKBACK_WEEKS);
 
-    const [eq, programs, logs, completions, missedRows] = await Promise.all([
+    const [eq, programs, logs, completions, missedRows, cycleRows] = await Promise.all([
       db.getGymEquipment(gymId),
       db.getAllWorkoutPrograms(programGymId),
       db.getWorkoutLogsInWeekRange(gymId, logFromWeek),
       db.getWorkoutCompletions(gymId),
       db.getMissedDays(gymId),
+      // Same gym as the program rows, so a group member sees the leader's programs.
+      readProgramCycles(programGymId),
     ]);
+    cyclesResult = resolveProgramCycles(cycleRows);
 
     if (eq.length > 0) equipment = eq;
     if (Object.keys(programs).length > 0) workoutProgram = programs;
@@ -250,6 +255,7 @@ async function loadUserBundle(authUser) {
     exerciseLog,
     completedWorkouts,
     missedWorkouts,
+    ...cyclesResult,
     /** Earliest week currently in exerciseLog (for lazy older-week fetch). */
     logFromWeek,
     hasUnreadAgentMessages: unreadAgent,

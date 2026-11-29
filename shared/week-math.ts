@@ -159,3 +159,17 @@ function formatWeekdayMonthDay(date: Date): string {
 export function formatWeekRange(start: Date, end: Date): string {
   return `${formatWeekdayMonthDay(start)} \u2013 ${formatWeekdayMonthDay(end)}`;
 }
+
+/**
+ * "Nov 23 – 29" or "Nov 30 – Dec 6" (en dash): the short label the app uses for a week when it
+ * cannot say "Week 2 of 4". Same calendar parts as formatWeekRange; the month is only repeated
+ * when the week crosses one.
+ */
+export function formatWeekRangeCompact(start: Date, end: Date): string {
+  const first = `${SHORT_MONTHS[start.getMonth()]} ${start.getDate()}`;
+  const last =
+    start.getMonth() === end.getMonth()
+      ? String(end.getDate())
+      : `${SHORT_MONTHS[end.getMonth()]} ${end.getDate()}`;
+  return `${first} \u2013 ${last}`;
+}

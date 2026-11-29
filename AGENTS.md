@@ -125,6 +125,11 @@ GitHub Actions, npm. `mobile/` (Expo) is paused and out of scope.
   a workout group shares its leader's.
 - **Program**: a week-by-week plan stored per gym as JSON keyed by day name.
 - **Program week**: the 1-based week counted from `program_start_date`, Monday-aligned, no wrap.
+  It is an internal number: lifters see "Week 2 of 4" or a date range, never "Week 44". It stays
+  in text sent to an agent or to Chad.
+- **Program cycle**: a named, contiguous range of program weeks in one gym (`program_cycles`,
+  ADR-007). Called a "program" in the UI. Cycles of one gym never overlap; a week in no cycle is
+  named by its dates. Cycle math lives in `shared/program-cycle.ts`.
 - **Max (1RM)**: a recorded one-rep max for a lift. **Estimated 1RM** is the Epley estimate from a
   logged set. An **estimated PR** is one that clears the recorded max by the margin in `shared/e1rm.ts`.
 - **Set log**: one performed set with actual weight and reps.

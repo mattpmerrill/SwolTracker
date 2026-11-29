@@ -171,7 +171,9 @@ describe('score indexing and display', () => {
 
   it('words the number to beat from the earlier week', () => {
     const previous = { score_type: 'amrap', rounds: 5, reps: 22, week_number: 37 };
-    expect(numberToBeatLabel(previous)).toBe('Number to beat: 5 rounds + 22 reps (Week 37)');
+    // 2026-02-02 is a Monday, so week 37 starts Oct 12.
+    expect(numberToBeatLabel(previous, '2026-02-02')).toBe('Number to beat: 5 rounds + 22 reps (Oct 12 \u2013 18)');
+    expect(numberToBeatLabel(previous, undefined)).toBe('Number to beat: 5 rounds + 22 reps');
   });
 
   it('flags a new best only when strictly better', () => {

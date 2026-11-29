@@ -66,7 +66,7 @@ This document tells an AI agent how to drive SwolTracker for the user. If you're
 
 ## Tools
 
-44 tools across three categories. Call names match exactly.
+45 tools across three categories. Call names match exactly.
 
 ### Query (read-only state)
 
@@ -78,7 +78,7 @@ This document tells an AI agent how to drive SwolTracker for the user. If you're
 | `list_gyms` | Gyms the user belongs to, with role. One is `primary`; omit `gym_id` and that gym is used | — |
 | `get_todays_workout` | Today's prescribed exercises with resolved weights | — |
 | `get_weekly_workout` | All 7 days for a given week | — |
-| `get_program_overview` | High-level view of the full program | — |
+| `get_program_overview` | High-level view of the full program: every week, the named programs (`cycles`) and which one the current week is in (`current_cycle`) | — |
 | `get_program_progression` | How one lift progresses across all weeks | `exercise_name` |
 | `get_workout_logs` | Completed sets for a week/day | — |
 | `get_recent_sessions` | Last N sessions grouped by day (default 4) | — |
@@ -114,6 +114,7 @@ This document tells an AI agent how to drive SwolTracker for the user. If you're
 | `log_missed_day` | Mark a day as intentionally missed | — |
 | `save_workout_program` | Save a single week's program | `week_number`, `program_data` |
 | `generate_workout_program` | Save a multi-week program | `start_week`, `week_count`, `program` |
+| `set_program_cycle` | Declare a run of program weeks as one named program, so the app shows "Week 2 of 4". Overlapping one program updates it; overlapping two is refused | `name`, `start_week`, `week_count` (+ `goal`) |
 | `rebuild_week_for_constraints` | Rebuild one week in place via the server-side LLM to satisfy new constraints | `week`, `constraints` |
 | `substitute_equipment_globally` | Swap an exercise for an alternate across every week | `from_exercise`, `to_exercise` |
 | `update_profile` | Write any subset of profile fields (partial update). The program start date cannot be changed. | — (any of the profile fields) |
@@ -179,6 +180,9 @@ Subscribe via `get_pending_events` (pull model — the endpoint returns unproces
     "gym_id": "...", "gym_name": "Home",
     "focus": "Pull", "exercise_count": 5,
     "exercises": [{ "name": "Deadlift", "sets": 3, "reps": 5 }, ...],
+    // null when this week is in no program (see set_program_cycle); status is "active" or "final_week"
+    "cycle": { "name": "Strength Base", "goal": null, "week_in_cycle": 2, "week_count": 4, "weeks_left": 2, "status": "active" },
+    // only when `cycle` is null and an earlier program ended: { "name", "week_count", "weeks_since_end" }
 
     // P9 recent_logs
     "session_count": 4, "set_count": 47,
@@ -263,6 +267,15 @@ You are the generator. Do **not** call another LLM.
 3. Draft the program in conversation.
 4. User confirms.
 5. `generate_workout_program(start_week, week_count, program)` to save.
+6. `set_program_cycle(name, start_week, week_count)` for the same weeks, so the app can show the lifter "Week 2 of 4".
+
+### Naming a program (cycles)
+Program weeks count up forever, so "Week 45" says nothing about where the lifter is in a block. Whenever you plan or write more than one week as a program, call `set_program_cycle` once with a name, the first week and the length (1–12 weeks; `goal` is optional). This applies when you write weeks one at a time with `save_workout_program` too.
+- To rename a program, change its goal, extend it or end it early (shorter `week_count`), call it again with the same `start_week` and the new values. A range that overlaps exactly one program updates that program in place.
+- A range that overlaps two or more programs is refused; the error names them. Call once per program, using each program's own weeks.
+- If it fails with an overlap error, call `get_program_overview` (`cycles` lists every program) and retry.
+- The response's `weeks_without_program` lists weeks in the range that have no workouts yet; write those next. `week_in_cycle` is the current week's place in the program, or `null`.
+- `get_program_overview` returns `cycles`, `current_cycle` and, on each week, `cycle_id` and `week_in_cycle` (`null` outside any program). Say "Week 2 of 4", not "Week 45".
 
 ### Rebuilding one week for a constraint
 When the user hits a one-off constraint for a specific week ("traveling next week, no barbell", "back tweaked, skip deadlifts"), call `rebuild_week_for_constraints(week, constraints)`. The server-side LLM rewrites just that week in place and saves it — you don't need to draft or parse anything. For permanent equipment swaps that apply to every week, use `substitute_equipment_globally` instead.

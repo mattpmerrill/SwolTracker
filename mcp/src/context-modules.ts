@@ -10,6 +10,15 @@ import { resolveUserClock, weekWindowFor } from "./user-clock.js";
 import type { UserClock } from "./user-clock.js";
 import { classifySet, consecutiveOutcomeStreak, sessionOutcome } from "../../shared/set-outcome.js";
 import type { LoggedSetOutcome } from "../../shared/set-outcome.js";
+import { resolveCyclePosition } from "../../shared/program-cycle.js";
+import {
+  oneLine,
+  positionLabel,
+  presentCurrentCycle,
+  presentLastCycle,
+  readGymCyclesOrEmpty,
+  weeksAgo,
+} from "./program-cycles.js";
 import type { CurrentMax, ProgramDay, WorkoutProgramRow } from "./types.js";
 
 export interface ContextDeps {
@@ -115,18 +124,30 @@ const currentProgramModule: ContextModule<ContextDeps> = {
     const gymFields = { gym_id: gym?.id ?? null, gym_name: gym?.name ?? null };
     if (!gym) return { available: false, week, day, ...weekFields, ...gymFields };
 
-    const { data: programRow } = await deps.supabase
-      .from("workout_programs")
-      .select("program_data")
-      .eq("gym_id", gym.id)
-      .eq("week_number", week)
-      .single();
+    // Same parallel step as the program read: the cycle position costs no extra round trip.
+    const [{ data: programRow }, cycles] = await Promise.all([
+      deps.supabase
+        .from("workout_programs")
+        .select("program_data")
+        .eq("gym_id", gym.id)
+        .eq("week_number", week)
+        .single(),
+      readGymCyclesOrEmpty(deps.supabase, gym.id),
+    ]);
+    const position = resolveCyclePosition(cycles, week);
+    const lastCycle = presentLastCycle(position);
+    const cycleFields = {
+      cycle: presentCurrentCycle(position),
+      ...(lastCycle ? { last_cycle: lastCycle } : {}),
+    };
 
-    if (!programRow) return { available: false, week, day, ...weekFields, ...gymFields };
+    if (!programRow) return { available: false, week, day, ...weekFields, ...gymFields, ...cycleFields };
 
     const program = (programRow as Pick<WorkoutProgramRow, "program_data">).program_data;
     const today: ProgramDay | undefined = program[day];
-    if (!today) return { available: true, week, day, rest_day: true, ...weekFields, ...gymFields };
+    if (!today) {
+      return { available: true, week, day, rest_day: true, ...weekFields, ...gymFields, ...cycleFields };
+    }
 
     return {
       available: true,
@@ -141,15 +162,37 @@ const currentProgramModule: ContextModule<ContextDeps> = {
       })),
       ...weekFields,
       ...gymFields,
+      ...cycleFields,
     };
   },
   summarize(data) {
-    if (!data.available) return "No active program yet.";
+    const cycle = cycleSentence(data);
+    const tail = cycle ? ` ${cycle}` : "";
+    if (!data.available) return `No active program yet.${tail}`;
     const label = programWeekLabel(data);
-    if (data.rest_day) return `Today (${label}, ${data.day}) is a rest day.`;
-    return `Today: ${label} ${data.day} — ${data.focus}, ${data.exercise_count} exercises.`;
+    if (data.rest_day) return `Today (${label}, ${data.day}) is a rest day.${tail}`;
+    return `Today: ${label} ${data.day} — ${data.focus}, ${data.exercise_count} exercises.${tail}`;
   },
 };
+
+// One short sentence: the bundle has a token budget, and the goal stays in `data`.
+function cycleSentence(data: Record<string, unknown>): string {
+  const cycle = data.cycle as {
+    name: string;
+    week_in_cycle: number;
+    week_count: number;
+    status: "active" | "final_week";
+  } | null | undefined;
+  if (cycle) {
+    const final = cycle.status === "final_week" ? " (final week)" : "";
+    return `${positionLabel(cycle)} of "${oneLine(cycle.name)}"${final}.`;
+  }
+  const last = data.last_cycle as { name: string; weeks_since_end: number } | undefined;
+  if (last) {
+    return `Last program "${oneLine(last.name)}" ended ${weeksAgo(last.weeks_since_end)}.`;
+  }
+  return "";
+}
 
 // ── P9: Recent logs (last 7 days) ──────────────────────────
 
