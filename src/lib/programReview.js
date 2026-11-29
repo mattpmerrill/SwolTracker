@@ -38,6 +38,26 @@ export function programReviewRange({ startWeek, weekCount, actualCurrentWeek }) 
 }
 
 /**
+ * What the sheet's header shows before (and while) the data loads: it needs nothing but the program.
+ * `scopeLabel` is the "so far" mark for a program that is still running.
+ */
+export function describeReviewHeader({ cycle, programStartDate, actualCurrentWeek }) {
+  const { scope } = programReviewRange({
+    startWeek: cycle.startWeek,
+    weekCount: cycle.weekCount,
+    actualCurrentWeek,
+  });
+  return {
+    title: 'Program review',
+    programName: cycle.name,
+    goal: cycle.goal || null,
+    dateRange: weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle)),
+    scope,
+    scopeLabel: scope === 'so_far' ? 'Program so far' : '',
+  };
+}
+
+/**
  * ISO timestamps for the start of the first week's Monday and the last instant of the last week's
  * Sunday, for bounding user_maxes by recorded_at. Same calendar convention as the week labels (the
  * device's local midnight). null when the start date or the weeks cannot make a range.
@@ -224,12 +244,13 @@ function describeStrength({ lifts, maxChanges }) {
  * @param {string} input.programStartDate
  * @param {number} input.actualCurrentWeek
  * @returns {{
- *   scope: 'so_far'|'complete', title: string, programName: string, goal: string|null, dateRange: string,
+ *   scope: 'so_far'|'complete', scopeLabel: string, title: string, programName: string, goal: string|null, dateRange: string,
  *   headline: string, lines: string[], notes: string[],
  *   sessions: { planned, done, skipped, unaccounted, adherencePct: number|null },
  *   unaccountedLabel: string,
- *   weeks: Array<{ week, label, dateRange, planned, done, skipped, hasProgram }>,
+ *   weeks: Array<{ week, label, dateRange, planned, done, skipped, fraction, hasProgram }>,
  *   lifts: Array<{ lift, firstLabel, firstE1rm, lastLabel, lastE1rm, change }>,
+ *   liftsNote: string,
  *   maxChanges: Array<{ lift, from: number|null, to: number }>,
  *   blockScores: Array<{ key, label, type, score, weekLabel, attempts }>,
  *   skippedDay: { day, count, reason: string|null, reasonCount, text, reasonText } | null,
@@ -274,6 +295,7 @@ export function buildProgramReview({ cycle, data, workoutProgram, programStartDa
       planned,
       done: summary.completedDays.length,
       skipped: summary.missedDays.length,
+      fraction: planned > 0 ? summary.completedDays.length / planned : 0,
       hasProgram: workoutProgram?.[week] !== undefined,
     });
   }
@@ -307,11 +329,7 @@ export function buildProgramReview({ cycle, data, workoutProgram, programStartDa
   if (data?.truncated) notes.push('Some logged sets were not loaded, so the lift numbers may be incomplete.');
 
   return {
-    scope,
-    title: 'Program review',
-    programName: cycle.name,
-    goal: cycle.goal || null,
-    dateRange: weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle)),
+    ...describeReviewHeader({ cycle, programStartDate, actualCurrentWeek }),
     headline,
     lines: [line, strength].filter(Boolean),
     notes,
@@ -319,6 +337,10 @@ export function buildProgramReview({ cycle, data, workoutProgram, programStartDa
     unaccountedLabel: scope === 'so_far' ? 'Still open' : 'Not logged',
     weeks,
     lifts,
+    // Said only when there were sessions to learn from; an empty program needs no list of what is missing.
+    liftsNote: lifts.length === 0 && sessions.done > 0
+      ? 'No lift with a recorded max has two weeks of logged sets in this program, so there is no strength trend to show.'
+      : '',
     maxChanges,
     blockScores: buildBlockScoreRows(data?.blockScores, weekTitle),
     skippedDay: mostSkippedDay(skips),

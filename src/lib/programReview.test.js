@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgramReview, deriveMaxChanges, programDateBounds, programReviewRange } from './programReview';
+import { buildProgramReview, deriveMaxChanges, describeReviewHeader, programDateBounds, programReviewRange } from './programReview';
 
 const START = '2026-10-05'; // a Monday: week 1 is Oct 5 - 11, week 4 ends Sun Nov 1
 const cycle = (overrides = {}) => ({
@@ -131,6 +131,28 @@ describe('buildProgramReview: a finished program with data', () => {
   it('warns when the sets read was cut short', () => {
     expect(review({ data: fullData({ truncated: true }) }).notes).toEqual(['Some logged sets were not loaded, so the lift numbers may be incomplete.']);
     expect(review().notes).toEqual([]);
+  });
+});
+
+describe('header and notes the sheet shows without further decisions', () => {
+  it('describes the program for the header before any data has loaded', () => {
+    expect(describeReviewHeader({ cycle: cycle(), programStartDate: START, actualCurrentWeek: 6 })).toEqual({
+      title: 'Program review', programName: 'Strength Base', goal: 'Build a bigger squat', dateRange: 'Oct 5 \u2013 Nov 1', scope: 'complete', scopeLabel: '',
+    });
+    expect(describeReviewHeader({ cycle: cycle({ goal: '' }), programStartDate: START, actualCurrentWeek: 4 }))
+      .toMatchObject({ goal: null, scope: 'so_far', scopeLabel: 'Program so far' });
+  });
+
+  it('explains a missing strength trend only when there were sessions to learn from', () => {
+    const noSets = fullData({ weeks: [row(1, { done: ['Monday'] }), ...emptyWeeks(4).slice(1)] });
+    expect(review({ data: noSets }).liftsNote).toMatch(/no strength trend/);
+    expect(review().liftsNote).toBe('');
+    expect(review({ data: { weeks: emptyWeeks(4) } }).liftsNote).toBe('');
+  });
+
+  it('gives each week the share done for its bar', () => {
+    expect(review().weeks.map((w) => Math.round(w.fraction * 100))).toEqual([67, 100, 33, 33]);
+    expect(review({ workoutProgram: {} }).weeks.map((w) => w.fraction)).toEqual([0, 0, 0, 0]);
   });
 });
 

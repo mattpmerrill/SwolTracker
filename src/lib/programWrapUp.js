@@ -67,6 +67,18 @@ export function hasReachedFinalWeek(cycle, actualCurrentWeek) {
   return Boolean(cycle) && Number.isInteger(actualCurrentWeek) && actualCurrentWeek >= cycleEndWeek(cycle);
 }
 
+/**
+ * What the review sheet offers at the bottom. The owner gets the planning button once the final
+ * week is here: before that the review is a look at "so far", and offering to replace a program
+ * that is still running would be premature. A member sees who decides instead of a button.
+ */
+export function describeReviewActions({ cycle, actualCurrentWeek, isOwner }) {
+  return {
+    planNext: isOwner === true && hasReachedFinalWeek(cycle, actualCurrentWeek),
+    memberNote: isOwner === true ? '' : MEMBER_NEXT_PROGRAM_NOTE,
+  };
+}
+
 /** Opening the review of a program whose final week is here marks it reviewed, once, for its owner. */
 export function shouldMarkReviewed({ cycle, actualCurrentWeek, isOwner }) {
   return isOwner === true && Boolean(cycle) && !cycle.reviewedAt && hasReachedFinalWeek(cycle, actualCurrentWeek);

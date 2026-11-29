@@ -3,6 +3,7 @@ import { resolveCyclePosition } from '../../shared/program-cycle';
 import {
   decideProgramWrapUp,
   describeProgramComplete,
+  describeReviewActions,
   describeWrapUpCard,
   hasReachedFinalWeek,
   MEMBER_NEXT_PROGRAM_NOTE,
@@ -129,6 +130,15 @@ describe('review marking and the next program', () => {
     expect(hasReachedFinalWeek(cycle(), 7)).toBe(false);
     expect(hasReachedFinalWeek(cycle(), 8)).toBe(true);
     expect(hasReachedFinalWeek(cycle(), NaN)).toBe(false);
+  });
+
+  it('offers the planning button to the owner from the final week on, and a note to a member', () => {
+    const at = (actualCurrentWeek, isOwner) => describeReviewActions({ cycle: cycle(), actualCurrentWeek, isOwner });
+    expect(at(7, true)).toEqual({ planNext: false, memberNote: '' });
+    expect(at(8, true)).toEqual({ planNext: true, memberNote: '' });
+    expect(at(12, true).planNext).toBe(true);
+    expect(at(8, false)).toEqual({ planNext: false, memberNote: MEMBER_NEXT_PROGRAM_NOTE });
+    expect(at(7, false).planNext).toBe(false);
   });
 
   it('plans from the week after the program, or from this week when that week is already past', () => {
