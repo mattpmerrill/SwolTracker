@@ -65,9 +65,14 @@ const CUT_OFF_FINISH = new Set(['length', 'max_tokens', 'MAX_TOKENS']);
  */
 export class LlmOutputError extends Error {
   constructor(code, { usage = null, model = null } = {}) {
+    // When the provider says how much of the reply was hidden reasoning, the usage log gets it: "cut
+    // off" with nearly every token spent thinking is a budget problem, not a long answer.
+    const reasoning = Number.isFinite(usage?.reasoning_tokens)
+      ? ` (${usage.reasoning_tokens} of ${usage.completion_tokens} completion tokens were reasoning)`
+      : '';
     super(code === 'truncated'
-      ? 'llm_truncated: the reply was cut off at the output token limit'
-      : 'llm_empty: the reply had no text');
+      ? `llm_truncated: the reply was cut off at the output token limit${reasoning}`
+      : `llm_empty: the reply had no text${reasoning}`);
     this.name = 'LlmOutputError';
     this.code = code;
     this.usage = usage;
@@ -253,8 +258,20 @@ async function callGemini(apiKey, systemPrompt, userPrompt, model, requestType =
   return { content, usage, model };
 }
 
+// OpenRouter can route a request to a reasoning model, and hidden reasoning counts against
+// max_tokens (production 2026-11-29: every program outline came back cut off with no text, because
+// the routed model spent all 3000 tokens thinking). Two things keep the reply's own budget intact:
+//   - ask for little reasoning. The replies are structured JSON written from an explicit brief.
+//     OpenRouter maps the effort to what the routed model supports and ignores it for a model that
+//     does not reason. 'none' is not used: a model with mandatory reasoning rejects it.
+//   - send room for that reasoning on top of the output budget from REQUEST_TYPES, so the table
+//     keeps meaning "tokens for the reply".
+// `exclude` only keeps the reasoning text out of the response; it is still billed.
+export const OPENROUTER_REASONING = Object.freeze({ effort: 'low', exclude: true });
+export const OPENROUTER_REASONING_HEADROOM = 4000;
+
 async function callOpenRouter(apiKey, systemPrompt, userPrompt, model, requestType = 'onboarding') {
-  const maxTokens = maxTokensFor(requestType);
+  const maxTokens = maxTokensFor(requestType) + OPENROUTER_REASONING_HEADROOM;
   const response = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -268,6 +285,7 @@ async function callOpenRouter(apiKey, systemPrompt, userPrompt, model, requestTy
       messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
       temperature: 0.7,
       max_tokens: maxTokens,
+      reasoning: OPENROUTER_REASONING,
     }),
   });
 
@@ -278,6 +296,9 @@ async function callOpenRouter(apiKey, systemPrompt, userPrompt, model, requestTy
 
   const data = await response.json();
   const usage = { prompt_tokens: data.usage?.prompt_tokens || 0, completion_tokens: data.usage?.completion_tokens || 0 };
+  // Reported by reasoning models only; left out otherwise so the usage shape of other replies is unchanged.
+  const reasoningTokens = data.usage?.completion_tokens_details?.reasoning_tokens;
+  if (Number.isFinite(reasoningTokens)) usage.reasoning_tokens = reasoningTokens;
   // openrouter/auto routes to a different model per request; report the one that answered.
   const routedModel = data.model || model;
   const content = assertUsableOutput({

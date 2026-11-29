@@ -11,6 +11,7 @@ vi.mock('./_sentry.js', () => ({ initSentry: vi.fn(), captureException: vi.fn() 
 
 import handler from './llm.js';
 import { captureException } from './_sentry.js';
+import { OPENROUTER_REASONING_HEADROOM } from './_llm-core.js';
 
 function makeRes() {
   return {
@@ -111,7 +112,8 @@ describe('request type validation', () => {
     const fetchMock = stubFetch(okReply());
     const res = await call(base({ requestType: undefined }));
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).max_tokens).toBe(8000);
+    // The weekly reply budget; this test's provider is OpenRouter, which also gets room for reasoning.
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).max_tokens).toBe(8000 + OPENROUTER_REASONING_HEADROOM);
     expect(usageLogs()[0].p_request_type).toBe('weekly');
   });
 });
