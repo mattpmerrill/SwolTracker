@@ -35,9 +35,15 @@ One bullet per item, added as they land.
   wins over everything. Weeks with only rest days are skipped; a week at or after the start week
   never counts. The start week is the one the request starts at (the default start week, then the
   chosen one), not the entry's week: with this week already trained the request starts next week,
-  so this week is the most recent history (`openingStartWeek`, `useProgramBuilder`). Known gap: the
-  review of recent weeks is read once, for the default start week, so choosing the other week can
-  leave it one week wider or narrower than the previous program the model is told about.
+  so this week is the most recent history (`openingStartWeek`, `useProgramBuilder`). Choosing the other
+  week moves the previous program, and the request's goal follows it (`followPreviousProgram`; a goal
+  the lifter wrote under "Change focus" stays; with no previous program left the request goes back to
+  "Build on it" with no goal, like a first program). Known gaps: the review of recent weeks is read
+  once, for the opening start week, and is not read again. Choosing the other week can change which
+  program is previous ("After Old Block" instead of "After your recent training") while the review
+  still describes the opening one ("Last program: Your recent training"), or leave it one week wider
+  or narrower than the previous program. The length is set from the opening previous program and does
+  not follow the week.
   A start week inside a program that is still running (it began earlier and has trained weeks before
   the start week) gives that program, with its name, goal and id and only its weeks before the start
   week, so the model is told which program the lifter is in; `range` stays null, so no review is read

@@ -375,6 +375,25 @@ export function changeBrief(brief, patch, previousProgram) {
 }
 
 /**
+ * The request after the start week moved to a week with another previous program ("This week / Next
+ * week"). The brief carries the goal it was opened with, which is the previous program's, and the model
+ * reads the brief's goal before the previous program's; left alone it would send the goal of a program
+ * the setup no longer names. Unless the lifter wrote a goal of their own under "Change focus" (one that
+ * is not the old program's goal, which the field starts filled with) the goal follows the previous
+ * program. With no previous program left the request is the one a first program starts with: the
+ * direction choices are hidden then, and a stale "change focus" or "deload first" must not travel
+ * with a request that cannot show it.
+ * @param {object} brief the request after changeBrief
+ * @param {{ before: object|null, after: object|null }} programs the previous program of the old and of the new start week
+ */
+export function followPreviousProgram(brief, { before, after }) {
+  if (before?.cycleId === after?.cycleId && (before?.goal ?? '') === (after?.goal ?? '')) return brief
+  if (!after) return { ...brief, direction: 'build_on', goal: '' }
+  const ownGoal = brief.direction === 'change_focus' && brief.goal.trim() !== (before?.goal ?? '').trim()
+  return ownGoal ? brief : { ...brief, goal: after.goal }
+}
+
+/**
  * What stops the request from being sent, per field, in words for the lifter. The brief schema owns
  * the limits; this adds the one rule a schema cannot see: a new focus must differ from the last goal
  * (the goal field starts filled with it, and sending it back unchanged would not change the focus).

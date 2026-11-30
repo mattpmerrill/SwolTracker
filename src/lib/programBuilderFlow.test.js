@@ -20,6 +20,7 @@ import {
   describeStartChoice,
   describeTargetRange,
   describeWeekForPreview,
+  followPreviousProgram,
   landingAfterSave,
   normalizeInsights,
   notesLimit,
@@ -430,6 +431,36 @@ describe('titles and dates', () => {
     expect(describeProgramDates({ programStartDate: '', startWeek: 9, weekCount: 4 })).toBe('')
     expect(describeProgramDates({ programStartDate: 'nope', startWeek: 9, weekCount: 4 })).toBe('')
     expect(describeProgramDates({ programStartDate: START, startWeek: 0, weekCount: 4 })).toBe('')
+  })
+})
+
+describe('followPreviousProgram', () => {
+  const strength = { name: 'Strength Block', goal: 'Bigger squat', cycleId: 'run' }
+  const base = { name: 'Old Block', goal: 'Base', cycleId: 'old' }
+  const brief = (overrides = {}) => ({ direction: 'build_on', goal: 'Bigger squat', weekCount: 6, startWeek: 12, notes: 'knee', forceVariety: false, ...overrides })
+
+  it('takes the goal of the new previous program, and keeps everything else of the request', () => {
+    expect(followPreviousProgram(brief(), { before: strength, after: base })).toEqual(brief({ goal: 'Base' }))
+    expect(followPreviousProgram(brief({ direction: 'deload_first' }), { before: strength, after: base })).toMatchObject({ direction: 'deload_first', goal: 'Base', weekCount: 6, notes: 'knee' })
+  })
+
+  it('takes the goal of a program that has none as no goal, so the profile\'s goals are used as before', () => {
+    expect(followPreviousProgram(brief(), { before: strength, after: { name: 'Your recent training', goal: '', cycleId: null } }).goal).toBe('')
+  })
+
+  it('keeps a goal the lifter wrote under change focus, and follows one they did not touch', () => {
+    expect(followPreviousProgram(brief({ direction: 'change_focus', goal: 'Run a 5k' }), { before: strength, after: base }).goal).toBe('Run a 5k')
+    expect(followPreviousProgram(brief({ direction: 'change_focus' }), { before: strength, after: base }).goal).toBe('Base')
+  })
+
+  it('is the request itself when the previous program is the same', () => {
+    const same = brief({ direction: 'change_focus', goal: 'Run a 5k' })
+    expect(followPreviousProgram(same, { before: strength, after: { ...strength } })).toBe(same)
+    expect(followPreviousProgram(same, { before: null, after: null })).toBe(same)
+  })
+
+  it('with no previous program left, is the request of a first program: build on, no goal', () => {
+    expect(followPreviousProgram(brief({ direction: 'change_focus', goal: 'Run a 5k' }), { before: strength, after: null })).toMatchObject({ direction: 'build_on', goal: '', weekCount: 6 })
   })
 })
 

@@ -6,6 +6,7 @@ import {
   describeBriefProblems,
   describeTargetRange,
   effectiveReviewLines,
+  followPreviousProgram,
   resumeFrom,
   withRedoneWeek,
 } from './programBuilderFlow'
@@ -31,7 +32,9 @@ import { buildProgramReview, programFromWeekRange, reviewLinesFor, reviewReadArg
  *   weeks. A named `reviewCycle` wins.
  * @param {(state: object) => void} args.onChange called with every new state
  * @param {() => object} args.getInputs the lifter's data as it is now: `{ userId, gymId, profile, profiles,
- *   equipment, previousProgram, reviewLines, workoutProgram, cycles, actualCurrentWeek, programStartDate }`
+ *   equipment, previousProgram, previousProgramAt, reviewLines, workoutProgram, cycles, actualCurrentWeek,
+ *   programStartDate }`. `previousProgramAt(startWeek)` is the previous program for another start week (optional:
+ *   without it a change of start week leaves the request's goal alone)
  * @param {object} args.deps `db`, `generateWithLlm`, `logError`, `afterSave({ cycle, brief, program })`
  *   (reload the program, show the week, toast: the app's business, not the flow's)
  */
@@ -188,8 +191,11 @@ export function createBuilderController({ brief, reviewCycle = null, reviewRange
     },
 
     editBrief(patch) {
-      const { previousProgram } = getInputs()
-      dispatch({ type: 'EDIT_BRIEF', brief: changeBrief(state.brief, patch, previousProgram) })
+      const { previousProgram, previousProgramAt } = getInputs()
+      let brief = changeBrief(state.brief, patch, previousProgram)
+      // `previousProgram` is still the one of the old start week here: the render that follows the change has not happened.
+      if ('startWeek' in patch && previousProgramAt) brief = followPreviousProgram(brief, { before: previousProgram, after: previousProgramAt(brief.startWeek) })
+      dispatch({ type: 'EDIT_BRIEF', brief })
     },
 
     /** "Write my program". Refused (nothing sent) while the request has problems or history or the review is loading. */

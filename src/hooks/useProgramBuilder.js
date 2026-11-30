@@ -64,6 +64,7 @@ export function useProgramBuilder({
   // model is told about the weeks before the request it is sent. `state` is null only until the first
   // render has attached, when the request still starts at its default.
   const startWeek = state?.brief.startWeek ?? openingStartWeek({ entry, startChoice })
+  const previousProgramAt = (week) => resolvePreviousProgram({ cycle: entry.cycle ?? null, cycles, workoutProgram, startWeek: week })
   const previousProgram = useMemo(
     () => resolvePreviousProgram({ cycle: entry.cycle ?? null, cycles, workoutProgram, startWeek }),
     [entry, cycles, workoutProgram, startWeek],
@@ -71,7 +72,7 @@ export function useProgramBuilder({
 
   // What the controller reads each time it needs the lifter's data: always the latest render's.
   const inputs = {
-    userId, gymId, profile, profiles, equipment, previousProgram, reviewLines, workoutProgram, cycles,
+    userId, gymId, profile, profiles, equipment, previousProgram, previousProgramAt, reviewLines, workoutProgram, cycles,
     actualCurrentWeek, programStartDate,
   }
   const inputsRef = useRef(inputs)

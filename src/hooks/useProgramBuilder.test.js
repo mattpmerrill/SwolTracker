@@ -168,3 +168,95 @@ describe('useProgramBuilder: the previous program follows the week the new progr
     expect(view.result.current.state.review.status).toBe('none');
   });
 });
+
+// The brief carries a goal copied from the previous program, and the model reads the brief's goal first. When the
+// start week changes which program is previous, that goal has to change with it or the DIRECTION line names a
+// program the setup no longer shows.
+describe('useProgramBuilder: the goal follows the previous program when the start week changes', () => {
+  // Week 12 is the first week of Strength Block (6 weeks) and has a plan, so the request opens at 13. Starting
+  // this week (12) is before Strength Block began, so the previous program is Old Block.
+  const strength = cycle({ id: 'run', name: 'Strength Block', goal: 'Bigger squat', startWeek: 12, weekCount: 6 });
+  const scenario = (overrides = {}) => open({ workoutProgram: weeks(1, 2, 3, 4, 12), cycles: [cycle(), strength], ...overrides });
+  const section = (title) => {
+    const prompt = model.calls[model.calls.length - 1].userPrompt;
+    const from = prompt.indexOf(`## ${title}`);
+    return prompt.slice(from, prompt.indexOf('\n\n## ', from));
+  };
+  const resend = async (view, patch) => {
+    view.result.current.actions.changeRequest();
+    view.result.current.actions.editBrief(patch);
+    await send(view);
+  };
+
+  beforeEach(() => {
+    model = scriptedLlm(undefined, { weekCount: 6 });
+  });
+
+  it('the direction line names the goal of the previous program for the chosen week, there and back', async () => {
+    const view = scenario();
+    expect(view.result.current.state.brief.startWeek).toBe(13);
+    await send(view);
+    expect(section('DIRECTION')).toContain('Same goal (Bigger squat)');
+
+    await resend(view, { startWeek: 12 });
+    expect(view.result.current.state.phase).toBe(PHASE.PREVIEW);
+    expect(named(view.result.current.previousProgram)).toEqual({ name: 'Old Block', cycleId: 'old', weeks: 4 });
+    expect(section('DIRECTION')).toContain('Same goal (Base)');
+    expect(section('DIRECTION')).not.toContain('Bigger squat');
+
+    await resend(view, { startWeek: 13 });
+    expect(section('DIRECTION')).toContain('Same goal (Bigger squat)');
+  });
+
+  it('a goal the lifter wrote under "Change focus" is not replaced by a change of week', async () => {
+    const view = scenario();
+    view.result.current.actions.editBrief({ direction: 'change_focus' });
+    view.result.current.actions.editBrief({ goal: 'Run a 5k' });
+    await resend(view, { startWeek: 12 });
+    expect(view.result.current.state.brief).toMatchObject({ direction: 'change_focus', goal: 'Run a 5k', startWeek: 12 });
+    expect(section('DIRECTION')).toContain('new goal: Run a 5k');
+    await resend(view, { startWeek: 13 });
+    expect(section('DIRECTION')).toContain('new goal: Run a 5k');
+  });
+
+  it('a "Change focus" field the lifter has not touched still shows the previous program\'s goal, so it follows the week', () => {
+    const view = scenario();
+    view.result.current.actions.editBrief({ direction: 'change_focus' });
+    expect(view.result.current.state.brief.goal).toBe('Bigger squat');
+    view.result.current.actions.editBrief({ startWeek: 12 });
+    expect(view.result.current.state.brief.goal).toBe('Base');
+    view.result.current.actions.editBrief({ startWeek: 13 });
+    expect(view.result.current.state.brief.goal).toBe('Bigger squat');
+  });
+
+  it('a week with no previous program at all is sent like a first program that was opened without one', async () => {
+    // Only week 12 is planned, in no program: it is the previous program from week 13 and nothing from week 12.
+    const toggled = open({ workoutProgram: weeks(12), cycles: [] });
+    expect(named(toggled.result.current.previousProgram)).toEqual({ name: 'Your recent training', cycleId: null, weeks: 1 });
+    toggled.result.current.actions.editBrief({ direction: 'change_focus' });
+    toggled.result.current.actions.editBrief({ goal: 'Run a 5k' });
+    toggled.result.current.actions.editBrief({ startWeek: 12 });
+    expect(toggled.result.current.previousProgram).toBeNull();
+    expect(toggled.result.current.state.brief).toMatchObject({ direction: 'build_on', goal: '' });
+
+    const first = open({ workoutProgram: {}, cycles: [] });
+    expect(first.result.current.previousProgram).toBeNull();
+    model = scriptedLlm(undefined, { weekCount: 3 });
+    await send(toggled);
+    const sent = section('DIRECTION');
+    model = scriptedLlm(undefined, { weekCount: 4 });
+    await send(first);
+    // Pre-existing: a first program is also sent the BUILD ON line, with the goals of the profile.
+    expect(section('DIRECTION')).toBe(sent);
+    expect(sent).toContain('BUILD ON the previous program. Same goal (Strength)');
+    expect(section('PREVIOUS PROGRAM')).toContain('None.');
+  });
+
+  it('the goal comes back with the previous program when the first-program week is left again', async () => {
+    const view = open({ workoutProgram: weeks(12), cycles: [] });
+    view.result.current.actions.editBrief({ startWeek: 12 });
+    view.result.current.actions.editBrief({ startWeek: 13 });
+    expect(named(view.result.current.previousProgram)).toEqual({ name: 'Your recent training', cycleId: null, weeks: 1 });
+    expect(view.result.current.state.brief.goal).toBe('');
+  });
+});

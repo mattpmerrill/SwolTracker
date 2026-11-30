@@ -344,8 +344,9 @@ entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the en
   that latest cycle; else none (a first program). When the previous program is those recent weeks
   and no review came with the request, the builder reads a review for exactly that run of weeks (the
   review sheet's read and model; `createBuilderController({ reviewRange })`) and the setup lists it as
-  "Review of your last N weeks". That review is read once, for the default start week; choosing the
-  other week changes the previous program the model is told about but does not read the review again.
+  "Review of your last N weeks". That review is read once, for the opening start week; choosing the
+  other week changes the previous program the model is told about (and the request's goal follows it,
+  `followPreviousProgram`) but does not read the review again, so it can describe the opening one.
   Length defaults to the previous program's (3 to 12), 4 for a first one, 1 or 2 for a short request.
 - **Start week.** When the entry's start week is the actual current week (an empty week, or a program
   that ended some weeks ago: `nextProgramStartWeek` is `max(end + 1, current week)`), a program that
