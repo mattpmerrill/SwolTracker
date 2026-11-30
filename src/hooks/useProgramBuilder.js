@@ -12,6 +12,7 @@ import {
   describeReviewSource,
   describeStartChoice,
   effectiveReviewLines,
+  openingStartWeek,
   resolvePreviousProgram,
   resolveTrainingDays,
   savedMessage,
@@ -48,16 +49,24 @@ export function useProgramBuilder({
   entry, userId, gymId, profile, profiles, equipment, workoutProgram, cycles,
   actualCurrentWeek, programStartDate, todayDayName, setWorkoutProgram, applyProgramCycles, setCurrentWeek, setCurrentDay, toast,
 }) {
-  const previousProgram = useMemo(
-    () => resolvePreviousProgram({ cycle: entry.cycle ?? null, cycles, workoutProgram, startWeek: entry.startWeek }),
-    [entry, cycles, workoutProgram],
-  )
-  const reviewLines = useMemo(() => reviewLinesFor(entry.review ?? null), [entry.review])
   // This week or next, when the entry points at the week that is already under way. The default it
   // holds is read once, for the first request; the options only label the two choices.
   const startChoice = useMemo(
     () => describeStartChoice({ entry, actualCurrentWeek, todayDayName, workoutProgram, programStartDate }),
     [entry, actualCurrentWeek, todayDayName, workoutProgram, programStartDate],
+  )
+  const reviewLines = useMemo(() => reviewLinesFor(entry.review ?? null), [entry.review])
+
+  const [state, setState] = useState(null)
+  // The previous program is what the lifter trained before the week the new program starts at, which is
+  // the request's start week and not the entry's: the default is next week when this one already has
+  // training, and that week is then the most recent one. It follows "This week / Next week" too, so the
+  // model is told about the weeks before the request it is sent. `state` is null only until the first
+  // render has attached, when the request still starts at its default.
+  const startWeek = state?.brief.startWeek ?? openingStartWeek({ entry, startChoice })
+  const previousProgram = useMemo(
+    () => resolvePreviousProgram({ cycle: entry.cycle ?? null, cycles, workoutProgram, startWeek }),
+    [entry, cycles, workoutProgram, startWeek],
   )
 
   // What the controller reads each time it needs the lifter's data: always the latest render's.
@@ -71,10 +80,11 @@ export function useProgramBuilder({
   const effectsRef = useRef(effects)
   effectsRef.current = effects
 
-  const [state, setState] = useState(null)
   const controllerRef = useRef(null)
   // Fixed when the builder opens, like what the controller reads: the weeks reviewed when no program was
   // named and the previous program is the lifter's recent weeks (planned one at a time, in no program).
+  // They are those of the default start week; switching "This week / Next week" does not read the review
+  // again, so it can cover one week more or less than the previous program the model is told about.
   const reviewRangeRef = useRef(null)
   if (!controllerRef.current) {
     if (!entry.review && !entry.cycle && previousProgram?.range) reviewRangeRef.current = { ...previousProgram.range, name: previousProgram.name }

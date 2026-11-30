@@ -33,7 +33,11 @@ One bullet per item, added as they land.
   up to the last 4 of them, under the neutral name "Your recent training". Without such weeks the
   cycle is used as before, and a cycle the caller names (the review sheet, "Program complete") still
   wins over everything. Weeks with only rest days are skipped; a week at or after the start week
-  never counts.
+  never counts. The start week is the one the request starts at (the default start week, then the
+  chosen one), not the entry's week: with this week already trained the request starts next week,
+  so this week is the most recent history (`openingStartWeek`, `useProgramBuilder`). Known gap: the
+  review of recent weeks is read once, for the default start week, so choosing the other week can
+  leave it one week wider or narrower than the previous program the model is told about.
 - **The model gets a review of those weeks.** When the builder opens with no named program and the
   previous program is the neutral recent weeks, `loadReview` reads a review for exactly that run of
   weeks (first to last picked week) with the review sheet's own read and model (`reviewReadArgs`,

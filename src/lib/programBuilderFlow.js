@@ -316,6 +316,14 @@ export function describeStartChoice({ entry, actualCurrentWeek, todayDayName, wo
 }
 
 /**
+ * The week the request starts at when the builder opens: the start choice's default, else the entry's
+ * week. One definition for the brief and for the previous program, which has to be resolved against the
+ * week the new program starts at, not the week the builder was opened at (they differ when the default
+ * is next week).
+ */
+export const openingStartWeek = ({ entry, startChoice = null }) => startChoice?.defaultStartWeek ?? entry.startWeek
+
+/**
  * The request the setup screen starts with.
  * @param {object} args
  * @param {{ startWeek: number, weekCount?: number, notes?: string }} args.entry what opened the builder
@@ -330,7 +338,7 @@ export function defaultBriefFor({ entry, previousProgram, startChoice = null }) 
     direction: 'build_on',
     goal: previousProgram?.goal ?? '',
     weekCount: asked ?? likePrevious,
-    startWeek: startChoice?.defaultStartWeek ?? entry.startWeek,
+    startWeek: openingStartWeek({ entry, startChoice }),
     notes: typeof entry?.notes === 'string' ? entry.notes : '',
     forceVariety: false,
   }

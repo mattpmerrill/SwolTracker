@@ -23,6 +23,7 @@ import {
   landingAfterSave,
   normalizeInsights,
   notesLimit,
+  openingStartWeek,
   resolvePreviousProgram,
   describeFollows,
   resolveTrainingDays,
@@ -485,6 +486,16 @@ describe('describeStartChoice', () => {
 
   it('leaves the entry\'s week as the start when there is no choice', () => {
     expect(defaultBriefFor({ entry: { startWeek: 9 }, previousProgram: null, startChoice: null }).startWeek).toBe(9)
+  })
+
+  // The previous program is resolved against this week: it must be the one the brief starts at.
+  it('names the week the brief starts at, the one the previous program is resolved against', () => {
+    const entry = { startWeek: 8 }
+    const startChoice = choose(entry, { workoutProgram: { 8: trained() } })
+    expect(startChoice.defaultStartWeek).toBe(9)
+    expect(openingStartWeek({ entry, startChoice })).toBe(9)
+    expect(openingStartWeek({ entry, startChoice })).toBe(defaultBriefFor({ entry, previousProgram: null, startChoice }).startWeek)
+    expect(openingStartWeek({ entry: { startWeek: 9 } })).toBe(9)
   })
 
   it('moves what saving replaces and what the toast says with the chosen week', () => {
