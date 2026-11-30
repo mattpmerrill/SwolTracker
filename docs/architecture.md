@@ -334,14 +334,20 @@ entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the en
 - **Members** cannot save a program (the server refuses non-owners). The empty state and Settings
   already show a "following the leader" note for members and the week-end card is owner-only; if a
   member still reaches the builder it shows "Your group leader chooses the next program." and no form.
-- **Previous program.** The given cycle's weeks; else the last 4 planned weeks that come after the
-  latest cycle that ended before the start week (or any before it when no cycle ended), under a
+- **Previous program.** Resolved against the week the request starts at, not the week the builder
+  was opened at (the default is next week when this one has workouts, and this week then counts as
+  history; "This week / Next week" moves it, `useProgramBuilder`). The given cycle's weeks; else the
+  program the start week falls inside (its name, goal and id, with only its weeks before the start
+  week; the review is not read for it); else the
+  last 4 planned weeks that come after the latest cycle that ended before the start week (or any before it when no cycle ended), under a
   neutral name, because weeks written one at a time are what the lifter trained most recently; else
   that latest cycle; else none (a first program). When the previous program is those recent weeks
   and no review came with the request, the builder reads a review for exactly that run of weeks (the
   review sheet's read and model; `createBuilderController({ reviewRange })`) and the setup lists it as
-  "Review of your last N weeks". Length
-  defaults to the previous program's (3 to 12), 4 for a first one, 1 or 2 for a short request.
+  "Review of your last N weeks". That review is read once, for the opening start week; choosing the
+  other week changes the previous program the model is told about (and the request's goal follows it,
+  `followPreviousProgram`) but does not read the review again, so it can describe the opening one.
+  Length defaults to the previous program's (3 to 12), 4 for a first one, 1 or 2 for a short request.
 - **Start week.** When the entry's start week is the actual current week (an empty week, or a program
   that ended some weeks ago: `nextProgramStartWeek` is `max(end + 1, current week)`), a program that
   starts on that Monday would waste days that are already gone. The setup screen then offers "This

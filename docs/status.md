@@ -33,7 +33,21 @@ One bullet per item, added as they land.
   up to the last 4 of them, under the neutral name "Your recent training". Without such weeks the
   cycle is used as before, and a cycle the caller names (the review sheet, "Program complete") still
   wins over everything. Weeks with only rest days are skipped; a week at or after the start week
-  never counts.
+  never counts. The start week is the one the request starts at (the default start week, then the
+  chosen one), not the entry's week: with this week already trained the request starts next week,
+  so this week is the most recent history (`openingStartWeek`, `useProgramBuilder`). Choosing the other
+  week moves the previous program, and the request's goal follows it (`followPreviousProgram`; a goal
+  the lifter wrote under "Change focus" stays; with no previous program left the request goes back to
+  "Build on it" with no goal, like a first program). Known gaps: the review of recent weeks is read
+  once, for the opening start week, and is not read again. Choosing the other week can change which
+  program is previous ("After Old Block" instead of "After your recent training") while the review
+  still describes the opening one ("Last program: Your recent training"), or leave it one week wider
+  or narrower than the previous program. The length is set from the opening previous program and does
+  not follow the week.
+  A start week inside a program that is still running (it began earlier and has trained weeks before
+  the start week) gives that program, with its name, goal and id and only its weeks before the start
+  week, so the model is told which program the lifter is in; `range` stays null, so no review is read
+  for it. With no trained week before the start week, the rules above apply.
 - **The model gets a review of those weeks.** When the builder opens with no named program and the
   previous program is the neutral recent weeks, `loadReview` reads a review for exactly that run of
   weeks (first to last picked week) with the review sheet's own read and model (`reviewReadArgs`,

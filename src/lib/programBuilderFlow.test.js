@@ -20,9 +20,11 @@ import {
   describeStartChoice,
   describeTargetRange,
   describeWeekForPreview,
+  followPreviousProgram,
   landingAfterSave,
   normalizeInsights,
   notesLimit,
+  openingStartWeek,
   resolvePreviousProgram,
   describeFollows,
   resolveTrainingDays,
@@ -68,9 +70,17 @@ describe('resolvePreviousProgram', () => {
     expect(resolvePreviousProgram({ cycles, workoutProgram, startWeek: 5 }).name).toBe('Older')
   })
 
-  it('does not take a cycle that is still running at the start week', () => {
+  it('does not take a cycle that is still running at the start week when none of its weeks were trained yet', () => {
     const previous = resolvePreviousProgram({ cycles: [cycle({ startWeek: 5, weekCount: 6 })], workoutProgram: {}, startWeek: 9 })
     expect(previous).toBeNull()
+  })
+
+  it('a start week inside a running program gives that program\'s name, goal and id, and its real length', () => {
+    const running = cycle({ id: 'run', name: 'Strength Block', goal: 'Bigger squat', startWeek: 5, weekCount: 6 })
+    const previous = resolvePreviousProgram({ cycles: [running], workoutProgram, startWeek: 8 })
+    expect(previous).toMatchObject({ name: 'Strength Block', goal: 'Bigger squat', cycleId: 'run', weekCount: 6, range: null })
+    expect(previous.weeks).toEqual([workoutProgram[5], workoutProgram[6], workoutProgram[7]])
+    expect(describeFollows(previous)).toEqual({ name: 'Strength Block', goal: 'Bigger squat' })
   })
 
   it('otherwise takes the last 4 planned weeks before the start week under a neutral name', () => {
@@ -145,8 +155,23 @@ describe('resolvePreviousProgram: weeks in no program after the last program', (
       expected: null,
     },
     {
-      name: 'a program that has not ended yet is not "last", the weeks before the start week are',
-      cycles: [cycle({ id: 'run', startWeek: 5, weekCount: 6 })], planned: range(1, 8), startWeek: 9,
+      name: 'a start week inside a running program: that program, with only its weeks before the start week',
+      cycles: [cycle({ id: 'run', startWeek: 5, weekCount: 6 })], planned: range(1, 12), startWeek: 9,
+      expected: { name: 'Strength Base', cycleId: 'run', weekNumbers: [5, 6, 7, 8] },
+    },
+    {
+      name: 'a running program after an ended one: the running one, not the weeks of either',
+      cycles: [ended, cycle({ id: 'run', startWeek: 7, weekCount: 6 })], planned: range(1, 10), startWeek: 9,
+      expected: { name: 'Strength Base', cycleId: 'run', weekNumbers: [7, 8] },
+    },
+    {
+      name: 'a running program with no trained week before the start week: the usual rules (weeks in no program)',
+      cycles: [cycle({ id: 'run', startWeek: 5, weekCount: 6 })], planned: [1, 2, 3, 4, 9], restWeeks: [5, 6, 7, 8], startWeek: 9,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [1, 2, 3, 4] },
+    },
+    {
+      name: 'a start week on the first week of a program is not inside it: the usual rules',
+      cycles: [cycle({ id: 'run', startWeek: 9, weekCount: 4 })], planned: range(5, 12), startWeek: 9,
       expected: { name: 'Your recent training', cycleId: null, weekNumbers: [5, 6, 7, 8] },
     },
   ])('$name', ({ cycles, planned, restWeeks = [], startWeek, expected }) => {
@@ -409,6 +434,36 @@ describe('titles and dates', () => {
   })
 })
 
+describe('followPreviousProgram', () => {
+  const strength = { name: 'Strength Block', goal: 'Bigger squat', cycleId: 'run' }
+  const base = { name: 'Old Block', goal: 'Base', cycleId: 'old' }
+  const brief = (overrides = {}) => ({ direction: 'build_on', goal: 'Bigger squat', weekCount: 6, startWeek: 12, notes: 'knee', forceVariety: false, ...overrides })
+
+  it('takes the goal of the new previous program, and keeps everything else of the request', () => {
+    expect(followPreviousProgram(brief(), { before: strength, after: base })).toEqual(brief({ goal: 'Base' }))
+    expect(followPreviousProgram(brief({ direction: 'deload_first' }), { before: strength, after: base })).toMatchObject({ direction: 'deload_first', goal: 'Base', weekCount: 6, notes: 'knee' })
+  })
+
+  it('takes the goal of a program that has none as no goal, so the profile\'s goals are used as before', () => {
+    expect(followPreviousProgram(brief(), { before: strength, after: { name: 'Your recent training', goal: '', cycleId: null } }).goal).toBe('')
+  })
+
+  it('keeps a goal the lifter wrote under change focus, and follows one they did not touch', () => {
+    expect(followPreviousProgram(brief({ direction: 'change_focus', goal: 'Run a 5k' }), { before: strength, after: base }).goal).toBe('Run a 5k')
+    expect(followPreviousProgram(brief({ direction: 'change_focus' }), { before: strength, after: base }).goal).toBe('Base')
+  })
+
+  it('is the request itself when the previous program is the same', () => {
+    const same = brief({ direction: 'change_focus', goal: 'Run a 5k' })
+    expect(followPreviousProgram(same, { before: strength, after: { ...strength } })).toBe(same)
+    expect(followPreviousProgram(same, { before: null, after: null })).toBe(same)
+  })
+
+  it('with no previous program left, is the request of a first program: build on, no goal', () => {
+    expect(followPreviousProgram(brief({ direction: 'change_focus', goal: 'Run a 5k' }), { before: strength, after: null })).toMatchObject({ direction: 'build_on', goal: '', weekCount: 6 })
+  })
+})
+
 describe('describeStartChoice', () => {
   // Program week 8 is Nov 23 to 29 and week 9 is Nov 30 to Dec 6 (START is Mon Oct 5).
   const choose = (entry, overrides = {}) => describeStartChoice({
@@ -485,6 +540,16 @@ describe('describeStartChoice', () => {
 
   it('leaves the entry\'s week as the start when there is no choice', () => {
     expect(defaultBriefFor({ entry: { startWeek: 9 }, previousProgram: null, startChoice: null }).startWeek).toBe(9)
+  })
+
+  // The previous program is resolved against this week: it must be the one the brief starts at.
+  it('names the week the brief starts at, the one the previous program is resolved against', () => {
+    const entry = { startWeek: 8 }
+    const startChoice = choose(entry, { workoutProgram: { 8: trained() } })
+    expect(startChoice.defaultStartWeek).toBe(9)
+    expect(openingStartWeek({ entry, startChoice })).toBe(9)
+    expect(openingStartWeek({ entry, startChoice })).toBe(defaultBriefFor({ entry, previousProgram: null, startChoice }).startWeek)
+    expect(openingStartWeek({ entry: { startWeek: 9 } })).toBe(9)
   })
 
   it('moves what saving replaces and what the toast says with the chosen week', () => {

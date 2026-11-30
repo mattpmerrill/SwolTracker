@@ -57,11 +57,12 @@ const weeksFromMemory = (workoutProgram, first, last) => {
   return weeks
 }
 
-function fromCycle(cycle, workoutProgram) {
+// `lastWeek` cuts a program that is still running at the start week down to what came before it.
+function fromCycle(cycle, workoutProgram, lastWeek = cycleEndWeek(cycle)) {
   return {
     name: cycle.name,
     goal: cycle.goal || '',
-    weeks: weeksFromMemory(workoutProgram, cycle.startWeek, cycleEndWeek(cycle)),
+    weeks: weeksFromMemory(workoutProgram, cycle.startWeek, lastWeek),
     // The program's real length, which can be more than the weeks that are in memory.
     weekCount: cycle.weekCount,
     cycleId: cycle.id,
@@ -72,13 +73,17 @@ function fromCycle(cycle, workoutProgram) {
 /**
  * The program the new one follows, from what the app has in memory:
  *   1. the cycle the caller names (the review and "Program complete" know which one just ended);
- *   2. otherwise up to the last 4 planned weeks that come after the most recent cycle that ended
+ *   2. otherwise the program that is still running at `startWeek` (it began before it and has trained
+ *      weeks before it), with only its weeks before `startWeek`: the lifter is inside it, and the model
+ *      is told its name and goal instead of weeks that look like no program;
+ *   3. otherwise up to the last 4 planned weeks that come after the most recent cycle that ended
  *      before `startWeek` (or, with no such cycle, any before `startWeek`), under a neutral name:
  *      weeks planned one at a time belong to no program, and they are what the lifter trained most
  *      recently, so they win over an older program;
- *   3. otherwise the most recent cycle that ended before `startWeek`;
- *   4. otherwise null: this is a first program.
- * `range` is set only for the neutral name: the run of weeks a review of it covers (null for a program).
+ *   4. otherwise the most recent cycle that ended before `startWeek`;
+ *   5. otherwise null: this is a first program.
+ * `range` is set only for the neutral name: the run of weeks a review of it covers (null for a program,
+ * a running one included: the builder reads a review only for weeks that belong to no program).
  * @returns {{ name: string, goal: string, weeks: object[], weekCount: number, cycleId: string|null,
  *   range: { startWeek: number, weekCount: number } | null } | null}
  */
@@ -86,10 +91,18 @@ export function resolvePreviousProgram({ cycle = null, cycles = [], workoutProgr
   if (cycle) return fromCycle(cycle, workoutProgram)
 
   let latest = null
+  let running = null
   for (const candidate of Array.isArray(cycles) ? cycles : []) {
     if (!isRecord(candidate) || !Number.isInteger(candidate.startWeek) || !Number.isInteger(candidate.weekCount)) continue
-    if (cycleEndWeek(candidate) >= startWeek) continue
+    if (cycleEndWeek(candidate) >= startWeek) {
+      if (candidate.startWeek < startWeek) running = candidate
+      continue
+    }
     if (!latest || cycleEndWeek(candidate) > cycleEndWeek(latest)) latest = candidate
+  }
+
+  if (running && weeksFromMemory(workoutProgram, running.startWeek, startWeek - 1).some(weekHasTraining)) {
+    return fromCycle(running, workoutProgram, startWeek - 1)
   }
 
   const afterLatest = latest ? cycleEndWeek(latest) : 0
@@ -316,6 +329,14 @@ export function describeStartChoice({ entry, actualCurrentWeek, todayDayName, wo
 }
 
 /**
+ * The week the request starts at when the builder opens: the start choice's default, else the entry's
+ * week. One definition for the brief and for the previous program, which has to be resolved against the
+ * week the new program starts at, not the week the builder was opened at (they differ when the default
+ * is next week).
+ */
+export const openingStartWeek = ({ entry, startChoice = null }) => startChoice?.defaultStartWeek ?? entry.startWeek
+
+/**
  * The request the setup screen starts with.
  * @param {object} args
  * @param {{ startWeek: number, weekCount?: number, notes?: string }} args.entry what opened the builder
@@ -330,7 +351,7 @@ export function defaultBriefFor({ entry, previousProgram, startChoice = null }) 
     direction: 'build_on',
     goal: previousProgram?.goal ?? '',
     weekCount: asked ?? likePrevious,
-    startWeek: startChoice?.defaultStartWeek ?? entry.startWeek,
+    startWeek: openingStartWeek({ entry, startChoice }),
     notes: typeof entry?.notes === 'string' ? entry.notes : '',
     forceVariety: false,
   }
@@ -351,6 +372,25 @@ export function changeBrief(brief, patch, previousProgram) {
   // The variety flag belongs to one "more variety" run, not to the request.
   if (!('forceVariety' in patch)) next.forceVariety = false
   return next
+}
+
+/**
+ * The request after the start week moved to a week with another previous program ("This week / Next
+ * week"). The brief carries the goal it was opened with, which is the previous program's, and the model
+ * reads the brief's goal before the previous program's; left alone it would send the goal of a program
+ * the setup no longer names. Unless the lifter wrote a goal of their own under "Change focus" (one that
+ * is not the old program's goal, which the field starts filled with) the goal follows the previous
+ * program. With no previous program left the request is the one a first program starts with: the
+ * direction choices are hidden then, and a stale "change focus" or "deload first" must not travel
+ * with a request that cannot show it.
+ * @param {object} brief the request after changeBrief
+ * @param {{ before: object|null, after: object|null }} programs the previous program of the old and of the new start week
+ */
+export function followPreviousProgram(brief, { before, after }) {
+  if (before?.cycleId === after?.cycleId && (before?.goal ?? '') === (after?.goal ?? '')) return brief
+  if (!after) return { ...brief, direction: 'build_on', goal: '' }
+  const ownGoal = brief.direction === 'change_focus' && brief.goal.trim() !== (before?.goal ?? '').trim()
+  return ownGoal ? brief : { ...brief, goal: after.goal }
 }
 
 /**
