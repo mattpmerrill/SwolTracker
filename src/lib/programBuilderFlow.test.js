@@ -69,9 +69,17 @@ describe('resolvePreviousProgram', () => {
     expect(resolvePreviousProgram({ cycles, workoutProgram, startWeek: 5 }).name).toBe('Older')
   })
 
-  it('does not take a cycle that is still running at the start week', () => {
+  it('does not take a cycle that is still running at the start week when none of its weeks were trained yet', () => {
     const previous = resolvePreviousProgram({ cycles: [cycle({ startWeek: 5, weekCount: 6 })], workoutProgram: {}, startWeek: 9 })
     expect(previous).toBeNull()
+  })
+
+  it('a start week inside a running program gives that program\'s name, goal and id, and its real length', () => {
+    const running = cycle({ id: 'run', name: 'Strength Block', goal: 'Bigger squat', startWeek: 5, weekCount: 6 })
+    const previous = resolvePreviousProgram({ cycles: [running], workoutProgram, startWeek: 8 })
+    expect(previous).toMatchObject({ name: 'Strength Block', goal: 'Bigger squat', cycleId: 'run', weekCount: 6, range: null })
+    expect(previous.weeks).toEqual([workoutProgram[5], workoutProgram[6], workoutProgram[7]])
+    expect(describeFollows(previous)).toEqual({ name: 'Strength Block', goal: 'Bigger squat' })
   })
 
   it('otherwise takes the last 4 planned weeks before the start week under a neutral name', () => {
@@ -146,8 +154,23 @@ describe('resolvePreviousProgram: weeks in no program after the last program', (
       expected: null,
     },
     {
-      name: 'a program that has not ended yet is not "last", the weeks before the start week are',
-      cycles: [cycle({ id: 'run', startWeek: 5, weekCount: 6 })], planned: range(1, 8), startWeek: 9,
+      name: 'a start week inside a running program: that program, with only its weeks before the start week',
+      cycles: [cycle({ id: 'run', startWeek: 5, weekCount: 6 })], planned: range(1, 12), startWeek: 9,
+      expected: { name: 'Strength Base', cycleId: 'run', weekNumbers: [5, 6, 7, 8] },
+    },
+    {
+      name: 'a running program after an ended one: the running one, not the weeks of either',
+      cycles: [ended, cycle({ id: 'run', startWeek: 7, weekCount: 6 })], planned: range(1, 10), startWeek: 9,
+      expected: { name: 'Strength Base', cycleId: 'run', weekNumbers: [7, 8] },
+    },
+    {
+      name: 'a running program with no trained week before the start week: the usual rules (weeks in no program)',
+      cycles: [cycle({ id: 'run', startWeek: 5, weekCount: 6 })], planned: [1, 2, 3, 4, 9], restWeeks: [5, 6, 7, 8], startWeek: 9,
+      expected: { name: 'Your recent training', cycleId: null, weekNumbers: [1, 2, 3, 4] },
+    },
+    {
+      name: 'a start week on the first week of a program is not inside it: the usual rules',
+      cycles: [cycle({ id: 'run', startWeek: 9, weekCount: 4 })], planned: range(5, 12), startWeek: 9,
       expected: { name: 'Your recent training', cycleId: null, weekNumbers: [5, 6, 7, 8] },
     },
   ])('$name', ({ cycles, planned, restWeeks = [], startWeek, expected }) => {

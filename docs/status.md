@@ -38,6 +38,10 @@ One bullet per item, added as they land.
   so this week is the most recent history (`openingStartWeek`, `useProgramBuilder`). Known gap: the
   review of recent weeks is read once, for the default start week, so choosing the other week can
   leave it one week wider or narrower than the previous program the model is told about.
+  A start week inside a program that is still running (it began earlier and has trained weeks before
+  the start week) gives that program, with its name, goal and id and only its weeks before the start
+  week, so the model is told which program the lifter is in; `range` stays null, so no review is read
+  for it. With no trained week before the start week, the rules above apply.
 - **The model gets a review of those weeks.** When the builder opens with no named program and the
   previous program is the neutral recent weeks, `loadReview` reads a review for exactly that run of
   weeks (first to last picked week) with the review sheet's own read and model (`reviewReadArgs`,

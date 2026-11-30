@@ -142,6 +142,24 @@ describe('useProgramBuilder: the previous program follows the week the new progr
     expect(mocks.db.getProgramReviewData.mock.calls[0][2]).toMatchObject({ fromWeek: 8, toWeek: 11 });
   });
 
+  it('inside a running program, the model is told that program\'s name and goal, for either week', async () => {
+    // Week 9 is the current week, in "Strength Block" (weeks 5 to 10) and trained, so the request starts at 10.
+    const running = cycle({ id: 'run', name: 'Strength Block', goal: 'Bigger squat', startWeek: 5, weekCount: 6 });
+    const view = open({ entry: { startWeek: 9 }, actualCurrentWeek: 9, workoutProgram: weeks(5, 6, 7, 8, 9, 10), cycles: [running] });
+    expect(view.result.current.state.brief.startWeek).toBe(10);
+    expect(named(view.result.current.previousProgram)).toEqual({ name: 'Strength Block', cycleId: 'run', weeks: 5 });
+    await send(view);
+    expect(previousBlock()).toContain('Strength Block, 5 weeks, goal: Bigger squat');
+    // It is a program, not weeks in none: no review of a range is read for it.
+    expect(mocks.db.getProgramReviewData).not.toHaveBeenCalled();
+
+    view.result.current.actions.changeRequest();
+    view.result.current.actions.editBrief({ startWeek: 9 });
+    expect(named(view.result.current.previousProgram)).toEqual({ name: 'Strength Block', cycleId: 'run', weeks: 4 });
+    await send(view);
+    expect(previousBlock()).toContain('Strength Block, 4 weeks, goal: Bigger squat');
+  });
+
   it('a review that came with the entry is used as it is, and nothing is read', async () => {
     const review = { programName: 'Old Block', goal: 'Base', sessions: { planned: 16, done: 11, skipped: 0 }, lifts: [], skippedDay: null };
     const view = open({ entry: { startWeek: 12, review }, cycles: [] });

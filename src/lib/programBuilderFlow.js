@@ -57,11 +57,12 @@ const weeksFromMemory = (workoutProgram, first, last) => {
   return weeks
 }
 
-function fromCycle(cycle, workoutProgram) {
+// `lastWeek` cuts a program that is still running at the start week down to what came before it.
+function fromCycle(cycle, workoutProgram, lastWeek = cycleEndWeek(cycle)) {
   return {
     name: cycle.name,
     goal: cycle.goal || '',
-    weeks: weeksFromMemory(workoutProgram, cycle.startWeek, cycleEndWeek(cycle)),
+    weeks: weeksFromMemory(workoutProgram, cycle.startWeek, lastWeek),
     // The program's real length, which can be more than the weeks that are in memory.
     weekCount: cycle.weekCount,
     cycleId: cycle.id,
@@ -72,13 +73,17 @@ function fromCycle(cycle, workoutProgram) {
 /**
  * The program the new one follows, from what the app has in memory:
  *   1. the cycle the caller names (the review and "Program complete" know which one just ended);
- *   2. otherwise up to the last 4 planned weeks that come after the most recent cycle that ended
+ *   2. otherwise the program that is still running at `startWeek` (it began before it and has trained
+ *      weeks before it), with only its weeks before `startWeek`: the lifter is inside it, and the model
+ *      is told its name and goal instead of weeks that look like no program;
+ *   3. otherwise up to the last 4 planned weeks that come after the most recent cycle that ended
  *      before `startWeek` (or, with no such cycle, any before `startWeek`), under a neutral name:
  *      weeks planned one at a time belong to no program, and they are what the lifter trained most
  *      recently, so they win over an older program;
- *   3. otherwise the most recent cycle that ended before `startWeek`;
- *   4. otherwise null: this is a first program.
- * `range` is set only for the neutral name: the run of weeks a review of it covers (null for a program).
+ *   4. otherwise the most recent cycle that ended before `startWeek`;
+ *   5. otherwise null: this is a first program.
+ * `range` is set only for the neutral name: the run of weeks a review of it covers (null for a program,
+ * a running one included: the builder reads a review only for weeks that belong to no program).
  * @returns {{ name: string, goal: string, weeks: object[], weekCount: number, cycleId: string|null,
  *   range: { startWeek: number, weekCount: number } | null } | null}
  */
@@ -86,10 +91,18 @@ export function resolvePreviousProgram({ cycle = null, cycles = [], workoutProgr
   if (cycle) return fromCycle(cycle, workoutProgram)
 
   let latest = null
+  let running = null
   for (const candidate of Array.isArray(cycles) ? cycles : []) {
     if (!isRecord(candidate) || !Number.isInteger(candidate.startWeek) || !Number.isInteger(candidate.weekCount)) continue
-    if (cycleEndWeek(candidate) >= startWeek) continue
+    if (cycleEndWeek(candidate) >= startWeek) {
+      if (candidate.startWeek < startWeek) running = candidate
+      continue
+    }
     if (!latest || cycleEndWeek(candidate) > cycleEndWeek(latest)) latest = candidate
+  }
+
+  if (running && weeksFromMemory(workoutProgram, running.startWeek, startWeek - 1).some(weekHasTraining)) {
+    return fromCycle(running, workoutProgram, startWeek - 1)
   }
 
   const afterLatest = latest ? cycleEndWeek(latest) : 0

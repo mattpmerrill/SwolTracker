@@ -337,6 +337,8 @@ entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the en
 - **Previous program.** Resolved against the week the request starts at, not the week the builder
   was opened at (the default is next week when this one has workouts, and this week then counts as
   history; "This week / Next week" moves it, `useProgramBuilder`). The given cycle's weeks; else the
+  program the start week falls inside (its name, goal and id, with only its weeks before the start
+  week; the review is not read for it); else the
   last 4 planned weeks that come after the latest cycle that ended before the start week (or any before it when no cycle ended), under a
   neutral name, because weeks written one at a time are what the lifter trained most recently; else
   that latest cycle; else none (a first program). When the previous program is those recent weeks
