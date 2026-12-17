@@ -4,6 +4,7 @@ import { useToast } from './Toast';
 import { useAdmin } from '../hooks/useAdmin';
 import { useProgramBuilderLauncher } from '../hooks/useProgramBuilderLauncher';
 import { useFirstProgram } from '../hooks/useFirstProgram';
+import { useBrowserTimeZone } from '../hooks/useBrowserTimeZone';
 import { useExerciseSwap } from '../hooks/useExerciseSwap';
 import { useAgentChat } from '../hooks/useAgentChat';
 import { useChadChat } from '../hooks/useChadChat';
@@ -276,6 +277,8 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
   }, [showAdmin, isAdmin, adminChecked, closeAdmin]);
 
   const user = profiles[currentUser];
+  // The browser knows the real time zone; the profile gets it when it has none or only a guess.
+  useBrowserTimeZone({ userId: currentUser, profile: bundle?.profile });
   // buildStrengthTrends walks the whole exercise log; keep it off the render
   // path of every unrelated shell update.
   const strengthTrends = useMemo(

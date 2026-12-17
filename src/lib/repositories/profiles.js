@@ -36,6 +36,27 @@ export function createProfilesRepo(supabase) {
     return data
   }
 
+  /**
+   * Record the browser's time zone, only where the profile has none or only a guess. The guard is in
+   * the statement, not in the caller's copy of the row, so a zone the person chose ('user') is never
+   * replaced even by a stale page.
+   * @returns {Promise<{ written: boolean, error: unknown|null }>}
+   */
+  const setBrowserTimeZone = async (userId, timeZone) => {
+    if (!supabase) return { written: false, error: new Error('Supabase not configured') }
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ timezone: timeZone, timezone_source: 'browser' })
+      .eq('id', userId)
+      .or('timezone.is.null,timezone_source.is.null,timezone_source.eq.assumed')
+      .select('id')
+    if (error) {
+      console.error('Error saving the time zone:', error)
+      return { written: false, error }
+    }
+    return { written: Array.isArray(data) && data.length > 0, error: null }
+  }
+
   const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
   const MAX_AVATAR_SIZE = 5 * 1024 * 1024 // 5MB
 
@@ -87,5 +108,5 @@ export function createProfilesRepo(supabase) {
     }
   }
 
-  return { readProfile, getProfile, updateProfile, uploadAvatar }
+  return { readProfile, getProfile, updateProfile, setBrowserTimeZone, uploadAvatar }
 }
