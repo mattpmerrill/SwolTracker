@@ -1,6 +1,5 @@
 node_modules
 mcp/node_modules
-worker
 .vercel
 .env
 .env*.local

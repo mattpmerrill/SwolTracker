@@ -10,7 +10,7 @@ import {
   checkinEventResponseSchema,
 } from './validation';
 
-// The server gives an Update about 15 s to find a worker, so wait a little longer than that.
+// A decision is one round trip of reads and writes on the server; allow it a generous margin.
 const TIMEOUT_MS = 25000;
 // A mark-missed ping must never hold anything up.
 const EVENT_TIMEOUT_MS = 8000;
@@ -44,7 +44,7 @@ function categorize(error, { offer = false } = {}) {
     case 404: return { type: 'not_found', message: FRIENDLY.notFound, mayHaveRun: false };
     case 409: return { type: 'conflict', message: offer ? FRIENDLY.conflictOffer : FRIENDLY.conflict, mayHaveRun: false };
     case 429: return { type: 'rate_limit', message: error.serverMessage || FRIENDLY.rateLimit, mayHaveRun: false };
-    // A 503 after an Update timeout may still have run on the worker: callers re-read Supabase.
+    // A 503 may still have run (the function can be cut off after the write): callers re-read Supabase.
     case 503: return { type: 'offline', message: error.serverMessage || FRIENDLY.offline, mayHaveRun: true };
     case 504: return { type: 'timeout', message: FRIENDLY.timeout, mayHaveRun: true };
     // A 2xx here is a reply we could not read: the action ran, so a re-read is warranted.
@@ -135,7 +135,7 @@ export function answerMissedDay({ offerId, accept }) {
 /**
  * Tell Chad the user marked a day missed. Fire and forget: it never throws and never toasts, because
  * the skip itself already succeeded and this only lets Chad offer to move it.
- * @returns {Promise<boolean>} true when a workflow took the signal
+ * @returns {Promise<boolean>} true when the server ran the check for a user who has check-ins on
  */
 export async function reportDayMissed({ week, day }) {
   try {
@@ -151,7 +151,7 @@ export async function reportDayMissed({ week, day }) {
  * Mark-missed hook-up: tell Chad about a missed day, but only for a user who turned the weekly
  * check-in on. Everyone else would just get a pointless request. Fire and forget: never throws.
  * `db` is passed in so this stays testable without the Supabase client.
- * @returns {Promise<boolean>} true when a workflow took the signal
+ * @returns {Promise<boolean>} true when the server ran the check for a user who has check-ins on
  */
 export async function noteDayMissed({ db, userId, week, day }) {
   try {

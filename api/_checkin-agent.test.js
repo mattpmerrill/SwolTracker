@@ -128,7 +128,7 @@ describe('draftCheckin', () => {
     await expect(draft()).rejects.toBeInstanceOf(DraftOutputError);
   });
 
-  it('lets a provider failure through so the worker can retry', async () => {
+  it('lets a provider failure through so the caller can retry', async () => {
     script = () => { throw new Error('upstream 502'); };
     await expect(draft()).rejects.toThrow(/upstream 502/);
   });

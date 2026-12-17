@@ -1,6 +1,17 @@
 # ADR-006: Chad's weekly check-in runs on Temporal
 
-Status: accepted (2026-10-31); shelved (2026-11-02)
+Status: accepted (2026-10-31); shelved (2026-11-02); **superseded by [ADR-008](ADR-008-checkin-on-cron.md) (2026-12-17)**
+
+## Superseded (2026-12-17)
+
+The Temporal layer described below was removed before it ever ran a real check-in. `worker/`, the
+Temporal client and the payload codec are gone; the operations in `/api/checkin-worker` became a
+helper (`api/_checkin-ops.js`) that `/api/checkin` calls directly, and a cron pass will replace the
+workflow ([ADR-008](ADR-008-checkin-on-cron.md), not built yet). The feature stays shelved. The
+record below is kept as written, so names such as `coachLoopWorkflow`, `CHECKIN_WORKER_SECRET` and
+`shared/temporal-codec.ts` no longer exist. What still holds: the check-in's behaviour (recap, up to
+four proposed changes, approval, reminder, expiry, the missed-day offer), the idempotent operations,
+the metering, the tables of migration 044 and the quiet-hours decision.
 
 ## Shelved (2026-11-02)
 
