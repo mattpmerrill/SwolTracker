@@ -6,6 +6,7 @@ import { useSessionContext, ProgramProvider, WorkoutLogProvider } from './contex
 import { isBootstrapLoadError, shouldShowBootstrapLoading, useAppBootstrap } from './hooks/useAppBootstrap';
 import { useOnboardingActions } from './hooks/useOnboardingActions';
 import { ROUTES } from './lib/routes';
+import { onboardedViaFor, rememberOnboardedVia } from './lib/firstProgram';
 
 import LoginPage from './components/LoginPage';
 import OnboardingRouter from './components/OnboardingRouter';
@@ -23,7 +24,7 @@ export default function SwolTracker() {
   // lead with the right choice. Tied to the user: someone else signing in on this tab starts clean.
   const [finished, setFinished] = useState(null);
   const finishOnboarding = useCallback((via) => {
-    setFinished(authUser && (via === 'agent' || via === 'manual') ? { userId: authUser.id, via } : null);
+    setFinished(rememberOnboardedVia(authUser?.id, via));
     reloadApp();
   }, [authUser, reloadApp]);
 
@@ -93,7 +94,7 @@ export default function SwolTracker() {
                 authUser={authUser}
                 signOut={signOut}
                 bundle={bundle}
-                onboardedVia={finished?.userId === authUser.id ? finished.via : null}
+                onboardedVia={onboardedViaFor(finished, authUser.id)}
               />
             )}
           />

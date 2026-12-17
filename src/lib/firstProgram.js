@@ -76,6 +76,21 @@ export const firstProgramEntry = (actualCurrentWeek) => ({
  */
 export const firstProgramChoices = (source) => (source === 'agent' ? ['agent', 'write'] : ['write', 'agent']);
 
+/**
+ * How a person just finished onboarding, kept by the app across the reload that follows. Tied to the
+ * user id so someone else signing in on the same tab starts clean. Anything but 'agent' or 'manual'
+ * (a click event, undefined) is not a way of finishing.
+ * @returns {{ userId: string, via: 'agent'|'manual' } | null}
+ */
+export function rememberOnboardedVia(userId, via) {
+  return userId && (via === 'agent' || via === 'manual') ? { userId, via } : null;
+}
+
+/** @returns {'agent'|'manual'|null} */
+export function onboardedViaFor(remembered, userId) {
+  return remembered && userId && remembered.userId === userId ? remembered.via : null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Waiting for an agent
 // ---------------------------------------------------------------------------------------------

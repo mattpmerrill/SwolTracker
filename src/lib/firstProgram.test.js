@@ -5,6 +5,8 @@ import {
   dismissalKey,
   firstProgramEntry,
   firstProgramChoices,
+  onboardedViaFor,
+  rememberOnboardedVia,
   readDismissal,
   resolveFirstProgramNeed,
   watchForProgram,
@@ -78,6 +80,24 @@ describe('firstProgramEntry and the choices', () => {
     expect(firstProgramChoices('agent')).toEqual(['agent', 'write']);
     expect(firstProgramChoices('manual')).toEqual(['write', 'agent']);
     expect(firstProgramChoices(null)).toEqual(['write', 'agent']);
+  });
+});
+
+describe('how the person finished onboarding', () => {
+  it('is remembered for the user who finished, as agent or manual', () => {
+    expect(onboardedViaFor(rememberOnboardedVia('u1', 'agent'), 'u1')).toBe('agent');
+    expect(onboardedViaFor(rememberOnboardedVia('u1', 'manual'), 'u1')).toBe('manual');
+  });
+
+  it('is not carried to another user on the same tab', () => {
+    expect(onboardedViaFor(rememberOnboardedVia('u1', 'manual'), 'u2')).toBeNull();
+    expect(onboardedViaFor(null, 'u1')).toBeNull();
+  });
+
+  it('ignores anything that is not a way of finishing (a click event, nothing, a signed-out call)', () => {
+    expect(rememberOnboardedVia('u1', { type: 'click' })).toBeNull();
+    expect(rememberOnboardedVia('u1', undefined)).toBeNull();
+    expect(rememberOnboardedVia(null, 'agent')).toBeNull();
   });
 });
 
