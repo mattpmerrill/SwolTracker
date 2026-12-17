@@ -136,4 +136,51 @@ describe('SKILL.md', () => {
     expect(section).toMatch(/build it in the app/);
     expect(section).toContain('set_program_cycle');
   });
+
+  describe('Start here', () => {
+    const startHere = () => {
+      const { body } = parseFrontmatter(readSkill());
+      const a = body.indexOf('## Start here');
+      expect(a).toBeGreaterThan(-1);
+      return { body, a, section: body.slice(a, body.indexOf('\n## ', a + 5)) };
+    };
+
+    it('comes before Capabilities, so an agent reads it first', () => {
+      const { body, a } = startHere();
+      expect(a).toBeLessThan(body.indexOf('## Capabilities'));
+    });
+
+    it('gives the first three calls in order', () => {
+      const { section } = startHere();
+      const first = section.indexOf('`get_onboarding_status`');
+      const second = section.indexOf('`get_context_bundle`');
+      const third = section.indexOf('`get_todays_workout`');
+      expect(first).toBeGreaterThan(-1);
+      expect(second).toBeGreaterThan(first);
+      expect(third).toBeGreaterThan(second);
+      expect(section).toContain('next_step');
+    });
+
+    it('has an intent table that covers the read-heavy calls', () => {
+      const { section } = startHere();
+      for (const tool of ['get_todays_workout', 'get_weekly_workout', 'get_workout_logs', 'get_recent_sessions', 'get_streak', 'get_program_overview']) {
+        expect(section.slice(section.indexOf('| I want to')), tool).toContain('`' + tool);
+      }
+      expect(section).toMatch(/\| I want to/);
+    });
+
+    it('names only tools that exist', () => {
+      const { section } = startHere();
+      const registered = new Set(buildApp(createMcpMockSupabase() as any).tools.map((t) => t.name));
+      const allowed = new Set(['finish_profile', 'build_first_program', 'next_step', 'weight_lbs', 'gym_id', 'week_number', 'day_name', 'lookback_weeks']);
+      const words = [...section.matchAll(/`([a-z]+(?:_[a-z]+)+)(?:\(|`)/g)].map((m) => m[1]);
+      expect(words.length).toBeGreaterThan(10);
+      for (const w of new Set(words)) expect(registered.has(w) || allowed.has(w), w).toBe(true);
+    });
+
+    it('does not list tool rows in the Tools-section format, which would break the registered-tools count', () => {
+      const { section } = startHere();
+      expect(section).not.toMatch(/^\| `[a-z_]+` \|/m);
+    });
+  });
 });

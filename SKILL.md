@@ -39,6 +39,39 @@ context_keys:
 
 This document tells an AI agent how to drive SwolTracker for the user. If you're a drop-in agent connecting via MCP or the `/api/mcp/context` endpoint, read this first.
 
+## Start here
+
+First three calls, in this order, at the start of every conversation:
+
+1. `get_onboarding_status` — read `next_step` and follow it without waiting to be asked: `finish_profile` = interview the user and save the answers; `build_first_program` = propose and save a whole named multi-week program; `none` = carry on. See "Driving onboarding" below.
+2. `get_context_bundle` (or `GET /api/mcp/context`) — current week, today's focus, streak, top maxes, unread coach notes in one call. Call it once per session, not once per message.
+3. `get_todays_workout` — only when the user is training or asks about today. Weights are already resolved.
+
+Tool names are exact and there are no aliases. If a call answers "no tool named ...", use the closest names it lists, or send the MCP `tools/list` request. Weights are in pounds.
+
+| I want to... | Call |
+|---|---|
+| see today's workout | `get_todays_workout` |
+| see another day's workout | `get_todays_workout(week_number, day_name)` |
+| see a whole week | `get_weekly_workout(week_number)` |
+| see the whole program and which named program the current week is in | `get_program_overview` |
+| see what was logged this week or on one day | `get_workout_logs(week_number, day_name)` |
+| see the last few sessions | `get_recent_sessions(limit)` |
+| see the streak | `get_streak` |
+| see totals (sets, weeks active) | `get_stats` |
+| see weeks of history before writing a program | `get_training_history_summary(lookback_weeks)` |
+| see what to lift heavier or lighter | `get_overload_recommendations` |
+| see 1RMs, or one lift's history | `get_maxes`, `get_max_history` |
+| see bodyweight, goals, schedule (there is no weight log) | `get_profile` |
+| see the user's gyms (omit `gym_id` everywhere) | `list_gyms` |
+| read what the user left on the Coach Board | `get_user_messages` |
+| leave a note for the user | `send_coach_message` |
+| log a whole workout | `log_workout_summary` |
+| log one set, or a block score | `log_set`, `log_block_score` |
+| record a new 1RM | `update_max` |
+| save one week, or several weeks and name them | `save_workout_program`; `generate_workout_program` then `set_program_cycle` |
+| catch up on PRs and completions since last time | `get_pending_events` |
+
 ## Capabilities
 
 - Check today's prescribed workout (exercises, sets, reps, target weights)
