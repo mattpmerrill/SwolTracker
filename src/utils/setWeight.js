@@ -3,14 +3,30 @@ import { calculateWeight, findMaxKey } from './workout';
 // A program does not say "bodyweight" in a field, so the screen has to decide. The rule leans toward
 // showing a weight field: an unknown movement that gets a field the lifter ignores costs one line of
 // text, while a loaded lift with no field cannot record the weight that was lifted.
-const BODYWEIGHT_NAME = /\b(pull[- ]?ups?|chin[- ]?ups?|push[- ]?ups?|dips?|planks?|sit[- ]?ups?|crunch(es)?|burpees?|air squats?|jumping jacks?|mountain climbers?|hollow (body )?holds?|l[- ]sits?|handstand|bear crawls?|jump rope|skipping)\b/i;
-const LOADED_NAME = /\b(weighted|loaded|barbell|dumbbell|kettlebell|db|kb)\b/i;
+//
+// A name is bodyweight only when it is clearly an unloaded movement, in two steps:
+//  1. A load word anywhere in the name wins (belt, cable, machine, band, weighted, dumbbell, vest,
+//     sled, assisted, a number of lbs or kg ...). "Cable Crunch" and "Dip Belt" are loaded.
+//  2. Otherwise the name has to END with a bodyweight movement. The movement is the last word
+//     because a qualifier before it is fine ("Diamond Push-Ups", "Ring Dips", "Side Plank") while
+//     a lift after it makes a different, loaded exercise ("Plank Row", "Push-Up to Row").
+// Anything else, including every name this does not know, gets a field.
+const LOAD_WORD = /\b(weighted|loaded|assisted|belt|cable|machine|bands?|banded|barbell|dumbbells?|kettlebells?|db|kb|plates?|vest|sled|landmine|smith)\b|\d\s*(lbs?|kgs?)\b/;
+const BODYWEIGHT_MOVEMENT = /\b(pull ?ups?|chin ?ups?|push ?ups?|dips?|planks?|sit ?ups?|crunch(es)?|burpees?|air squats?|jumping jacks?|mountain climbers?|hollow (body )?holds?|l ?sits?|handstand holds?|bear crawls?|jump rope|skipping)$/;
 const BODYWEIGHT_NOTE = /\b(bodyweight|body weight|bw|no weight|unweighted)\b/i;
 
 const positiveNumber = (value) => {
   const n = typeof value === 'string' ? Number(value) : value;
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
 };
+
+// Lower case, hyphens and underscores as spaces, a "(...)" aside dropped, spacing collapsed.
+const normalizeName = (name) => String(name ?? '')
+  .toLowerCase()
+  .replace(/\([^)]*\)/g, ' ')
+  .replace(/[-_]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
 
 /**
  * The load a set row prescribes, or null when nothing does.
@@ -42,9 +58,9 @@ export function isBodyweightMovement(exercise) {
   if (!exercise) return false;
   const hasPercentage = (exercise.percentages || []).some((p) => positiveNumber(p) != null);
   if (hasPercentage || positiveNumber(exercise.weight_lbs) != null) return false;
-  const name = String(exercise.name ?? '');
-  if (LOADED_NAME.test(name)) return false;
-  return BODYWEIGHT_NAME.test(name) || BODYWEIGHT_NOTE.test(String(exercise.note ?? ''));
+  const name = normalizeName(exercise.name);
+  if (LOAD_WORD.test(name)) return false;
+  return BODYWEIGHT_MOVEMENT.test(name) || BODYWEIGHT_NOTE.test(String(exercise.note ?? ''));
 }
 
 /**

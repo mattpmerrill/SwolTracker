@@ -73,6 +73,43 @@ describe('isBodyweightMovement', () => {
     }
   });
 
+  const LOADED_OR_UNKNOWN = [
+    'Dip Belt Squat', 'Dip Belt', 'Belt Squat', 'Plank Row', 'Renegade Row', 'Cable Crunch',
+    'Machine Crunch', 'Weighted Dips', 'Weighted Pull-Ups', 'Dumbbell Pullover', 'Push Press',
+    'Push-Up to Row', 'Goblet Squat', 'Lat Pulldown', 'Face Pull', 'Hip Thrust', 'Banded Pull-Apart',
+    'Landmine Press', 'Sled Push', 'Farmer Carry',
+  ];
+  const BODYWEIGHT = [
+    'Pull-Ups', 'Pull Up', 'Chin-Ups', 'Push-Ups', 'Diamond Push-Ups', 'Dips', 'Ring Dips', 'Plank',
+    'Side Plank', 'Sit-Ups', 'Crunches', 'Bicycle Crunches', 'Burpees', 'Air Squats',
+    'Mountain Climbers', 'Hollow Hold', 'L-Sit', 'Handstand Push-Up', 'Jump Rope',
+  ];
+
+  it.each(LOADED_OR_UNKNOWN)('shows a weight field on %s', (name) => {
+    expect(isBodyweightMovement({ name })).toBe(false);
+  });
+
+  it.each(BODYWEIGHT)('shows no weight field on %s', (name) => {
+    expect(isBodyweightMovement({ name })).toBe(true);
+  });
+
+  it('ignores case, hyphens, spacing and a trailing parenthetical when reading the name', () => {
+    expect(isBodyweightMovement({ name: '  PULL-UPS (3 sec lower) ' })).toBe(true);
+    expect(isBodyweightMovement({ name: 'Cable  Crunch (heavy)' })).toBe(false);
+  });
+
+  it('shows a field for an assisted lift or a name that gives a load', () => {
+    expect(isBodyweightMovement({ name: 'Assisted Pull-Ups' })).toBe(false);
+    expect(isBodyweightMovement({ name: 'Plank with 25 lb plate' })).toBe(false);
+    expect(isBodyweightMovement({ name: 'Dips +45lb' })).toBe(false);
+  });
+
+  it('lets a note that says bodyweight / BW / no weight make an unknown lift bodyweight', () => {
+    for (const note of ['Bodyweight, slow tempo', 'BW only', 'no weight needed']) {
+      expect(isBodyweightMovement({ name: 'Reverse Lunge', note })).toBe(true);
+    }
+  });
+
   it('treats a loaded or unknown movement as loaded', () => {
     expect(isBodyweightMovement({ name: 'Goblet Squat' })).toBe(false);
     expect(isBodyweightMovement({ name: 'Dumbbell Row' })).toBe(false);
