@@ -219,6 +219,48 @@ describe('the outline prompt', () => {
     expect(prompt).toContain('There is no previous program')
   })
 
+  describe('a first program (no previous program)', () => {
+    const first = makeContext({ previousProgram: null })
+    const outline = makeOutline(4)
+    const asked = makeBrief({ goal: undefined })
+    const userPrompts = () => [
+      buildOutlinePrompt(asked, first).userPrompt,
+      buildWeekPrompt({ brief: asked, context: first, outline, weekIndex: 0 }).userPrompt,
+      buildWeekPrompt({ brief: asked, context: first, outline, weekIndex: 1, templateWeek: makeWeek() }).userPrompt,
+    ]
+
+    it('never tells the model to BUILD ON a program that does not exist', () => {
+      for (const prompt of userPrompts()) {
+        expect(prompt).not.toContain('BUILD ON')
+        expect(prompt).not.toContain('heavier than the previous program ended')
+      }
+    })
+
+    it('says plainly that this is the first program', () => {
+      for (const prompt of userPrompts()) expect(prompt).toContain('FIRST PROGRAM')
+    })
+
+    it('does not point at a previous program except to say there is none', () => {
+      for (const prompt of userPrompts()) {
+        const rest = prompt
+          .replace('## PREVIOUS PROGRAM', '')
+          .replace('There is no previous program, so pick the best exercises for the goal.', '')
+          .replace('None. The lifter has no earlier program on record, so there is nothing to vary from.', '')
+        expect(rest).not.toMatch(/previous program/i)
+      }
+    })
+
+    it('still builds on the previous program when there is one', () => {
+      expect(buildOutlinePrompt(makeBrief(), context).userPrompt).toContain('BUILD ON the previous program')
+      expect(buildOutlinePrompt(makeBrief(), context).userPrompt).not.toContain('FIRST PROGRAM')
+    })
+
+    it('a previous program with no weeks on record still counts as a previous program', () => {
+      const named = makeContext({ previousProgram: { name: 'Old Block', goal: 'x', weeks: [] } })
+      expect(buildOutlinePrompt(makeBrief(), named).userPrompt).toContain('BUILD ON the previous program')
+    })
+  })
+
   it('makes week 1 the deload for deload_first', () => {
     const prompt = text(buildOutlinePrompt(makeBrief({ direction: 'deload_first' }), context))
     expect(prompt).toContain('Week 1 is a deload week')

@@ -413,8 +413,16 @@ const DIRECTION_TEXT = {
     `DELOAD FIRST. Week 1 is a deload week (loads about 55-65% of 1RM, about a third fewer sets, nothing close to failure), then the program proper starts in week 2, heavier than the previous program ended. Goal: ${goal}.`,
 }
 
+// With no previous program there is nothing to build on: telling the model to would make it invent one.
+const FIRST_PROGRAM_TEXT = (goal) =>
+  `FIRST PROGRAM. The lifter has no earlier program: this is the first one you write for them. Goal: ${goal}. Start at loads they can recover from and set a base to build on later; choose the best exercises for the goal.`
+
+/** True when the lifter has a previous program on record (a named one counts even if its weeks are not in memory). */
+const hasPreviousProgram = (context) => Boolean(context.previousProgram)
+
 function directionLine(brief, context) {
   const goal = resolveGoal(brief, context)
+  if (brief.direction === 'build_on' && !hasPreviousProgram(context)) return FIRST_PROGRAM_TEXT(goal)
   return (DIRECTION_TEXT[brief.direction] ?? DIRECTION_TEXT.build_on)(goal)
 }
 
@@ -510,7 +518,7 @@ function compactWeek(week) {
   }).join('\n')
 }
 
-function outlineBlock(outline, weekIndex) {
+function outlineBlock(outline, weekIndex, hasPrevious) {
   const split =
     outline.split.length > 0
       ? outline.split.map((entry) => `${entry.day}: ${entry.focus}`).join('; ')
@@ -523,7 +531,7 @@ function outlineBlock(outline, weekIndex) {
   const accessories =
     outline.accessories.length > 0
       ? outline.accessories.join('; ')
-      : 'not fixed; choose them, mostly exercises that are not in the previous program'
+      : `not fixed; choose them${hasPrevious ? ', mostly exercises that are not in the previous program' : ''}`
   return `Program: ${outline.name} (goal: ${outline.goal})\nWeekly split: ${split}\nWeeks (the marked one is this request):\n${weeks.join('\n')}\nAccessory exercises chosen for the program: ${accessories}`
 }
 
@@ -557,9 +565,9 @@ export function buildWeekPrompt({ brief, context, outline, weekIndex, templateWe
 
   const parts = [
     `Write week ${weekIndex + 1} of ${brief.weekCount}.`,
-    `## THE PLAN\n${outlineBlock(outline, weekIndex)}`,
+    `## THE PLAN\n${outlineBlock(outline, weekIndex, hasPreviousProgram(context))}`,
     lifterBlock(brief, context),
-    `## THIS WEEK\n${trainingRule}\nTheme: ${row.theme}. Main-lift loading: ${row.loading}.${row.deload ? ' This is the deload week: fewer sets, lighter loads, no failure.' : ''}${row.notes ? ` ${row.notes}` : ''}\nTake the accessory exercises from the plan above. Do not swap in exercises from the previous program.`,
+    `## THIS WEEK\n${trainingRule}\nTheme: ${row.theme}. Main-lift loading: ${row.loading}.${row.deload ? ' This is the deload week: fewer sets, lighter loads, no failure.' : ''}${row.notes ? ` ${row.notes}` : ''}\nTake the accessory exercises from the plan above.${hasPreviousProgram(context) ? ' Do not swap in exercises from the previous program.' : ''}`,
   ]
 
   if (templateWeek) {
