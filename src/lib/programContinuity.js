@@ -21,13 +21,6 @@ export function isInsideProgram(cyclesLoaded, cyclePosition) {
   return cyclePosition?.status === 'active' || cyclePosition?.status === 'final_week';
 }
 
-/** First week number with no saved program (1-based). */
-export function getNextUnprogrammedWeek(workoutProgram = {}) {
-  let nextWeek = 1;
-  while (workoutProgram[nextWeek]) nextWeek += 1;
-  return nextWeek;
-}
-
 /**
  * Training days in a week program (non-empty, non-rest).
  * @returns {string[]} day names

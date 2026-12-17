@@ -10,12 +10,6 @@ export function resolveMaxKey(exerciseName, maxes = {}) {
   return key && maxes[key] != null ? key : null;
 }
 
-/** Current recorded 1RM for an exercise from the maxes map, or null. */
-export function resolveCurrentMax(exerciseName, maxes = {}) {
-  const key = resolveMaxKey(exerciseName, maxes);
-  return key ? maxes[key] : null;
-}
-
 /**
  * Per-lift strength trend from the loaded exercise log.
  * Only lifts that have a recorded 1RM are tracked (grouped under the max's

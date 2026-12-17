@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { epleyE1RM, roundToNearestFive, isEstimatedPr, PR_MIN_MARGIN, resolveCurrentMax, resolveMaxKey, buildStrengthTrends } from './e1rm';
+import { epleyE1RM, roundToNearestFive, isEstimatedPr, PR_MIN_MARGIN, resolveMaxKey, buildStrengthTrends } from './e1rm';
 
 describe('epleyE1RM', () => {
   it('estimates a standard strength set', () => {
@@ -85,24 +85,6 @@ describe('isEstimatedPr', () => {
 
   it('exposes a 1.10 margin constant', () => {
     expect(PR_MIN_MARGIN).toBeCloseTo(1.1, 5);
-  });
-});
-
-describe('resolveCurrentMax', () => {
-  it('returns the exact max for a canonical name', () => {
-    expect(resolveCurrentMax('Barbell Bench Press', { 'Barbell Bench Press': 240 })).toBe(240);
-  });
-
-  it('fuzzy-matches a shorthand name', () => {
-    expect(resolveCurrentMax('bench press', { 'Barbell Bench Press': 240 })).toBe(240);
-  });
-
-  it('returns null when a mapping has no recorded max', () => {
-    expect(resolveCurrentMax('Power Clean', { 'Push Press': 150 })).toBeNull();
-  });
-
-  it('returns null when there is no max at all', () => {
-    expect(resolveCurrentMax('Plank', {})).toBeNull();
   });
 });
 

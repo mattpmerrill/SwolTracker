@@ -1,10 +1,5 @@
 import { getRestSeconds } from './restCue';
 
-/** True when this set has no prescribed/logged load and is not a %1RM row. */
-export function isBodyweightLoad({ prescribedWeight, percentage, weightOverride } = {}) {
-  return prescribedWeight == null && weightOverride == null && !percentage;
-}
-
 export function isAmrapPrescription(reps) {
   return /amrap|to failure|\bfailure\b/i.test(String(reps ?? ''));
 }
