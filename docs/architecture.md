@@ -741,7 +741,10 @@ only the leader can write that program (`save_workout_program` would write the m
 unfollowed gym and `set_program_cycle` refuses a follower); `build_first_program` once onboarding is
 done and the user's own primary gym has no `workout_programs` week; `none` otherwise. `has_program`
 (does the followed program have any week), `follows_leader` and a one-sentence `next_step_hint`
-come with it, and `complete_onboarding` returns the same fields.
+come with it, and `complete_onboarding` returns the same fields. Every hint is fixed text in
+`NEXT_STEP_HINTS`: nothing another user typed (the leader's gym name, for one) is ever put into the
+sentence an agent is told to follow, and the follower's result does not carry the leader gym's name
+(`list_gyms` is where an agent reads gyms).
 A failed leader lookup (`resolveLeaderProgramGymChecked`, which separates a miss from an error;
 `resolveLeaderProgramGym` keeps the old null-on-error answer for its other callers) or a failed week
 lookup is never read as "no program": `get_onboarding_status` returns a failure, and
