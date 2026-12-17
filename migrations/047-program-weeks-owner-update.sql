@@ -1,8 +1,8 @@
 -- 047: let the owner of a gym UPDATE that gym's program weeks (public.workout_programs).
 --
--- NOT APPLIED. This file is the source of truth only. Do not run it against a shared, remote or
--- production database from an agent session. Applying it to production needs Matt's OK. It is safe
--- to apply before or after any code deploy: it only adds the permission the code already assumes.
+-- Applied to production by the maintainer after a proof on a throwaway database and an independent
+-- review; never from a worker session. It is safe to apply before or after any code deploy: it only
+-- adds the permission the code already assumes.
 --
 -- Why: workout_programs has INSERT and SELECT policies for the browser and no UPDATE policy (read
 -- from the production policy list on 2026-12-17). Row-level security refuses an UPDATE that no
