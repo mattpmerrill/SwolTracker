@@ -8,12 +8,6 @@ dist
 !vendor/**/dist
 !vendor/**/dist/**
 
-# Mobile (Expo)
-mobile/.expo/
-mobile/dist/
-mobile/ios/
-mobile/android/
-mobile/web-build/
 mcp/.env
 .env.production
 personalvault

@@ -109,8 +109,8 @@ See [docs/architecture.md](docs/architecture.md) and the decision records:
 [LLM proxy](docs/decisions/ADR-002-llm-calls-through-api-llm.md),
 [repositories](docs/decisions/ADR-003-repositories-as-data-access-layer.md),
 [web first, iOS paused](docs/decisions/ADR-004-web-first-ios-paused.md).
-Current state and known gaps: [docs/status.md](docs/status.md). An Expo iOS app in `mobile/` is
-paused.
+Current state and known gaps: [docs/status.md](docs/status.md). The old Expo iOS app was removed
+(archived in the `swoltracker-ios` repository).
 
 ## Local setup
 

@@ -17,7 +17,7 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
 | Database | `migrations/` | Numbered SQL files, `001` to `046`. This folder is the source of truth for schema intent. `supabase/migrations/` is a stale 7-file CLI subset; do not `supabase db push` from it. The root `*.sql` files are historical dumps. |
 
-`mobile/` (an Expo iOS app) is paused and out of scope. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
+The old Expo iOS app (`mobile/`) was removed on 2026-12-17; an archived copy lives in the `swoltracker-ios` repository. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
 
 ## Web code layers
 

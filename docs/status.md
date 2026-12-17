@@ -2,6 +2,12 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Lean repo cleanup (2026-12-17, branch chore/lean-repo; not merged, nothing pushed).** Removed
+things nobody used, so the repository is smaller. Everything stays in git history.
+- **The paused Expo iOS app.** `mobile/` and `iOS-MIGRATION-PLAN.md` are gone, with their lint,
+  test, ignore and doc references. A copy is archived in the `swoltracker-ios` repository, and a
+  future iOS app starts fresh (note added to ADR-004).
+
 **A front door to the whole-program builder (2026-11-29, branch feat/p3-plan-program-entry, task
 P3-FRONTDOOR; not merged, nothing pushed).** A gym owner whose agent writes one week at a time had no
 direct way to plan a whole program, and the builder compared against a program that ended long ago.
@@ -494,8 +500,7 @@ use it (see the README). Do not put real people's data in it.
 - The rules are in [AGENTS.md](../AGENTS.md); the layout is in [architecture.md](architecture.md).
 - Older plan docs stay as history and are partly stale: `docs/WEB-ARCHITECTURE-AND-GAME-PLAN.md`
   (the July to September 2026 review, slice log and changelog; the most useful one),
-  `AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, `SECURITY-REVIEW-2026-04.md` and
-  `iOS-MIGRATION-PLAN.md`.
+  `AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, and `SECURITY-REVIEW-2026-04.md`.
 
 ## Running it locally
 
@@ -613,10 +618,10 @@ of AGENTS.md.
   `make_gif.py`, the root SQL dumps (`swoltracker-schema.sql`, `onboarding-schema.sql`,
   `buddy-system-schema.sql`), the stale `supabase/migrations/` subset, and `migrations/archive/`.
 - Root-level plan docs (`AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, `SECURITY-REVIEW-2026-04.md`,
-  `iOS-MIGRATION-PLAN.md`, `SKILL.md`) crowd the root. `SKILL.md` must stay where it is unless
+  `SKILL.md`) crowd the root. `SKILL.md` must stay where it is unless
   `vercel.json` and the skill loader change with it.
 
 **Paused**
 
-- `mobile/` (Expo iOS app) is paused, excluded from lint, tests and deploys. See
-  [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
+- Nothing is paused in the repository now. The Expo iOS app (`mobile/`) was removed on 2026-12-17;
+  see [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
