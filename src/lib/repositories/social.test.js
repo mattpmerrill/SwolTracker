@@ -16,6 +16,34 @@ describe('socialRepo', () => {
     expect(buddies).toEqual([{ buddy_id: 'b1', name: 'Alex' }]);
   });
 
+  describe('getGroupRole', () => {
+    const NONE = { role: 'independent', leader_id: null, leader_name: null, leader_avatar: null, leader_avatar_url: null, member_count: 0, group_name: null };
+
+    it('says the role is known when the rpc answers', async () => {
+      const sb = createMockSupabase();
+      sb.respond('rpc.get_group_role', { data: [{ role: 'member', leader_id: 'l1', group_name: 'G' }], error: null });
+      const result = await createSocialRepo(sb, deps()).getGroupRole('u1');
+      expect(result).toMatchObject({ role: 'member', leader_id: 'l1', roleKnown: true });
+    });
+
+    it('an answer with no row is a known independent', async () => {
+      const sb = createMockSupabase();
+      sb.respond('rpc.get_group_role', { data: [], error: null });
+      expect(await createSocialRepo(sb, deps()).getGroupRole('u1')).toEqual({ ...NONE, roleKnown: true });
+    });
+
+    it('an rpc error still reads as independent, and says the role is not known', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const sb = createMockSupabase();
+      sb.respond('rpc.get_group_role', { data: null, error: { message: 'boom' } });
+      expect(await createSocialRepo(sb, deps()).getGroupRole('u1')).toEqual({ ...NONE, roleKnown: false });
+    });
+
+    it('with no client the role is not known either', async () => {
+      expect(await createSocialRepo(null, deps()).getGroupRole('u1')).toEqual({ ...NONE, roleKnown: false });
+    });
+  });
+
   it('sendBuddyRequest inserts and returns the row', async () => {
     const sb = createMockSupabase();
     sb.respond('buddy_requests', 'single', {

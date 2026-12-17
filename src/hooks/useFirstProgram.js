@@ -44,6 +44,7 @@ export function useFirstProgram({
     onboarded: Boolean(bundle),
     ownsGym: Boolean(bundle?.gymId) && bundle?.gymRole === 'owner',
     groupRole: bundle?.groupRole ?? 'independent',
+    groupRoleKnown: bundle?.groupRoleKnown === true,
     hasProgramWeeks,
     dismissed,
   });

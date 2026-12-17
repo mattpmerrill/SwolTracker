@@ -14,7 +14,7 @@ import {
 } from './firstProgram';
 
 const { YES, NO, UNKNOWN } = FIRST_PROGRAM_NEED;
-const base = { onboarded: true, ownsGym: true, groupRole: 'independent', hasProgramWeeks: false, dismissed: false };
+const base = { onboarded: true, ownsGym: true, groupRole: 'independent', groupRoleKnown: true, hasProgramWeeks: false, dismissed: false };
 
 describe('resolveFirstProgramNeed', () => {
   it('needs a first program: onboarded, owns the gym, no program week, not dismissed', () => {
@@ -50,6 +50,25 @@ function fakeStorage(initial = {}) {
   const data = { ...initial };
   return { data, getItem: (key) => (key in data ? data[key] : null), setItem: (key, value) => { data[key] = String(value); } };
 }
+
+describe('resolveFirstProgramNeed: a group role that could not be read', () => {
+  it('is unknown, whatever the gym says, when the role read failed', () => {
+    expect(resolveFirstProgramNeed({ ...base, groupRoleKnown: false })).toBe(UNKNOWN);
+    expect(resolveFirstProgramNeed({ ...base, groupRoleKnown: false, hasProgramWeeks: false, dismissed: false })).toBe(UNKNOWN);
+    expect(resolveFirstProgramNeed({ ...base, groupRoleKnown: false, hasProgramWeeks: true })).toBe(UNKNOWN);
+  });
+
+  it('a role read that did not say it worked is not known', () => {
+    const { groupRoleKnown, ...withoutFlag } = base;
+    expect(groupRoleKnown).toBe(true);
+    expect(resolveFirstProgramNeed(withoutFlag)).toBe(UNKNOWN);
+  });
+
+  it('someone who is not onboarded or owns no gym is still a plain no', () => {
+    expect(resolveFirstProgramNeed({ ...base, groupRoleKnown: false, onboarded: false })).toBe(NO);
+    expect(resolveFirstProgramNeed({ ...base, groupRoleKnown: false, ownsGym: false })).toBe(NO);
+  });
+});
 
 describe('dismissal on this device', () => {
   it('is remembered per user id', () => {

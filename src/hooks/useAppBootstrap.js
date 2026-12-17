@@ -249,6 +249,8 @@ async function loadUserBundle(authUser) {
     userId,
     profile: mergedProfile,
     groupRole: groupRoleData.role,
+    /** False when the group role could not be read: it then says 'independent' only as a default. */
+    groupRoleKnown: groupRoleData.roleKnown === true,
     groupName: groupRoleData.group_name || '',
     groupLeader,
     groupMembers,

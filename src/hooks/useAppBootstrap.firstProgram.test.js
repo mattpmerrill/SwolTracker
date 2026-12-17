@@ -7,18 +7,19 @@ const db = vi.hoisted(() => ({}));
 vi.mock('../lib/supabase', () => ({ db }));
 
 import { useAppBootstrap } from './useAppBootstrap';
+import { FIRST_PROGRAM_NEED, resolveFirstProgramNeed } from '../lib/firstProgram';
 
 const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 const authUser = { id: 'u1', email: 'a@x.com', user_metadata: {} };
 
 // What the bundle must say about the program, so the app can tell "no program" from "could not look".
-function installDb({ role = 'independent', gyms = [{ id: 'g-own', role: 'owner' }], programs = {}, hasProgramWeeks = false } = {}) {
+function installDb({ role = 'independent', roleKnown = true, gyms = [{ id: 'g-own', role: 'owner' }], programs = {}, hasProgramWeeks = false } = {}) {
   Object.assign(db, {
     readProfile: vi.fn().mockResolvedValue({ profile: { onboarding_completed: true, program_start_date: '2026-09-07' }, error: null }),
     getBuddies: vi.fn().mockResolvedValue([]),
     getReceivedRequests: vi.fn().mockResolvedValue([]),
     getSentRequests: vi.fn().mockResolvedValue([]),
-    getGroupRole: vi.fn().mockResolvedValue({ role, leader_id: role === 'member' ? 'leader' : null }),
+    getGroupRole: vi.fn().mockResolvedValue({ role, roleKnown, leader_id: role === 'member' ? 'leader' : null }),
     getGroupMembers: vi.fn().mockResolvedValue([]),
     getLeaderGymId: vi.fn().mockResolvedValue(role === 'member' ? 'g-leader' : null),
     getUserMaxes: vi.fn().mockResolvedValue({}),
@@ -89,5 +90,30 @@ describe('app bootstrap and the first program', () => {
     expect(bundle.hasProgramWeeks).toBeNull();
     expect(bundle.gymRole).toBeNull();
     expect(db.hasProgramWeeks).not.toHaveBeenCalled();
+  });
+
+  it('says the group role is known when the read worked', async () => {
+    installDb({ role: 'member', hasProgramWeeks: true });
+    expect((await loadBundle()).bundle.groupRoleKnown).toBe(true);
+  });
+
+  it('a failed group role read says so, and the first-program need is unknown, not yes', async () => {
+    // What the repository answers for an RPC error: independent, flagged as not known. The member's
+    // own gym has no weeks, which on its own would be a "yes".
+    installDb({ role: 'independent', roleKnown: false, hasProgramWeeks: false });
+    const { bundle, loadError } = await loadBundle();
+    expect(loadError).toBeNull();
+    expect(bundle.groupRole).toBe('independent');
+    expect(bundle.groupRoleKnown).toBe(false);
+    expect(bundle.hasProgramWeeks).toBe(false);
+    const need = resolveFirstProgramNeed({
+      onboarded: true,
+      ownsGym: Boolean(bundle.gymId) && bundle.gymRole === 'owner',
+      groupRole: bundle.groupRole,
+      groupRoleKnown: bundle.groupRoleKnown,
+      hasProgramWeeks: bundle.hasProgramWeeks,
+      dismissed: false,
+    });
+    expect(need).toBe(FIRST_PROGRAM_NEED.UNKNOWN);
   });
 });

@@ -16,14 +16,19 @@ const FIRST_PROGRAM_WEEKS = 4;
  * the gym has no program week at all, and they have not dismissed the prompt on this device. A group
  * member counts as having a program (the leader's) and never sees a builder.
  *
+ * `groupRoleKnown` is true only when the group role was actually read. A failed read looks like
+ * "not in a group", and a member would be offered a program for a gym they do not follow, so that
+ * answers 'unknown' ahead of anything else.
+ *
  * `hasProgramWeeks` is true, false, or null when the read failed. A failed read answers 'unknown':
  * showing nothing is the safe side of a prompt, and a wrong 'yes' would offer a second program to
  * someone who has one.
- * @param {{ onboarded: boolean, ownsGym: boolean, groupRole: string, hasProgramWeeks: boolean|null|undefined, dismissed: boolean }} facts
+ * @param {{ onboarded: boolean, ownsGym: boolean, groupRole: string, groupRoleKnown: boolean, hasProgramWeeks: boolean|null|undefined, dismissed: boolean }} facts
  * @returns {'yes'|'no'|'unknown'}
  */
-export function resolveFirstProgramNeed({ onboarded, ownsGym, groupRole, hasProgramWeeks, dismissed }) {
+export function resolveFirstProgramNeed({ onboarded, ownsGym, groupRole, groupRoleKnown, hasProgramWeeks, dismissed }) {
   if (!onboarded || !ownsGym) return FIRST_PROGRAM_NEED.NO;
+  if (groupRoleKnown !== true) return FIRST_PROGRAM_NEED.UNKNOWN;
   if (groupRole === 'member') return FIRST_PROGRAM_NEED.NO;
   if (hasProgramWeeks === true) return FIRST_PROGRAM_NEED.NO;
   if (hasProgramWeeks !== false) return FIRST_PROGRAM_NEED.UNKNOWN;

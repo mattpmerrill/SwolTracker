@@ -13,7 +13,7 @@ vi.mock('../lib/reloadProgram', () => ({ reloadProgram: mocks.reloadProgram }));
 import { useFirstProgram } from './useFirstProgram';
 import { dismissalKey } from '../lib/firstProgram';
 
-const OWNER_BUNDLE = { gymId: 'g1', gymRole: 'owner', groupRole: 'independent', hasProgramWeeks: false };
+const OWNER_BUNDLE = { gymId: 'g1', gymRole: 'owner', groupRole: 'independent', groupRoleKnown: true, hasProgramWeeks: false };
 const storage = new Map();
 
 function mount(overrides = {}) {
@@ -64,6 +64,11 @@ describe('useFirstProgram: who is shown the screen', () => {
 
   it('never a group member, who follows the leader\'s program', () => {
     expect(mount({ bundle: { ...OWNER_BUNDLE, groupRole: 'member' } }).view.result.current.show).toBe(false);
+  });
+
+  it('nobody whose group role could not be read: they may follow a leader\'s program', () => {
+    expect(mount({ bundle: { ...OWNER_BUNDLE, groupRoleKnown: false } }).view.result.current.show).toBe(false);
+    expect(mount({ bundle: { ...OWNER_BUNDLE, groupRoleKnown: undefined } }).view.result.current.show).toBe(false);
   });
 
   it('not someone who is no owner of their gym, or has none', () => {
