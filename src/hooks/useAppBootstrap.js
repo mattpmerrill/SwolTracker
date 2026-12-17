@@ -107,7 +107,9 @@ export function useAppBootstrap(authUser) {
 async function loadUserBundle(authUser) {
   const userId = authUser.id;
 
-  const profile = await db.getProfile(userId);
+  // A failed read is not a new user: it throws, which the caller turns into the retry screen.
+  const { profile, error: profileError } = await db.readProfile(userId);
+  if (profileError) throw new Error('Could not read the profile', { cause: profileError });
   if (!profile?.onboarding_completed) {
     return {
       kind: 'onboarding',
