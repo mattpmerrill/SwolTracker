@@ -120,6 +120,17 @@ describe('api/mcp.js wiring', () => {
     await client.close();
   });
 
+  it('a JSON-RPC batch body skips the did-you-mean reply and gets the SDK plain not-found (pinned, not wanted)', async () => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_workouts', arguments: {} } }]),
+    });
+    const raw = await res.text();
+    expect(raw).not.toContain('did_you_mean');
+    expect(raw).toMatch(/not found/i);
+  });
+
   it('still runs a real tool normally', async () => {
     const client = await connect();
     const res = await client.callTool({ name: 'list_canonical_exercises', arguments: {} });

@@ -123,7 +123,9 @@ agent (Claude Desktop, Hermes, OpenClaw, any MCP client)
           error code only, no user data): availability beats counting for tools that cost nothing
        3. tools/call only: a name that is not one of the 45 tools is answered here with a typed
           not_found error and up to 3 closest real tool names (did_you_mean; a table of names
-          agents really guessed, then token overlap); nothing runs. Otherwise per-tool limit, then
+          agents really guessed, then token overlap); nothing runs. A JSON-RPC batch body (an
+          array) skips this short circuit and gets the SDK's plain not-found error; the official
+          client sends single objects. Otherwise per-tool limit, then
           per-category limit (query and meta 500/h,
           action and edit 100/h; save_workout_program and generate_workout_program 20/h,
           rebuild_week_for_constraints 10/h, bulk_log_workout 30/h, send_coach_message 50/h,
