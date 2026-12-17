@@ -96,14 +96,17 @@ Pure rules, with tests, keep the components thin:
 - `src/utils/setWeight.js` decides each set row's weight column. `resolvePrescribedWeight` is the
   percentage of the recorded max when there is one, else the program's own `weight_lbs`, else (no
   percentages) the recorded max. `setWeightFieldState` returns `weight` (a number to tap), `blank`
-  (reads "Add weight", tappable, logs `actual_weight`) or `none` (a bodyweight row that shows a hint).
+  (reads "Add weight", tappable, logs `actual_weight`) or `none` (a bodyweight row that shows a hint
+  and a quiet "+ weight" button, `canAddWeight`, that opens the same weight editor).
   A percentage row with no max also offers "+ Add Max", which opens the add-lift modal in place
   (`useMaxesActions.openQuickAddMax` no longer switches tabs). `isBodyweightMovement` leans toward
   showing a field: a movement is bodyweight only by name or by a note that says so, never by history
   (a tap on a blank row logs a set with no weight, and that must not remove the field next time). A load
-  word anywhere in the name (belt, cable, machine, band, weighted, dumbbell, assisted ...) means loaded,
-  and otherwise the name has to end with the bodyweight movement, so "Ring Dips" has no field but
-  "Plank Row" and "Cable Crunch" do. `logSet` stores `actual_weight ?? prescribed_weight`, so a typed 0
+  word anywhere in the name, a "(...)" aside included (belt, cable, rope, machine, band, weighted,
+  dumbbell, vest, assisted, "25 lb" ...) means loaded, and otherwise the name has to end with the bodyweight movement, so "Ring Dips" has no field but
+  "Plank Row", "Cable Crunch" and "Pull-Ups (25 lb)" do. The name rule only chooses the default look of a
+  row; it never decides whether a weight can be recorded, so every row, bodyweight ones included, can take
+  a weight (once entered it is a normal weight row, cascades to later sets and logs `actual_weight`). `logSet` stores `actual_weight ?? prescribed_weight`, so a typed 0
   stays 0; a logged blank row reads "No weight" and can be unticked, filled in and ticked again. `mergeNewMaxes` lets a max recorded mid-session in without
   re-prescribing sets that are not done.
 - `src/utils/workoutEmptyState.js` decides the body of the screen. A day missing from a saved week is a
