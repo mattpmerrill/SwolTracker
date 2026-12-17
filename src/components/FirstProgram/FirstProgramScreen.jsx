@@ -54,8 +54,8 @@ function Waiting({ checking, failed, onCheckNow, onBack, onWrite, onLater, headi
     <>
       <h1 ref={headingRef} tabIndex={-1} className={`${SCREEN_HEADING} text-2xl`}>Waiting for your agent</h1>
       <p className="mt-2 text-base text-zinc-300">
-        Ask your agent to write and save your first program. This page checks every 20 seconds, and when you come back to it,
-        and it closes by itself when the program is there.
+        Ask your agent to write and save your first program. This page checks every 20 seconds and whenever you come back
+        to it, and it closes by itself once the program is there.
       </p>
       <p className="mt-2 text-sm text-zinc-400">
         No agent connected yet? The setup steps are in Settings.
