@@ -36,7 +36,25 @@
 --     SELECT public.check_rate_limit('<user uuid>', 'probe', 3, 1440);  -- service role only
 --   then look at rate_limits.window_start: it is 00:00 UTC of today.
 --
--- PART TWO: search_users (appended below by the second commit)
+-- PART TWO: search_users
+--   Before: the search term was matched as a substring of auth.users.email for every caller. The
+--   function returned the e-mail column only to admins, but any signed-in user could still test
+--   fragments ('gmail', 'jane.d') and learn from the presence of a row who has an account.
+--   After:
+--     * names and display names: case-insensitive substring match, as before (the term is now
+--       matched literally; '%' and '_' no longer act as wildcards, so a term such as '%%' can no
+--       longer list everyone);
+--     * e-mail: matches only when the whole term equals the whole address, case-insensitive, for
+--       non-admins; admins keep substring matching on the e-mail;
+--     * a term shorter than 2 characters (after trimming) returns no rows instead of raising;
+--       a term longer than 50 characters still raises, as in the live body;
+--     * the rate limit (50 per 60 minutes, operation 'user_search'), the auth.uid() guard
+--       (42501 for anon), the exclusion of the caller, LIMIT 20, the return columns, SECURITY
+--       DEFINER, SET search_path = public and the grants (EXECUTE for authenticated, none for
+--       PUBLIC) are the live body of 2026-12-17 (migrations 019, 034).
+--   The returned e-mail column stays admin-only.
+--   How to check: the harness above (tests_04 and tests_05), or as a normal user in the app:
+--   searching part of someone's e-mail returns nothing; the full address returns them.
 --
 -- Idempotent: CREATE OR REPLACE and REVOKE/GRANT; a second run changes nothing.
 
@@ -90,3 +108,65 @@ $function$;
 -- Server side only, as set by migration 039.
 REVOKE EXECUTE ON FUNCTION public.check_rate_limit(uuid, text, integer, integer) FROM anon, authenticated, public;
 GRANT EXECUTE ON FUNCTION public.check_rate_limit(uuid, text, integer, integer) TO service_role;
+
+-- ============================================
+-- 2. search_users: no e-mail probing by fragment
+-- ============================================
+
+CREATE OR REPLACE FUNCTION public.search_users(search_term text)
+ RETURNS TABLE(user_id uuid, name text, email text, avatar text, avatar_url text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_uid uuid;
+  v_allowed boolean;
+  v_term text;
+  v_is_admin boolean;
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  v_term := trim(search_term);
+  -- Too short to be a useful search (and too cheap to enumerate with): nothing, not an error.
+  IF v_term IS NULL OR length(v_term) < 2 THEN
+    RETURN;
+  END IF;
+  IF length(v_term) > 50 THEN
+    RAISE EXCEPTION 'Search term must be between 2 and 50 characters.';
+  END IF;
+
+  SELECT check_rate_limit(v_uid, 'user_search', 50, 60) INTO v_allowed;
+  IF NOT v_allowed THEN
+    RAISE EXCEPTION 'Too many search requests. Please try again later.';
+  END IF;
+
+  v_is_admin := is_admin(v_uid);
+
+  RETURN QUERY
+  SELECT
+    p.id AS user_id,
+    COALESCE(p.display_name, p.name) AS name,
+    CASE WHEN v_is_admin THEN u.email ELSE NULL END AS email,
+    p.avatar,
+    p.avatar_url
+  FROM profiles p
+  JOIN auth.users u ON u.id = p.id
+  WHERE p.id IS DISTINCT FROM v_uid
+    AND (
+      -- names: literal, case-insensitive substring
+      strpos(lower(COALESCE(p.display_name, '')), lower(v_term)) > 0
+      OR strpos(lower(COALESCE(p.name, '')), lower(v_term)) > 0
+      -- e-mail: the whole address for everyone; a fragment only for admins
+      OR lower(u.email) = lower(v_term)
+      OR (v_is_admin AND strpos(lower(COALESCE(u.email, '')), lower(v_term)) > 0)
+    )
+  LIMIT 20;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.search_users(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.search_users(text) TO authenticated;
