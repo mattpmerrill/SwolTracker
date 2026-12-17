@@ -8,8 +8,17 @@ things nobody used, so the repository is smaller. Everything stays in git histor
   `SECURITY-REVIEW-2026-04.md` are removed; read them with `git show 78cac35:<file>`. Code comments and
   old migrations that cite them (for example "SECURITY-REVIEW-2026-04 F-001") are left as written.
 - **The root SQL dumps** (`swoltracker-schema.sql`, `onboarding-schema.sql`, `buddy-system-schema.sql`)
-  are removed too. They were the only in-repo record of the base tables (profiles, gyms, programs, logs,
-  maxes, prompt templates); `git show 78cac35:swoltracker-schema.sql` still has them.
+  are removed too. They were the only in-repo record of objects that no numbered migration creates,
+  and each is still readable with `git show 78cac35:<file>`:
+  - `swoltracker-schema.sql`: tables `profiles`, `gyms`, `gym_members`, `gym_equipment`, `exercises`,
+    `workout_programs`, `workout_logs`, `user_maxes`; views `current_user_maxes`, `max_progress`,
+    `user_workout_stats`; functions `add_default_equipment`, `handle_new_user`.
+  - `onboarding-schema.sql`: table `prompt_templates` and function `get_prompt_template` (its
+    `get_llm_api_key` and `save_llm_api_key` are dropped by `migrations/001`).
+  - `buddy-system-schema.sql`: table `buddy_requests`.
+
+  The dumps were 46 migrations behind the live database, so read them for where an object came from,
+  not for its current shape.
 - **Stray files.** `files/` (an old setup guide with a wrong URL and a stray `package.json`),
   `make_gif.py`, the tracked `.DS_Store` (now in `.gitignore`) and the root `app.json` (a manifest
   nothing read; the real manifest is built in `mcp/src/sdk-adapter.ts`) are gone.
