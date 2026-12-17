@@ -124,4 +124,77 @@ describe('SKILL.md', () => {
     expect(documented).not.toContain('shift_program');
     expect(toolsSection).toContain(`${registered.length} tools across three categories`);
   });
+
+  it('requires the first program at onboarding unless the user builds it in the app', () => {
+    const { body } = parseFrontmatter(readSkill());
+    expect(body).not.toMatch(/Optionally follow with `generate_workout_program`/);
+    const section = body.slice(body.indexOf('### Driving onboarding'), body.indexOf('### Async coaching'));
+    expect(section).toContain('next_step');
+    expect(section).toContain('build_first_program');
+    expect(section).toMatch(/whole named multi-week program/);
+    expect(section).toMatch(/required/);
+    expect(section).toMatch(/build it in the app/);
+    expect(section).toContain('set_program_cycle');
+  });
+
+  it('tells an agent that a group member follows the leader and never writes a program', () => {
+    const { body } = parseFrontmatter(readSkill());
+    const start = body.slice(body.indexOf('## Start here'), body.indexOf('\n## ', body.indexOf('## Start here') + 5));
+    const driving = body.slice(body.indexOf('### Driving onboarding'), body.indexOf('### Async coaching'));
+    for (const section of [start, driving]) {
+      expect(section).toContain('follow_leader');
+      expect(section).toMatch(/ask the (group )?leader/i);
+    }
+    expect(driving).toContain('follows_leader');
+    expect(driving).toContain('program_check_failed');
+    expect(driving).toMatch(/only the (group )?leader can/i);
+    expect(driving).toMatch(/do not call `save_workout_program`, `generate_workout_program` or `set_program_cycle`/i);
+  });
+
+  describe('Start here', () => {
+    const startHere = () => {
+      const { body } = parseFrontmatter(readSkill());
+      const a = body.indexOf('## Start here');
+      expect(a).toBeGreaterThan(-1);
+      return { body, a, section: body.slice(a, body.indexOf('\n## ', a + 5)) };
+    };
+
+    it('comes before Capabilities, so an agent reads it first', () => {
+      const { body, a } = startHere();
+      expect(a).toBeLessThan(body.indexOf('## Capabilities'));
+    });
+
+    it('gives the first three calls in order', () => {
+      const { section } = startHere();
+      const first = section.indexOf('`get_onboarding_status`');
+      const second = section.indexOf('`get_context_bundle`');
+      const third = section.indexOf('`get_todays_workout`');
+      expect(first).toBeGreaterThan(-1);
+      expect(second).toBeGreaterThan(first);
+      expect(third).toBeGreaterThan(second);
+      expect(section).toContain('next_step');
+    });
+
+    it('has an intent table that covers the read-heavy calls', () => {
+      const { section } = startHere();
+      for (const tool of ['get_todays_workout', 'get_weekly_workout', 'get_workout_logs', 'get_recent_sessions', 'get_streak', 'get_program_overview']) {
+        expect(section.slice(section.indexOf('| I want to')), tool).toContain('`' + tool);
+      }
+      expect(section).toMatch(/\| I want to/);
+    });
+
+    it('names only tools that exist', () => {
+      const { section } = startHere();
+      const registered = new Set(buildApp(createMcpMockSupabase() as any).tools.map((t) => t.name));
+      const allowed = new Set(['finish_profile', 'build_first_program', 'follow_leader', 'follows_leader', 'next_step', 'weight_lbs', 'gym_id', 'week_number', 'day_name', 'lookback_weeks']);
+      const words = [...section.matchAll(/`([a-z]+(?:_[a-z]+)+)(?:\(|`)/g)].map((m) => m[1]);
+      expect(words.length).toBeGreaterThan(10);
+      for (const w of new Set(words)) expect(registered.has(w) || allowed.has(w), w).toBe(true);
+    });
+
+    it('does not list tool rows in the Tools-section format, which would break the registered-tools count', () => {
+      const { section } = startHere();
+      expect(section).not.toMatch(/^\| `[a-z_]+` \|/m);
+    });
+  });
 });

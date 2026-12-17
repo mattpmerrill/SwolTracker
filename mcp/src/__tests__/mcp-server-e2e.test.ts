@@ -76,3 +76,52 @@ describe('update_profile through the real MCP server path', () => {
     await close();
   });
 });
+
+describe('onboarding tools through the real MCP server path', () => {
+  it('get_onboarding_status shows the agent next_step in the text it receives', async () => {
+    const sb = createMcpMockSupabase();
+    sb.respond('profiles.single', {
+      data: { display_name: 'A', gender: 'male', age: 30, weight_lbs: 180, fitness_goals: ['strength'], workout_days: ['Monday'], workout_duration: '1 hour', workout_location: 'gym', onboarding_completed: true },
+      error: null,
+    });
+    sb.respond('gym_members.list', { data: [{ gym_id: 'g1', role: 'owner', gyms: { id: 'g1', name: 'Home' } }], error: null });
+    sb.respond('workout_programs.list', { data: [], error: null });
+    const { client, close } = await connect(sb);
+    const res: any = await client.callTool({ name: 'get_onboarding_status', arguments: {} });
+    expect(res.isError).toBeFalsy();
+    const body = JSON.parse(textOf(res));
+    expect(body.next_step).toBe('build_first_program');
+    expect(body.has_program).toBe(false);
+    expect(body.summary).toMatch(/already complete/i);
+    await close();
+  });
+});
+
+describe('strict profile enums through the real MCP server path', () => {
+  it('refuses gender "non-binary" and location "outdoor" with the allowed values, and writes nothing', async () => {
+    const sb = createMcpMockSupabase();
+    const { client, close } = await connect(sb);
+    for (const [args, expected] of [
+      [{ gender: 'non-binary' }, /male|female|other/],
+      [{ workout_location: 'outdoor' }, /home|gym/],
+    ] as const) {
+      const res: any = await client.callTool({ name: 'update_profile', arguments: args });
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(expected);
+    }
+    expect(profileUpdates(sb)).toHaveLength(0);
+    await close();
+  });
+
+  it('lists the allowed values in the tool schema agents read', async () => {
+    const sb = createMcpMockSupabase();
+    const { client, close } = await connect(sb);
+    const { tools } = await client.listTools();
+    for (const name of ['update_profile', 'complete_onboarding']) {
+      const props: any = tools.find((t) => t.name === name)!.inputSchema.properties;
+      expect(props.gender.enum).toEqual(['male', 'female', 'other']);
+      expect(props.workout_location.enum).toEqual(['home', 'gym']);
+    }
+    await close();
+  });
+});

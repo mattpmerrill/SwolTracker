@@ -39,6 +39,39 @@ context_keys:
 
 This document tells an AI agent how to drive SwolTracker for the user. If you're a drop-in agent connecting via MCP or the `/api/mcp/context` endpoint, read this first.
 
+## Start here
+
+First three calls, in this order, at the start of every conversation:
+
+1. `get_onboarding_status` — read `next_step` and follow it without waiting to be asked: `finish_profile` = interview the user and save the answers; `build_first_program` = propose and save a whole named multi-week program; `follow_leader` = the user follows a group leader's program, so do not write one (if the leader has no weeks yet, tell the user to ask the leader); `none` = carry on. See "Driving onboarding" below.
+2. `get_context_bundle` (or `GET /api/mcp/context`) — current week, today's focus, streak, top maxes, unread coach notes in one call. Call it once per session, not once per message.
+3. `get_todays_workout` — only when the user is training or asks about today. Weights are already resolved.
+
+Tool names are exact and there are no aliases. If a call answers "no tool named ...", use the closest names it lists, or send the MCP `tools/list` request. Weights are in pounds.
+
+| I want to... | Call |
+|---|---|
+| see today's workout | `get_todays_workout` |
+| see another day's workout | `get_todays_workout(week_number, day_name)` |
+| see a whole week | `get_weekly_workout(week_number)` |
+| see the whole program and which named program the current week is in | `get_program_overview` |
+| see what was logged this week or on one day | `get_workout_logs(week_number, day_name)` |
+| see the last few sessions | `get_recent_sessions(limit)` |
+| see the streak | `get_streak` |
+| see totals (sets, weeks active) | `get_stats` |
+| see weeks of history before writing a program | `get_training_history_summary(lookback_weeks)` |
+| see what to lift heavier or lighter | `get_overload_recommendations` |
+| see 1RMs, or one lift's history | `get_maxes`, `get_max_history` |
+| see bodyweight, goals, schedule (there is no weight log) | `get_profile` |
+| see the user's gyms (omit `gym_id` everywhere) | `list_gyms` |
+| read what the user left on the Coach Board | `get_user_messages` |
+| leave a note for the user | `send_coach_message` |
+| log a whole workout | `log_workout_summary` |
+| log one set, or a block score | `log_set`, `log_block_score` |
+| record a new 1RM | `update_max` |
+| save one week, or several weeks and name them | `save_workout_program`; `generate_workout_program` then `set_program_cycle` |
+| catch up on PRs and completions since last time | `get_pending_events` |
+
 ## Capabilities
 
 - Check today's prescribed workout (exercises, sets, reps, target weights)
@@ -281,11 +314,12 @@ Program weeks count up forever, so "Week 45" says nothing about where the lifter
 When the user hits a one-off constraint for a specific week ("traveling next week, no barbell", "back tweaked, skip deadlifts"), call `rebuild_week_for_constraints(week, constraints)`. The server-side LLM rewrites just that week in place and saves it — you don't need to draft or parse anything. For permanent equipment swaps that apply to every week, use `substitute_equipment_globally` instead.
 
 ### Driving onboarding
-The agent can run the full onboarding interview:
-1. `get_onboarding_status` — on connect, to decide whether to start an interview. Returns `missing_fields` and `ready_to_complete`.
-2. Interview the user conversationally. As each answer comes in, call `update_profile({field: value})` — fields are: `display_name`, `gender`, `age`, `weight_lbs`, `fitness_goals[]`, `workout_days[]`, `workout_duration`, `workout_location`. The program start date is set once when onboarding completes (you may pass `program_start_date` (YYYY-MM-DD) to `complete_onboarding` if none exists yet). It cannot be changed afterward, so never try to shift or re-date the program.
-3. When all required fields are set, call `complete_onboarding({equipment: [...]})`. Equipment must be passed if the gym has none yet. This flips the `onboarding_completed` flag and writes gym equipment.
-4. Optionally follow with `generate_workout_program` to save the first weeks of training.
+The agent runs the full onboarding interview, and the user must end with a program.
+1. `get_onboarding_status` — on connect, every conversation. Returns `next_step` (`finish_profile`, `build_first_program`, `follow_leader` or `none`), `next_step_hint`, `has_program` (does the program the user follows have any week), `follows_leader` (true for a group member), `missing_fields` and `ready_to_complete`. Follow `next_step` without waiting to be asked; if the user says "not now", drop it.
+2. `finish_profile`: interview the user conversationally. As each answer comes in, call `update_profile({field: value})` — fields are: `display_name`, `gender` (`male`, `female` or `other`), `age`, `weight_lbs` (pounds), `fitness_goals[]`, `workout_days[]`, `workout_duration`, `workout_location` (`home` or `gym`). Never invent a profile fact; ask. The program start date is set once when onboarding completes (you may pass `program_start_date` (YYYY-MM-DD) to `complete_onboarding` if none exists yet). It cannot be changed afterward, so never try to shift or re-date the program.
+3. When all required fields are set, call `complete_onboarding({equipment: [...]})`. Equipment must be passed if the gym has none yet. This flips the `onboarding_completed` flag and writes gym equipment. The result carries `next_step` again. If it says `program_check_failed: true` (`next_step` none, `has_program` null), the program could not be checked: call `get_onboarding_status` again before writing any program.
+4. `build_first_program`: propose a **whole named multi-week program** (for example 4 weeks) from the profile, equipment and days, weights in pounds. Confirm it with the user, save it with `generate_workout_program`, then declare it with `set_program_cycle`. Writing the program is required: do not leave the user with no program unless they say they will build it in the app themselves.
+5. `follow_leader`: the user is a group member (`follows_leader: true`) and follows the leader's program. Only the group leader can write or change it: do not call `save_workout_program`, `generate_workout_program` or `set_program_cycle` for this user. If the leader has not planned the week yet (`has_program` false), tell the user to ask the leader. You can still read the workout, log sets and coach.
 
 Keep the interview short — don't ask one field per message. Batch naturally ("What's your name, age, and bodyweight?") and call `update_profile` with multiple fields at once.
 

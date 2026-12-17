@@ -24,6 +24,116 @@ export const TOOL_LIMITS = {
   update_profile:                { max: 60, window: 60 },
 };
 
+// ── Unknown tool names ──────────────────────────────────────────────────────────────
+// Agents guess tool names (get_workouts, get_current_program, list_tools ...). The SDK's own
+// reply is a bare "Tool X not found"; this builds one that names the right tool. Nothing here
+// executes anything. The table maps names agents really called (usage audit, December 2026)
+// to the tools that answer the same need; anything else falls back to token overlap.
+
+const TOOLS_LIST_HINT = 'Send the MCP tools/list request to see every tool; names are exact.';
+
+const WRONG_NAME_HINTS = {
+  get_workouts: { tools: ['get_todays_workout', 'get_weekly_workout'], note: "get_todays_workout gives one day (any week and day), get_weekly_workout gives a whole week." },
+  get_workout: { tools: ['get_todays_workout', 'get_weekly_workout'], note: "get_todays_workout gives one day (any week and day), get_weekly_workout gives a whole week." },
+  get_current_workout: { tools: ['get_todays_workout'], note: "get_todays_workout gives today's workout with resolved weights." },
+  get_week_workouts: { tools: ['get_weekly_workout'], note: 'get_weekly_workout gives all 7 days of a week.' },
+  get_week_program: { tools: ['get_weekly_workout', 'get_program_overview'], note: 'get_weekly_workout gives all 7 days of a week; get_program_overview lists every week.' },
+  get_program_for_week: { tools: ['get_weekly_workout', 'get_program_overview'], note: 'get_weekly_workout gives all 7 days of a week; get_program_overview lists every week.' },
+  get_recent_workouts: { tools: ['get_recent_sessions', 'get_workout_logs'], note: 'get_recent_sessions lists the last sessions; get_workout_logs gives the sets of one week or day.' },
+  get_session_history: { tools: ['get_recent_sessions', 'get_training_history_summary'], note: 'get_recent_sessions lists the last sessions; get_training_history_summary covers the last N weeks.' },
+  get_program: { tools: ['get_program_overview', 'get_weekly_workout'], note: 'get_program_overview shows the whole program and its named cycles; get_weekly_workout shows one week.' },
+  get_current_program: { tools: ['get_program_overview', 'get_weekly_workout'], note: 'get_program_overview shows the whole program and its named cycles; get_weekly_workout shows one week.' },
+  get_workout_program: { tools: ['get_program_overview', 'get_weekly_workout'], note: 'get_program_overview shows the whole program and its named cycles; get_weekly_workout shows one week.' },
+  get_overview: { tools: ['get_program_overview', 'get_context_bundle'], note: 'get_program_overview shows the whole program; get_context_bundle is the short state summary.' },
+  get_current_week: { tools: ['get_program_overview', 'get_todays_workout'], note: "get_todays_workout returns the current week number and dates; get_program_overview shows where that week sits in the program." },
+  get_gyms: { tools: ['list_gyms'], note: 'list_gyms lists the gyms the user belongs to. You can omit gym_id everywhere; the primary gym is used.' },
+  get_gym_list: { tools: ['list_gyms'], note: 'list_gyms lists the gyms the user belongs to. You can omit gym_id everywhere; the primary gym is used.' },
+  'swoltracker.list_gyms': { tools: ['list_gyms'], note: 'Tool names have no prefix; call list_gyms.' },
+  get_coach_messages: { tools: ['get_user_messages', 'get_conversation_history'], note: 'get_user_messages returns unread messages the user left; get_conversation_history returns the whole Coach Board.' },
+  getstats: { tools: ['get_stats', 'get_streak'], note: 'Names are snake_case: get_stats (totals) and get_streak (consecutive weeks).' },
+  get_weight_log: { tools: ['get_profile'], note: 'There is no bodyweight log. The current bodyweight is weight_lbs on get_profile; update it with update_profile.' },
+  get_body_metrics: { tools: ['get_profile'], note: 'Body metrics are not tracked beyond the profile. Bodyweight is weight_lbs on get_profile.' },
+  list_tools: { tools: [], note: 'This is not a tool. Use the MCP tools/list request.' },
+  'list-tools': { tools: [], note: 'This is not a tool. Use the MCP tools/list request.' },
+  'context.fetch': { tools: ['get_context_bundle'], note: 'get_context_bundle returns the compressed state (or GET /api/mcp/context).' },
+  shift_program: {
+    tools: ['save_workout_program', 'generate_workout_program', 'set_program_cycle'],
+    removed: true,
+    note: "shift_program no longer exists: it was removed on purpose because re-dating a program renumbers every logged week. The program start date is write-once (set when onboarding completes) and can't be changed. To change what a week contains call save_workout_program (one week) or generate_workout_program (several weeks); to name a run of weeks call set_program_cycle.",
+  },
+};
+
+const STOP_TOKENS = new Set(['get', 'the', 'current', 'my', 'all', 'of', 'a']);
+
+function tokens(name) {
+  return String(name)
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((t) => (t.length > 3 && t.endsWith('s') ? t.slice(0, -1) : t))
+    .filter((t) => !STOP_TOKENS.has(t));
+}
+
+function hintFor(name) {
+  const key = String(name).toLowerCase();
+  return Object.hasOwn(WRONG_NAME_HINTS, key) ? WRONG_NAME_HINTS[key] : undefined;
+}
+
+function cleanName(name) {
+  // Echo only the first printable line, bounded: the name is caller-controlled text. Cut at the
+  // first control character (C0, DEL, C1 incl. U+0085) or Unicode line/paragraph separator
+  // (U+2028, U+2029).
+  return String(name).replace(/[\p{Cc}\p{Zl}\p{Zp}][\s\S]*$/u, '').slice(0, 80).trim();
+}
+
+/** Up to 3 registered tool names closest to `name`: the table first, then token overlap. */
+export function suggestTools(name, knownNames) {
+  const known = new Set(knownNames);
+  const out = [];
+  const push = (n) => { if (known.has(n) && !out.includes(n)) out.push(n); };
+
+  const hint = hintFor(name);
+  if (hint) hint.tools.forEach(push);
+
+  const want = new Set(tokens(name));
+  const scored = knownNames
+    .map((n) => {
+      const have = new Set(tokens(n));
+      let overlap = 0;
+      for (const t of want) if (have.has(t)) overlap += 1;
+      const union = new Set([...want, ...have]).size || 1;
+      return { n, overlap, jaccard: overlap / union };
+    })
+    .filter((x) => x.overlap > 0)
+    .sort((a, b) => b.jaccard - a.jaccard || b.overlap - a.overlap || a.n.localeCompare(b.n));
+  scored.forEach((x) => push(x.n));
+
+  return out.slice(0, 3);
+}
+
+/**
+ * The reply for a tools/call whose name is not a registered tool.
+ * Returns { message, error, did_you_mean }; never executes anything.
+ */
+export function buildUnknownToolReply(name, knownNames) {
+  const shown = cleanName(name);
+  const hint = hintFor(name);
+  let did_you_mean = suggestTools(name, knownNames);
+  if (did_you_mean.length === 0) {
+    // Nothing overlaps: show a few of the most used tools rather than leave the agent with nothing.
+    did_you_mean = ['get_todays_workout', 'get_weekly_workout', 'get_program_overview'].filter((n) => knownNames.includes(n));
+  }
+  const head = hint?.removed ? '' : `There is no tool named "${shown}". `;
+  const closest = did_you_mean.length ? ` Closest tools: ${did_you_mean.join(', ')}.` : '';
+  const message = `${head}${hint?.note ?? ''}${closest} ${TOOLS_LIST_HINT}`.replace(/\s+/g, ' ').trim();
+  return {
+    message,
+    error: { code: 'not_found', message, retryable: false },
+    did_you_mean,
+  };
+}
+
 export function getSupabase() {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -37,13 +147,28 @@ export async function hashKey(raw) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Operation names are fixed strings (mcp_request, mcp_tool_<name>); never log the user id,
+// the key or the database's own message, which can echo the arguments.
+function logLimiterFailure(operation, code) {
+  console.error(`MCP rate limiter unavailable for ${operation} (${code ?? 'error'}); allowing the request`);
+}
+
 export async function enforceLimit(supabase, userId, operation, max, window, res) {
-  const { data: allowed } = await supabase.rpc('check_rate_limit', {
-    p_user_id: userId,
-    p_operation: operation,
-    p_max_requests: max,
-    p_window_minutes: window,
-  });
+  let allowed;
+  try {
+    const { data, error } = await supabase.rpc('check_rate_limit', {
+      p_user_id: userId,
+      p_operation: operation,
+      p_max_requests: max,
+      p_window_minutes: window,
+    });
+    if (error) logLimiterFailure(operation, error.code);
+    allowed = data;
+  } catch {
+    logLimiterFailure(operation, 'thrown');
+  }
+  // A limiter that cannot answer lets the request through (availability beats counting for the
+  // tools that cost nothing); the log line above is how that is noticed.
   if (allowed === false) {
     res.status(429).json({ error: `Rate limit exceeded for ${operation} (${max} per ${window}min). Try again later.` });
     return false;

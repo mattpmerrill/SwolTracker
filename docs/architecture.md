@@ -118,12 +118,21 @@ agent (Claude Desktop, Hermes, OpenClaw, any MCP client)
     -> api/mcp.js
        1. authenticateMcpRequest: SHA-256 the key, look up api_keys (key_hash), reject missing
           or revoked keys, read the key's scopes, stamp last_used_at
-       2. overall limit: 500 requests per hour per user (check_rate_limit RPC)
-       3. tools/call only: per-tool limit, then per-category limit (query and meta 500/h,
+       2. overall limit: 500 requests per hour per user (check_rate_limit RPC). If the limiter
+          itself errors, the request is allowed and the failure is logged (operation name and
+          error code only, no user data): availability beats counting for tools that cost nothing
+       3. tools/call only: a name that is not one of the 45 tools is answered here with a typed
+          not_found error and up to 3 closest real tool names (did_you_mean; a table of names
+          agents really guessed, then token overlap); nothing runs. A JSON-RPC batch body (an
+          array) skips this short circuit and gets the SDK's plain not-found error; the official
+          client sends single objects. Otherwise per-tool limit, then
+          per-category limit (query and meta 500/h,
           action and edit 100/h; save_workout_program and generate_workout_program 20/h,
           rebuild_week_for_constraints 10/h, bulk_log_workout 30/h, send_coach_message 50/h,
           complete_onboarding 5/h, update_profile 60/h)
-       4. buildApp(serviceRoleClient, { callLlm }) from mcp/dist/mcp/src/sdk-adapter.js
+       4. buildApp(serviceRoleClient, { callLlm }) from mcp/dist/mcp/src/sdk-adapter.js; the MCP
+          server is created with SERVER_INSTRUCTIONS (the first-contact rule, sent in the
+          initialize reply)
        5. SDK executeToolWithGuards: the tool's required scopes must all be on the key
           (a missing scope returns a forbidden error; no scopes means deny)
        6. the tool runs with the authenticated user id bound into its closures
@@ -721,6 +730,31 @@ while the user's agent interviews them and calls `update_profile` and `complete_
 `onboarding_completed` flips, the app re-runs bootstrap (no page reload). "No agent? Set up
 manually" switches to `SimpleOnboarding`: grouped forms, then a first program from the built-in
 LLM path.
+
+The agent is told what to do next by the server, not by the user's wording. The MCP server's
+`instructions` (initialize reply), the `get_onboarding_status` tool description and `SKILL.md` all
+carry one rule: at the start of a conversation call `get_onboarding_status` and follow `next_step`.
+`next_step` is decided by code (`decideNextStep` in `mcp/src/tools/onboarding.ts`): `finish_profile`
+while `onboarding_completed` is false; `follow_leader` for anyone who follows a group leader's
+program (`resolveLeaderProgramGym` returns a gym), whether or not the leader's gym has weeks, because
+only the leader can write that program (`save_workout_program` would write the member's own,
+unfollowed gym and `set_program_cycle` refuses a follower); `build_first_program` once onboarding is
+done and the user's own primary gym has no `workout_programs` week; `none` otherwise. `has_program`
+(does the followed program have any week), `follows_leader` and a one-sentence `next_step_hint`
+come with it, and `complete_onboarding` returns the same fields. Every hint is fixed text in
+`NEXT_STEP_HINTS`: nothing another user typed (the leader's gym name, for one) is ever put into the
+sentence an agent is told to follow, and the follower's result does not carry the leader gym's name
+(`list_gyms` is where an agent reads gyms).
+A failed leader lookup (`resolveLeaderProgramGymChecked`, which separates a miss from an error;
+`resolveLeaderProgramGym` keeps the old null-on-error answer for its other callers) or a failed week
+lookup is never read as "no program": `get_onboarding_status` returns a failure, and
+`complete_onboarding`, whose profile write already happened, returns success with `next_step` none,
+`has_program` null, `program_check_failed` true and a hint to call `get_onboarding_status` again
+before writing any program. The agent only
+receives the tool's text, so both onboarding reads return their structured data as JSON text.
+`gender` is `male`, `female` or `other` and `workout_location` is `home` or `gym` (the database CHECK
+constraints); the tool schemas are enums of exactly those values, and a CHECK failure that still
+reaches the database is reported with the allowed values.
 
 ## Data model
 
