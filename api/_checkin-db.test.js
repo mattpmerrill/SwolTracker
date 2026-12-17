@@ -127,6 +127,27 @@ describe('recordEventOnce without a workflow or run', () => {
     expect(db.rows('chad_events')).toHaveLength(4);
   });
 
+  it('asks for a null workflow and run with is(), because eq(column, null) would match the text "null"', async () => {
+    const db = seed();
+    const calls = [];
+    const from = db.client.from.bind(db.client);
+    db.client.from = (table) => {
+      const query = from(table);
+      if (table === 'chad_events') {
+        for (const method of ['eq', 'is']) {
+          const original = query[method].bind(query);
+          query[method] = (column, value) => { calls.push([method, column, value]); return original(column, value); };
+        }
+      }
+      return query;
+    };
+    await recordEventOnce(db.client, ctx, 'run.started', {}, key);
+    expect(calls).toContainEqual(['is', 'workflow_id', null]);
+    expect(calls).toContainEqual(['is', 'run_id', null]);
+    expect(calls).not.toContainEqual(['eq', 'workflow_id', null]);
+    expect(calls).not.toContainEqual(['eq', 'run_id', null]);
+  });
+
   it('does not mix up users', async () => {
     const db = seed();
     await recordEventOnce(db.client, ctx, 'run.started', {}, key);
