@@ -17,7 +17,18 @@ import { calculateWeight, findMaxKey } from './workout';
 // This only chooses how a row LOOKS by default. It never decides whether a weight CAN be recorded:
 // a bodyweight row still offers "+ weight" (canAddWeight below), because a program can list plain
 // "Pull-Ups" and the lifter wear a belt.
-const LOAD_WORD = /\b(weighted|loaded|assisted|belt|cable|machine|bands?|banded|barbell|dumbbells?|kettlebells?|db|kb|plates?|vest|chains?|ez bar|trap bar|sled|landmine|smith)\b|(?<!\bjump\s)(?<!\bskipping\s)\bropes?\b|\d\s*(lbs?|kgs?)\b/;
+const LOAD_WORD = /\b(weighted|loaded|assisted|belt|cable|machine|bands?|banded|barbell|dumbbells?|kettlebells?|db|kb|plates?|vest|chains?|ez bar|trap bar|sled|landmine|smith)\b|\d\s*(lbs?|kgs?)\b/;
+// A rope is a load (battle ropes, rope pushdown) unless it is a jump or skipping rope. Written as a
+// per-match check on the text before the word, not a regex lookbehind: Safari before 16.4 throws a
+// SyntaxError on a lookbehind when the bundle loads, which blanks the app (see noLookbehind.test.js).
+const ROPE_WORD = /\bropes?\b/g;
+const SKIPPING_BEFORE = /\b(jump|skipping)\s$/;
+const hasRopeLoad = (lowerName) => {
+  for (const match of lowerName.matchAll(ROPE_WORD)) {
+    if (!SKIPPING_BEFORE.test(lowerName.slice(0, match.index))) return true;
+  }
+  return false;
+};
 const BODYWEIGHT_MOVEMENT = /\b(pull ?ups?|chin ?ups?|push ?ups?|dips?|planks?|sit ?ups?|crunch(es)?|burpees?|air squats?|jumping jacks?|mountain climbers?|hollow (body )?holds?|l ?sits?|handstand holds?|bear crawls?|jump rope|skipping( rope)?)$/;
 const BODYWEIGHT_NOTE = /\b(bodyweight|body weight|bw|no weight|unweighted)\b/i;
 
@@ -66,7 +77,8 @@ export function isBodyweightMovement(exercise) {
   const hasPercentage = (exercise.percentages || []).some((p) => positiveNumber(p) != null);
   if (hasPercentage || positiveNumber(exercise.weight_lbs) != null) return false;
   // Load words are read from the whole lower-cased name, asides included, before any aside is dropped.
-  if (LOAD_WORD.test(String(exercise.name ?? '').toLowerCase())) return false;
+  const lowerName = String(exercise.name ?? '').toLowerCase();
+  if (LOAD_WORD.test(lowerName) || hasRopeLoad(lowerName)) return false;
   const name = normalizeName(exercise.name);
   return BODYWEIGHT_MOVEMENT.test(name) || BODYWEIGHT_NOTE.test(String(exercise.note ?? ''));
 }

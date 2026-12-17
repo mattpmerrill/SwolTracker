@@ -82,6 +82,7 @@ describe('isBodyweightMovement', () => {
     'Dips (weighted)', 'Pull-Ups (25 lb)', 'Pull-Ups (weighted vest)', 'Chin-Ups (+10 kg)',
     'Push-Ups (banded)', 'Pull-Ups (with chains)', 'Weight Vest Push-Ups', 'Rope Crunch',
     'Cable Rope Crunch', 'Rope Pulldown', 'EZ Bar Curl', 'Trap Bar Deadlift', 'Chain Dips',
+    'Battle Ropes', 'Rope Pushdown', 'Jump Rope (weighted)',
   ];
   const BODYWEIGHT = [
     'Pull-Ups', 'Pull Up', 'Chin-Ups', 'Push-Ups', 'Diamond Push-Ups', 'Dips', 'Ring Dips', 'Plank',
