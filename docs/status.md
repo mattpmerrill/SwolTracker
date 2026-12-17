@@ -4,6 +4,12 @@ Where the project stands and how to pick it up. Update this at the end of each w
 
 **Lean repo cleanup (2026-12-17, branch chore/lean-repo; not merged, nothing pushed).** Removed
 things nobody used, so the repository is smaller. Everything stays in git history.
+- **Old root plan documents.** `AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md` and
+  `SECURITY-REVIEW-2026-04.md` are removed; read them with `git show 78cac35:<file>`. Code comments and
+  old migrations that cite them (for example "SECURITY-REVIEW-2026-04 F-001") are left as written.
+- **The root SQL dumps** (`swoltracker-schema.sql`, `onboarding-schema.sql`, `buddy-system-schema.sql`)
+  are removed too. They were the only in-repo record of the base tables (profiles, gyms, programs, logs,
+  maxes, prompt templates); `git show 78cac35:swoltracker-schema.sql` still has them.
 - **Stray files.** `files/` (an old setup guide with a wrong URL and a stray `package.json`),
   `make_gif.py`, the tracked `.DS_Store` (now in `.gitignore`) and the root `app.json` (a manifest
   nothing read; the real manifest is built in `mcp/src/sdk-adapter.ts`) are gone.
@@ -506,8 +512,8 @@ use it (see the README). Do not put real people's data in it.
   production.
 - The rules are in [AGENTS.md](../AGENTS.md); the layout is in [architecture.md](architecture.md).
 - Older plan docs stay as history and are partly stale: `docs/WEB-ARCHITECTURE-AND-GAME-PLAN.md`
-  (the July to September 2026 review, slice log and changelog; the most useful one),
-  `AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, and `SECURITY-REVIEW-2026-04.md`.
+  (the July to September 2026 review, slice log and changelog; the most useful one) and the notes in
+  `docs/plans/`. The old root plans were removed on 2026-12-17 (see the entry at the top).
 
 ## Running it locally
 
@@ -619,11 +625,10 @@ of AGENTS.md.
 
 **Stray files**
 
-- None left. The 2026-12-17 cleanup removed the stale `supabase/migrations/` subset, `migrations/archive/`
+- No loose files are left. The 2026-12-17 cleanup removed the stale `supabase/migrations/` subset, `migrations/archive/`
   and the loose `migrations/update-workout-prompt.sql`.
-- Root-level plan docs (`AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, `SECURITY-REVIEW-2026-04.md`,
-  `SKILL.md`) crowd the root. `SKILL.md` must stay where it is unless
-  `vercel.json` and the skill loader change with it.
+- `SKILL.md` sits in the root on purpose and must stay where it is unless `vercel.json` and the skill
+  loader change with it.
 
 **Paused**
 
