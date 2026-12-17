@@ -5,14 +5,16 @@ import { calculateWeight, findMaxKey } from './workout';
 // text, while a loaded lift with no field cannot record the weight that was lifted.
 //
 // A name is bodyweight only when it is clearly an unloaded movement, in two steps:
-//  1. A load word anywhere in the name wins (belt, cable, machine, band, weighted, dumbbell, vest,
-//     sled, assisted, a number of lbs or kg ...). "Cable Crunch" and "Dip Belt" are loaded.
+//  1. A load word anywhere in the name wins (belt, cable, rope, machine, band, weighted, dumbbell,
+//     vest, chains, sled, assisted, a number of lbs or kg ...). "Cable Crunch" and "Dip Belt" are
+//     loaded. The whole name is read, "(...)" asides included, because that is where a program
+//     puts the load: "Pull-Ups (25 lb)", "Dips (weighted)".
 //  2. Otherwise the name has to END with a bodyweight movement. The movement is the last word
 //     because a qualifier before it is fine ("Diamond Push-Ups", "Ring Dips", "Side Plank") while
 //     a lift after it makes a different, loaded exercise ("Plank Row", "Push-Up to Row").
 // Anything else, including every name this does not know, gets a field.
-const LOAD_WORD = /\b(weighted|loaded|assisted|belt|cable|machine|bands?|banded|barbell|dumbbells?|kettlebells?|db|kb|plates?|vest|sled|landmine|smith)\b|\d\s*(lbs?|kgs?)\b/;
-const BODYWEIGHT_MOVEMENT = /\b(pull ?ups?|chin ?ups?|push ?ups?|dips?|planks?|sit ?ups?|crunch(es)?|burpees?|air squats?|jumping jacks?|mountain climbers?|hollow (body )?holds?|l ?sits?|handstand holds?|bear crawls?|jump rope|skipping)$/;
+const LOAD_WORD = /\b(weighted|loaded|assisted|belt|cable|machine|bands?|banded|barbell|dumbbells?|kettlebells?|db|kb|plates?|vest|chains?|ez bar|trap bar|sled|landmine|smith)\b|(?<!\bjump\s)(?<!\bskipping\s)\bropes?\b|\d\s*(lbs?|kgs?)\b/;
+const BODYWEIGHT_MOVEMENT = /\b(pull ?ups?|chin ?ups?|push ?ups?|dips?|planks?|sit ?ups?|crunch(es)?|burpees?|air squats?|jumping jacks?|mountain climbers?|hollow (body )?holds?|l ?sits?|handstand holds?|bear crawls?|jump rope|skipping( rope)?)$/;
 const BODYWEIGHT_NOTE = /\b(bodyweight|body weight|bw|no weight|unweighted)\b/i;
 
 const positiveNumber = (value) => {
@@ -20,7 +22,8 @@ const positiveNumber = (value) => {
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
 };
 
-// Lower case, hyphens and underscores as spaces, a "(...)" aside dropped, spacing collapsed.
+// Lower case, hyphens and underscores as spaces, a "(...)" aside dropped, spacing collapsed. Used for
+// the "ends with a bodyweight movement" test only; the load words are read before this.
 const normalizeName = (name) => String(name ?? '')
   .toLowerCase()
   .replace(/\([^)]*\)/g, ' ')
@@ -58,8 +61,9 @@ export function isBodyweightMovement(exercise) {
   if (!exercise) return false;
   const hasPercentage = (exercise.percentages || []).some((p) => positiveNumber(p) != null);
   if (hasPercentage || positiveNumber(exercise.weight_lbs) != null) return false;
+  // Load words are read from the whole lower-cased name, asides included, before any aside is dropped.
+  if (LOAD_WORD.test(String(exercise.name ?? '').toLowerCase())) return false;
   const name = normalizeName(exercise.name);
-  if (LOAD_WORD.test(name)) return false;
   return BODYWEIGHT_MOVEMENT.test(name) || BODYWEIGHT_NOTE.test(String(exercise.note ?? ''));
 }
 

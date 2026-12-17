@@ -78,11 +78,18 @@ describe('isBodyweightMovement', () => {
     'Machine Crunch', 'Weighted Dips', 'Weighted Pull-Ups', 'Dumbbell Pullover', 'Push Press',
     'Push-Up to Row', 'Goblet Squat', 'Lat Pulldown', 'Face Pull', 'Hip Thrust', 'Banded Pull-Apart',
     'Landmine Press', 'Sled Push', 'Farmer Carry',
+    // A load word inside a "(...)" aside still counts: the aside is where programs put the load.
+    'Dips (weighted)', 'Pull-Ups (25 lb)', 'Pull-Ups (weighted vest)', 'Chin-Ups (+10 kg)',
+    'Push-Ups (banded)', 'Pull-Ups (with chains)', 'Weight Vest Push-Ups', 'Rope Crunch',
+    'Cable Rope Crunch', 'Rope Pulldown', 'EZ Bar Curl', 'Trap Bar Deadlift', 'Chain Dips',
   ];
   const BODYWEIGHT = [
     'Pull-Ups', 'Pull Up', 'Chin-Ups', 'Push-Ups', 'Diamond Push-Ups', 'Dips', 'Ring Dips', 'Plank',
     'Side Plank', 'Sit-Ups', 'Crunches', 'Bicycle Crunches', 'Burpees', 'Air Squats',
     'Mountain Climbers', 'Hollow Hold', 'L-Sit', 'Handstand Push-Up', 'Jump Rope',
+    // An aside that only describes how to do it does not add load.
+    'Push-Ups (knees)', 'Pull-Ups (strict)', 'Dips (slow negatives)', 'Plank (hold)',
+    'Jump Rope (double unders)', 'Skipping Rope',
   ];
 
   it.each(LOADED_OR_UNKNOWN)('shows a weight field on %s', (name) => {
