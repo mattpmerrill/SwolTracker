@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderHook } from '../test/hookHarness.js';
+
+vi.mock('react', async () => (await import('../test/hookHarness.js')).fakeReact);
 
 vi.mock('../lib/supabase', () => ({
   db: {
@@ -21,8 +24,7 @@ const program = {
 };
 const alternative = { name: 'Front Squat' };
 
-// useMaxesActions holds no React state of its own (it mutates the state its caller owns), so it can be
-// called as a plain function with a small fake of that state.
+// useMaxesActions holds no React state of its own; it mutates the state its caller owns, faked here.
 function setup(overrides = {}) {
   const state = { program, profiles: { u1: { maxes: { 'Back Squat': 300 } } } };
   const setWorkoutProgram = vi.fn((update) => {
@@ -47,7 +49,7 @@ function setup(overrides = {}) {
     setActiveTab: vi.fn(),
     ...overrides,
   };
-  return { state, props, actions: useMaxesActions(props) };
+  return { state, props, actions: renderHook(() => useMaxesActions(props)).result.current };
 }
 
 beforeEach(() => {
