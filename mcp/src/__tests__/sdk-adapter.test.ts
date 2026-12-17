@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { isAppError } from '@bot-native/sdk';
 import { z } from 'zod';
-import { inferLegacyErrorCode, legacyErrorEnvelope, buildApp } from '../sdk-adapter.js';
+import { inferLegacyErrorCode, legacyErrorEnvelope, buildApp, SERVER_INSTRUCTIONS } from '../sdk-adapter.js';
 import { createMcpMockSupabase } from './mockSupabase.js';
 
 describe('inferLegacyErrorCode', () => {
@@ -146,5 +146,29 @@ describe('list_gyms wire format', () => {
     expect(result.data).toEqual({
       gyms: [{ id: 'g1', name: 'Home', role: 'owner', primary: true }],
     });
+  });
+});
+
+describe('SERVER_INSTRUCTIONS', () => {
+  const names = buildApp({} as any).tools.map((t) => t.name);
+
+  it('is short enough to pay for in every conversation', () => {
+    expect(SERVER_INSTRUCTIONS.length).toBeLessThan(2000);
+  });
+
+  it('carries the first-contact rule', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('get_onboarding_status');
+    for (const v of ['finish_profile', 'build_first_program', 'none']) expect(SERVER_INSTRUCTIONS).toContain(v);
+    expect(SERVER_INSTRUCTIONS).toMatch(/WHOLE named multi-week program/);
+    expect(SERVER_INSTRUCTIONS).toContain('set_program_cycle');
+    expect(SERVER_INSTRUCTIONS).toMatch(/pounds/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/never invent profile facts/i);
+  });
+
+  it('only names tools that exist', () => {
+    const allowedValues = new Set(['finish_profile', 'build_first_program', 'next_step', 'invalid_args', 'rate_limited']);
+    const words = SERVER_INSTRUCTIONS.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
+    expect(words.length).toBeGreaterThan(5);
+    for (const w of new Set(words)) expect(names.includes(w) || allowedValues.has(w), w).toBe(true);
   });
 });

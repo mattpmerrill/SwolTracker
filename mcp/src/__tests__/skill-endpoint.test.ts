@@ -124,4 +124,16 @@ describe('SKILL.md', () => {
     expect(documented).not.toContain('shift_program');
     expect(toolsSection).toContain(`${registered.length} tools across three categories`);
   });
+
+  it('requires the first program at onboarding unless the user builds it in the app', () => {
+    const { body } = parseFrontmatter(readSkill());
+    expect(body).not.toMatch(/Optionally follow with `generate_workout_program`/);
+    const section = body.slice(body.indexOf('### Driving onboarding'), body.indexOf('### Async coaching'));
+    expect(section).toContain('next_step');
+    expect(section).toContain('build_first_program');
+    expect(section).toMatch(/whole named multi-week program/);
+    expect(section).toMatch(/required/);
+    expect(section).toMatch(/build it in the app/);
+    expect(section).toContain('set_program_cycle');
+  });
 });

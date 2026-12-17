@@ -70,6 +70,82 @@ describe('MCP onboarding contract', () => {
     });
   });
 
+  describe('next_step and has_program', () => {
+    const programRow = [{ week_number: 1 }];
+    const memberGym = [{ gym_id: 'g1', role: 'owner', gyms: { id: 'g1', name: 'Home' } }];
+
+    function setup(opts: { profile?: object; program?: object[]; leaderGym?: string | null }) {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', { data: opts.profile ?? fullProfile, error: null });
+      sb.respond('gym_equipment.list', { data: [{ name: 'Barbell' }], error: null });
+      sb.respond('gym_members.list', { data: memberGym, error: null });
+      sb.respond('workout_programs.list', { data: opts.program ?? [], error: null });
+      sb.respond('rpc.get_leader_gym_id', { data: opts.leaderGym ?? null, error: null });
+      sb.respond('rpc.complete_onboarding', { data: true, error: null });
+      return sb;
+    }
+
+    it('says finish_profile while onboarding is incomplete, whatever else is true', async () => {
+      const sb = setup({ profile: { ...fullProfile, age: null }, program: programRow });
+      const result = await createOnboardingTools(sb, 'u1').get_onboarding_status();
+      const data = result.data as any;
+      expect(data.next_step).toBe('finish_profile');
+      expect(data.has_program).toBe(true);
+      expect(typeof data.next_step_hint).toBe('string');
+    });
+
+    it('says build_first_program when onboarding is done and no program week exists', async () => {
+      const sb = setup({ profile: { ...fullProfile, onboarding_completed: true } });
+      const data = (await createOnboardingTools(sb, 'u1').get_onboarding_status()).data as any;
+      expect(data.has_program).toBe(false);
+      expect(data.next_step).toBe('build_first_program');
+      expect(data.next_step_hint).toMatch(/set_program_cycle/);
+      expect(data.next_step_hint).toMatch(/pounds|lbs/i);
+    });
+
+    it('says none when onboarding is done and a program exists', async () => {
+      const sb = setup({ profile: { ...fullProfile, onboarding_completed: true }, program: programRow });
+      const data = (await createOnboardingTools(sb, 'u1').get_onboarding_status()).data as any;
+      expect(data.has_program).toBe(true);
+      expect(data.next_step).toBe('none');
+    });
+
+    it("looks for the program in the leader's gym for a group member", async () => {
+      const sb = setup({ profile: { ...fullProfile, onboarding_completed: true }, program: programRow, leaderGym: 'leader-gym' });
+      await createOnboardingTools(sb, 'u1').get_onboarding_status();
+      const gymFilters = sb.calls.filter(([t, op, a]) => t === 'workout_programs' && op === 'eq' && a[0] === 'gym_id');
+      expect(gymFilters.map(([, , a]) => a[1])).toEqual(['leader-gym']);
+    });
+
+    it("looks in the primary gym when the user follows nobody", async () => {
+      const sb = setup({ profile: { ...fullProfile, onboarding_completed: true } });
+      await createOnboardingTools(sb, 'u1').get_onboarding_status();
+      const gymFilters = sb.calls.filter(([t, op, a]) => t === 'workout_programs' && op === 'eq' && a[0] === 'gym_id');
+      expect(gymFilters.map(([, , a]) => a[1])).toEqual(['g1']);
+    });
+
+    it('reports a failed program lookup instead of guessing', async () => {
+      const sb = setup({ profile: { ...fullProfile, onboarding_completed: true } });
+      sb.respond('workout_programs.list', { data: null, error: { message: 'boom' } });
+      const result = await createOnboardingTools(sb, 'u1').get_onboarding_status();
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('boom');
+    });
+
+    it('complete_onboarding carries next_step: build_first_program without a program, none with one', async () => {
+      const noProgram = setup({});
+      const a = (await createOnboardingTools(noProgram, 'u1').complete_onboarding({})).data as any;
+      expect(a.next_step).toBe('build_first_program');
+      expect(a.has_program).toBe(false);
+      expect(a.next_step_hint).toMatch(/set_program_cycle/);
+
+      const withProgram = setup({ program: programRow });
+      const b = (await createOnboardingTools(withProgram, 'u1').complete_onboarding({})).data as any;
+      expect(b.next_step).toBe('none');
+      expect(b.has_program).toBe(true);
+    });
+  });
+
   describe('update_profile', () => {
     it('writes only provided fields and returns the updated_fields list', async () => {
       const sb = createMcpMockSupabase();

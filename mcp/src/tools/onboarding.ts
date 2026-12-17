@@ -3,6 +3,23 @@ import { AppError } from "@bot-native/sdk";
 import type { ToolResult } from "../types.js";
 import { resolveUserClock } from "../user-clock.js";
 import type { EventEmitter } from "../bot-native-shim.js";
+import { createQueryTools } from "./queries.js";
+
+/** What an agent should do next. Decided by code, never by the model. */
+export type NextStep = "finish_profile" | "build_first_program" | "none";
+
+export const NEXT_STEP_HINTS: Record<NextStep, string> = {
+  finish_profile:
+    "Interview the user briefly: ask grouped questions (name, gender, age, bodyweight in pounds, goals, training days, session length, home or gym, equipment) and save each answer with update_profile, then call complete_onboarding. Never invent profile facts; ask.",
+  build_first_program:
+    "The profile is done but there is no program yet. Propose a WHOLE named multi-week program (for example 4 weeks) from the profile and equipment, weights in pounds, confirm it with the user, save it with generate_workout_program, then declare it with set_program_cycle. Do not leave the user without a program unless they say they will build it in the app.",
+  none: "Nothing is required. Call get_todays_workout to see what the user trains today.",
+};
+
+export function decideNextStep(onboardingCompleted: boolean, hasProgram: boolean): NextStep {
+  if (!onboardingCompleted) return "finish_profile";
+  return hasProgram ? "none" : "build_first_program";
+}
 
 export interface UpdateProfileParams {
   display_name?: string;
@@ -70,8 +87,29 @@ function validatePartial(p: UpdateProfileParams) {
 export function createOnboardingTools(
   supabase: SupabaseClient,
   userId: string,
-  events?: EventEmitter
+  events?: EventEmitter,
+  queries: Pick<ReturnType<typeof createQueryTools>, "resolveGymId" | "resolveLeaderProgramGym"> = createQueryTools(
+    supabase,
+    userId
+  )
 ) {
+  /**
+   * Does any program week exist in the gym whose program the user follows: the leader's gym for a
+   * group member, otherwise the primary gym.
+   */
+  async function lookupHasProgram(): Promise<{ hasProgram: boolean; error?: string }> {
+    const leader = await queries.resolveLeaderProgramGym();
+    const gymId = leader?.id ?? (await queries.resolveGymId());
+    if (!gymId) return { hasProgram: false };
+    const { data, error } = await supabase
+      .from("workout_programs")
+      .select("week_number")
+      .eq("gym_id", gymId)
+      .limit(1);
+    if (error) return { hasProgram: false, error: error.message };
+    return { hasProgram: (data ?? []).length > 0 };
+  }
+
   async function get_onboarding_status(): Promise<ToolResult> {
     const { data: profile, error } = await supabase
       .from("profiles")
@@ -97,14 +135,25 @@ export function createOnboardingTools(
       .eq("gym_members.user_id", userId);
     const equipment = (equipRows ?? []).map((r: any) => r.name);
 
+    const program = await lookupHasProgram();
+    if (program.error) {
+      return { success: false, message: `Failed to check for a program: ${program.error}`, data: {} };
+    }
+    const nextStep = decideNextStep(!!profile?.onboarding_completed, program.hasProgram);
+
+    const summary = profile?.onboarding_completed
+      ? "Onboarding already complete."
+      : missing.length === 0
+        ? "All required fields set — ready to complete onboarding."
+        : `Missing required fields: ${missing.join(", ")}`;
     return {
       success: true,
-      message: profile?.onboarding_completed
-        ? "Onboarding already complete."
-        : missing.length === 0
-          ? "All required fields set — ready to complete onboarding."
-          : `Missing required fields: ${missing.join(", ")}`,
+      message: summary,
       data: {
+        summary,
+        next_step: nextStep,
+        next_step_hint: NEXT_STEP_HINTS[nextStep],
+        has_program: program.hasProgram,
         onboarding_completed: !!profile?.onboarding_completed,
         onboarding_completed_at: profile?.onboarding_completed_at ?? null,
         profile: profile ?? null,
@@ -251,10 +300,23 @@ export function createOnboardingTools(
       });
     }
 
+    // Onboarding is done; the only open question is whether a program exists. A failed lookup is
+    // reported (program_check_failed) and treated as "no program": the hint tells the agent to check.
+    const program = await lookupHasProgram();
+    const nextStep = decideNextStep(true, program.hasProgram);
+    const summary = `Onboarding complete for ${merged.display_name}.`;
     return {
       success: true,
-      message: `Onboarding complete for ${merged.display_name}.`,
+      message: summary,
       data: {
+        summary,
+        next_step: nextStep,
+        next_step_hint:
+          program.error && nextStep !== "none"
+            ? `${NEXT_STEP_HINTS[nextStep]} (The program lookup failed, so call get_program_overview first and skip this if weeks already exist.)`
+            : NEXT_STEP_HINTS[nextStep],
+        has_program: program.hasProgram,
+        ...(program.error ? { program_check_failed: true } : {}),
         onboarding_completed: true,
         profile: merged,
         equipment,

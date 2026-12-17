@@ -68,6 +68,15 @@ async function connect() {
 const textOf = (res) => res.content.map((c) => c.text).join('\n');
 
 describe('api/mcp.js wiring', () => {
+  it('sends the first-contact instructions in the initialize reply', async () => {
+    const client = await connect();
+    const text = client.getInstructions();
+    expect(text).toContain('get_onboarding_status');
+    expect(text).toContain('build_first_program');
+    expect(text).toContain('set_program_cycle');
+    await client.close();
+  });
+
   it('lists exactly 45 tools', async () => {
     const client = await connect();
     const { tools } = await client.listTools();

@@ -281,11 +281,11 @@ Program weeks count up forever, so "Week 45" says nothing about where the lifter
 When the user hits a one-off constraint for a specific week ("traveling next week, no barbell", "back tweaked, skip deadlifts"), call `rebuild_week_for_constraints(week, constraints)`. The server-side LLM rewrites just that week in place and saves it — you don't need to draft or parse anything. For permanent equipment swaps that apply to every week, use `substitute_equipment_globally` instead.
 
 ### Driving onboarding
-The agent can run the full onboarding interview:
-1. `get_onboarding_status` — on connect, to decide whether to start an interview. Returns `missing_fields` and `ready_to_complete`.
-2. Interview the user conversationally. As each answer comes in, call `update_profile({field: value})` — fields are: `display_name`, `gender`, `age`, `weight_lbs`, `fitness_goals[]`, `workout_days[]`, `workout_duration`, `workout_location`. The program start date is set once when onboarding completes (you may pass `program_start_date` (YYYY-MM-DD) to `complete_onboarding` if none exists yet). It cannot be changed afterward, so never try to shift or re-date the program.
-3. When all required fields are set, call `complete_onboarding({equipment: [...]})`. Equipment must be passed if the gym has none yet. This flips the `onboarding_completed` flag and writes gym equipment.
-4. Optionally follow with `generate_workout_program` to save the first weeks of training.
+The agent runs the full onboarding interview, and the user must end with a program.
+1. `get_onboarding_status` — on connect, every conversation. Returns `next_step` (`finish_profile`, `build_first_program` or `none`), `next_step_hint`, `has_program`, `missing_fields` and `ready_to_complete`. Follow `next_step` without waiting to be asked; if the user says "not now", drop it.
+2. `finish_profile`: interview the user conversationally. As each answer comes in, call `update_profile({field: value})` — fields are: `display_name`, `gender` (`male`, `female` or `other`), `age`, `weight_lbs` (pounds), `fitness_goals[]`, `workout_days[]`, `workout_duration`, `workout_location` (`home` or `gym`). Never invent a profile fact; ask. The program start date is set once when onboarding completes (you may pass `program_start_date` (YYYY-MM-DD) to `complete_onboarding` if none exists yet). It cannot be changed afterward, so never try to shift or re-date the program.
+3. When all required fields are set, call `complete_onboarding({equipment: [...]})`. Equipment must be passed if the gym has none yet. This flips the `onboarding_completed` flag and writes gym equipment. The result carries `next_step` again.
+4. `build_first_program`: propose a **whole named multi-week program** (for example 4 weeks) from the profile, equipment and days, weights in pounds. Confirm it with the user, save it with `generate_workout_program`, then declare it with `set_program_cycle`. Writing the program is required: do not leave the user with no program unless they say they will build it in the app themselves.
 
 Keep the interview short — don't ask one field per message. Batch naturally ("What's your name, age, and bodyweight?") and call `update_profile` with multiple fields at once.
 

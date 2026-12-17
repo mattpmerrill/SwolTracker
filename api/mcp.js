@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { randomUUID } from 'node:crypto';
 import { executeToolWithGuards } from '@bot-native/sdk';
-import { buildApp } from '../mcp/dist/mcp/src/sdk-adapter.js';
+import { SERVER_INSTRUCTIONS, buildApp } from '../mcp/dist/mcp/src/sdk-adapter.js';
 import { callLlmInternal } from './_llm-core.js';
 import {
   CATEGORY_LIMITS,
@@ -89,7 +89,10 @@ export default async function handler(req, res) {
       }
     }
 
-    const server = new McpServer({ name: app.manifest.name, version: app.manifest.version });
+    const server = new McpServer(
+      { name: app.manifest.name, version: app.manifest.version },
+      { instructions: SERVER_INSTRUCTIONS },
+    );
     attachSdkTools(server, app, { userId, scopes });
 
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
