@@ -73,8 +73,12 @@ be the coach. The agent talks to a Model Context Protocol server built into the 
   write programs (including naming a multi-week program so the app can show "Week 2 of 4"), 1 that posts a Coach Board note, and 2 exercise-name utilities.
 - **Rate limits.** 500 requests per hour per user overall, with tighter limits on writes (100 an
   hour per category) and on program generation and saves (20 an hour each).
-- **Agent guide.** [`SKILL.md`](SKILL.md) tells an agent how to use the tools and what to say. It is
-  served at `/api/mcp/skill`. `/api/mcp/context` returns a compact state bundle in one call.
+- **Agent guide.** [`SKILL.md`](SKILL.md) tells an agent how to use the tools and what to say; it
+  starts with the first three calls and a "I want to... call ..." table. It is served at
+  `/api/mcp/skill`. `/api/mcp/context` returns a compact state bundle in one call. The server also
+  sends short `instructions` when an agent connects: call `get_onboarding_status` first and follow
+  `next_step`, so a new user is interviewed and ends with a whole named program. A tool name that
+  does not exist is answered with the closest real names.
 - **Public OpenAPI.** The tool catalog is at
   [`/api/mcp/openapi`](https://swol-tracker.vercel.app/api/mcp/openapi) (OpenAPI 3.1, generated
   from the tools' schemas and scopes). It needs no key, since tool shapes are not secret.
