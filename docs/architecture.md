@@ -99,8 +99,12 @@ Pure rules, with tests, keep the components thin:
   (reads "Add weight", tappable, logs `actual_weight`) or `none` (a bodyweight row that shows a hint).
   A percentage row with no max also offers "+ Add Max", which opens the add-lift modal in place
   (`useMaxesActions.openQuickAddMax` no longer switches tabs). `isBodyweightMovement` leans toward
-  showing a field: a movement is bodyweight only by name, by a note that says so, or when the lifter's
-  last session logged no load. `mergeNewMaxes` lets a max recorded mid-session in without
+  showing a field: a movement is bodyweight only by name or by a note that says so, never by history
+  (a tap on a blank row logs a set with no weight, and that must not remove the field next time). A load
+  word anywhere in the name (belt, cable, machine, band, weighted, dumbbell, assisted ...) means loaded,
+  and otherwise the name has to end with the bodyweight movement, so "Ring Dips" has no field but
+  "Plank Row" and "Cable Crunch" do. `logSet` stores `actual_weight ?? prescribed_weight`, so a typed 0
+  stays 0; a logged blank row reads "No weight" and can be unticked, filled in and ticked again. `mergeNewMaxes` lets a max recorded mid-session in without
   re-prescribing sets that are not done.
 - `src/utils/workoutEmptyState.js` decides the body of the screen. A day missing from a saved week is a
   rest day (generated weeks list only training days). `noWorkoutView` gives an owner with no program in
