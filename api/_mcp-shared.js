@@ -146,13 +146,28 @@ export async function hashKey(raw) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Operation names are fixed strings (mcp_request, mcp_tool_<name>); never log the user id,
+// the key or the database's own message, which can echo the arguments.
+function logLimiterFailure(operation, code) {
+  console.error(`MCP rate limiter unavailable for ${operation} (${code ?? 'error'}); allowing the request`);
+}
+
 export async function enforceLimit(supabase, userId, operation, max, window, res) {
-  const { data: allowed } = await supabase.rpc('check_rate_limit', {
-    p_user_id: userId,
-    p_operation: operation,
-    p_max_requests: max,
-    p_window_minutes: window,
-  });
+  let allowed;
+  try {
+    const { data, error } = await supabase.rpc('check_rate_limit', {
+      p_user_id: userId,
+      p_operation: operation,
+      p_max_requests: max,
+      p_window_minutes: window,
+    });
+    if (error) logLimiterFailure(operation, error.code);
+    allowed = data;
+  } catch {
+    logLimiterFailure(operation, 'thrown');
+  }
+  // A limiter that cannot answer lets the request through (availability beats counting for the
+  // tools that cost nothing); the log line above is how that is noticed.
   if (allowed === false) {
     res.status(429).json({ error: `Rate limit exceeded for ${operation} (${max} per ${window}min). Try again later.` });
     return false;
