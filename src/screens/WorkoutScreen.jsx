@@ -409,6 +409,7 @@ export default function WorkoutScreen({
                   userMaxes={user?.maxes}
                   overloadRecommendation={overloadByExercise[exercise.name.toLowerCase()]}
                   lastAvgReps={lastByExercise[exercise.name.toLowerCase()]?.avg_actual_reps}
+                  lastIsBodyweight={Boolean(lastByExercise[exercise.name.toLowerCase()]?.is_bodyweight)}
                   isWorkoutComplete={isWorkoutComplete(currentWeek, currentDay, user.id)}
                   isSetLogged={(exerciseIndex, setIndex) => isSetLogged(exerciseIndex, setIndex, user.id)}
                   onLogSet={onLogSet}

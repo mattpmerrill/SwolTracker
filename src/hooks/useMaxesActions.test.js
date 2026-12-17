@@ -54,6 +54,27 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('useMaxesActions.openQuickAddMax', () => {
+  it('opens the add-lift modal in place: it does not switch tabs mid-workout', () => {
+    const { props, actions } = setup();
+
+    actions.openQuickAddMax('Overhead Press');
+
+    expect(props.setNewLiftName).toHaveBeenCalledWith('Overhead Press');
+    expect(props.setNewLiftWeight).toHaveBeenCalledWith('');
+    expect(props.setShowAddLift).toHaveBeenCalledWith(true);
+    expect(props.setActiveTab).not.toHaveBeenCalled();
+  });
+
+  it('pre-fills the name of the matching recorded lift', () => {
+    const { props, actions } = setup();
+
+    actions.openQuickAddMax('Back Squat');
+
+    expect(props.setNewLiftName).toHaveBeenCalledWith('Back Squat');
+  });
+});
+
 describe('useMaxesActions.acceptSwap', () => {
   it('saves the swapped week for the gym, clears the swap and confirms', async () => {
     db.saveWorkoutProgram.mockResolvedValue({ id: 'p1' });
