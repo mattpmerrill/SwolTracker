@@ -14,13 +14,15 @@ const REPS_VISIBLE_MAX = 16;
  *  - Tap the weight text → inline weight editor (stepper + input + reset).
  *  - Tap the reps text → inline reps editor (stepper + input + reset).
  *  - Tap anywhere else → logs the set (at current displayed weight/reps).
- * Bodyweight rows have no weight control — the vacated column shows last
- * session / effort / rest so the whole row stays a log tap.
+ * Bodyweight rows show last session / effort / rest in the weight column so the
+ * whole row stays a log tap, plus a quiet "+ weight" that opens the same weight
+ * editor (the name rule only picks the default look; any row can record a weight).
  * Edit mode blocks the log tap so the two never collide.
  */
 export default function SetRow({
   setIndex,
   percentage,
+  weightField,
   prescribedWeight,
   weightOverride,
   reps,
@@ -36,17 +38,18 @@ export default function SetRow({
   const isDisabled = isWorkoutComplete;
   const hasPrescribedWeight = prescribedWeight != null;
   const hasLoggedWeight = weightOverride != null;
-  const hasWeight = hasPrescribedWeight || hasLoggedWeight;
+  const hasWeight = weightField.kind === 'weight';
+  const isBlankWeight = weightField.kind === 'blank';
   const displayedWeight = weightOverride ?? prescribedWeight;
   const isAdjusted = hasPrescribedWeight && weightOverride != null && weightOverride !== prescribedWeight;
   const repsAdjusted = isRepsAdjusted(reps, repsOverride);
   const prescribedRepsNumeric = toActualRepsValue(reps);
-  const bodyweightHint = !hasWeight && !percentage
+  const bodyweightHint = weightField.kind === 'none'
     ? bodyweightRowHint({ reps, isLogged, lastAvgReps })
     : '';
 
   const [editingField, setEditingField] = useState(null); // 'weight' | 'reps' | null
-  const [draft, setDraft] = useState(displayedWeight ?? 0);
+  const [draft, setDraft] = useState(displayedWeight ?? '');
   const [repsDraft, setRepsDraft] = useState(parseRepsDraft(reps, repsOverride));
   const inputRef = useRef(null);
 
@@ -65,7 +68,7 @@ export default function SetRow({
   function openWeightEditor(e) {
     e.stopPropagation();
     if (isDisabled || isLogged || !onWeightChange) return;
-    setDraft(displayedWeight ?? 0);
+    setDraft(displayedWeight ?? '');
     setEditingField('weight');
   }
 
@@ -285,23 +288,34 @@ export default function SetRow({
           </div>
         ) : (
           <div className="flex items-baseline gap-2 flex-wrap">
-            {hasWeight ? (
+            {(hasWeight || isBlankWeight) ? (
               <>
                 <button
                   type="button"
                   onClick={openWeightEditor}
                   disabled={isDisabled || isLogged || !onWeightChange}
                   className={`text-lg font-bold ${
+                    isBlankWeight ? 'text-zinc-400' : ''
+                  } ${
                     !isDisabled && !isLogged && onWeightChange
                       ? 'hover:text-orange-400 transition-colors underline decoration-dotted decoration-zinc-600 underline-offset-4'
                       : ''
                   }`}
-                  title={!isLogged && onWeightChange ? 'Tap to adjust weight' : undefined}
+                  title={!isLogged && onWeightChange ? (isBlankWeight ? 'Tap to record the weight you lifted' : 'Tap to adjust weight') : undefined}
                 >
-                  {displayedWeight} lbs
+                  {hasWeight ? `${displayedWeight} lbs` : (isDisabled || isLogged ? 'No weight' : 'Add weight')}
                 </button>
                 {percentage != null && (
-                  <span className="text-xs text-zinc-400">@ {percentage}% 1RM</span>
+                  <span className="text-xs text-zinc-400">{hasWeight ? `@ ${percentage}% 1RM` : `${percentage}% of 1RM`}</span>
+                )}
+                {weightField.showAddMax && !isDisabled && !isLogged && onAddMax && (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onAddMax(); }}
+                    className="text-xs text-orange-500 hover:text-orange-400 font-medium transition-colors"
+                  >
+                    + Add Max
+                  </button>
                 )}
                 {isAdjusted && (
                   <span
@@ -316,28 +330,24 @@ export default function SetRow({
                   </span>
                 )}
               </>
-            ) : percentage ? (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (!isDisabled && onAddMax) onAddMax();
-                }}
-                className={`flex items-baseline gap-2 ${
-                  !isDisabled ? 'hover:text-orange-400 transition-colors' : ''
-                }`}
-                disabled={isDisabled}
-              >
-                <span className="text-zinc-400">{percentage}% of 1RM</span>
-                {!isDisabled && (
-                  <span className="text-xs text-orange-500 font-medium">+ Add Max</span>
-                )}
-              </button>
             ) : (
-              bodyweightHint ? (
-                <span className="text-sm text-zinc-400 truncate">
-                  {bodyweightHint}
-                </span>
-              ) : null
+              <>
+                {bodyweightHint ? (
+                  <span className="text-sm text-zinc-400 truncate">
+                    {bodyweightHint}
+                  </span>
+                ) : null}
+                {weightField.canAddWeight && !isDisabled && !isLogged && onWeightChange && (
+                  <button
+                    type="button"
+                    onClick={openWeightEditor}
+                    aria-label={`Add weight to set ${setIndex + 1}`}
+                    className="text-xs text-orange-500 hover:text-orange-400 font-medium transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+                  >
+                    + weight
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}

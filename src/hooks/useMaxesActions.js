@@ -22,7 +22,6 @@ export function useMaxesActions({
   setNewLiftName,
   setNewLiftWeight,
   setShowAddLift,
-  setActiveTab,
 }) {
   const user = profiles[currentUser];
 
@@ -88,8 +87,8 @@ export function useMaxesActions({
     const maxKey = findMaxKey(exerciseName, user?.maxes || {});
     setNewLiftName(maxKey || exerciseName);
     setNewLiftWeight('');
+    // The modal is mounted by the shell on every tab, so the lifter adds the max without leaving the set.
     setShowAddLift(true);
-    setActiveTab('maxes');
   };
 
   const acceptSwap = async (exerciseIndex, alternative) => {

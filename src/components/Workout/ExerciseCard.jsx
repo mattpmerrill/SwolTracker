@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Loader2, Check, X } from 'lucide-react';
 import SetRow from './SetRow';
 import ClampedNote from './ClampedNote';
-import { calculateWeight, findMaxKey, resolveLoggedReps } from '../../utils/workout';
+import { resolveLoggedReps } from '../../utils/workout';
+import { isBodyweightMovement, mergeNewMaxes, resolvePrescribedWeight, setWeightFieldState } from '../../utils/setWeight';
 import { applyWeightCascade, overrideStorageKey } from '../../utils/weightOverrides';
 import { getRestSeconds } from '../../utils/restCue';
 import { getItem, setItem } from '../../utils/storage';
@@ -41,10 +42,10 @@ export default function ExerciseCard({
   // max change (e.g. accepting an estimated PR) must NOT re-prescribe heavier
   // weights for the sets you haven't done yet — that was the PR/weight feedback loop.
   const [sessionMaxes, setSessionMaxes] = useState(() => userMaxes || {});
+  // A lift the lifter records mid-session (in-place Add Max) is let in; one already in the snapshot is not changed.
   useEffect(() => {
-    if (Object.keys(sessionMaxes).length === 0 && userMaxes && Object.keys(userMaxes).length > 0) {
-      setSessionMaxes(userMaxes);
-    }
+    const merged = mergeNewMaxes(sessionMaxes, userMaxes);
+    if (merged !== sessionMaxes) setSessionMaxes(merged);
   }, [userMaxes, sessionMaxes]);
 
   useEffect(() => {
@@ -100,6 +101,7 @@ export default function ExerciseCard({
   const allDone = loggedCount === totalSets;
   const inProgress = loggedCount > 0 && !allDone;
   const pct = totalSets > 0 ? Math.round((loggedCount / totalSets) * 100) : 0;
+  const bodyweight = isBodyweightMovement(exercise);
   const recommendationTone = overloadRecommendation?.type === 'increase'
     ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
     : overloadRecommendation?.type === 'deload'
@@ -233,12 +235,13 @@ export default function ExerciseCard({
         <div className="space-y-2">
           {Array.from({ length: exercise.sets }).map((_, setIdx) => {
             const percentage = exercise.percentages?.[setIdx];
-            const prescribedWeight = percentage
-              ? calculateWeight(percentage, sessionMaxes || {}, exercise.name)
-              : (() => {
-                  const key = findMaxKey(exercise.name, sessionMaxes || {});
-                  return key ? (sessionMaxes[key] ?? null) : (sessionMaxes?.[exercise.name] ?? null);
-                })();
+            const prescribedWeight = resolvePrescribedWeight(exercise, setIdx, sessionMaxes);
+            const weightField = setWeightFieldState({
+              prescribedWeight,
+              weightOverride: weightOverrides[setIdx] ?? null,
+              bodyweight,
+              percentage,
+            });
             const override = weightOverrides[setIdx] ?? null;
             const repsOverride = repsOverrides[setIdx] ?? null;
             const actualWeight = override ?? prescribedWeight;
@@ -249,6 +252,7 @@ export default function ExerciseCard({
                 key={setIdx}
                 setIndex={setIdx}
                 percentage={percentage}
+                weightField={weightField}
                 prescribedWeight={prescribedWeight}
                 weightOverride={override}
                 reps={exercise.reps}

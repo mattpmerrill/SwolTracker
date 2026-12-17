@@ -69,7 +69,7 @@ export function createLogsRepo(supabase) {
         exercise_name: exerciseName,
         prescribed_weight: data.prescribedWeight,
         prescribed_reps: data.prescribedReps,
-        actual_weight: data.actualWeight || data.prescribedWeight,
+        actual_weight: data.actualWeight ?? data.prescribedWeight,
         actual_reps: normalizeActualReps(data.actualReps),
         completed: data.completed !== undefined ? data.completed : true
       }, {

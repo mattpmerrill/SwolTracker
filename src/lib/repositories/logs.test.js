@@ -73,6 +73,29 @@ describe('logsRepo', () => {
     expect(payload.actual_weight).toBe(35);
   });
 
+  describe('logSet actual_weight', () => {
+    const stored = async (data) => {
+      const sb = createMockSupabase();
+      sb.respond('workout_logs', 'single', { data: { id: 'l9' }, error: null });
+      await createLogsRepo(sb).logSet('u1', 'g1', 1, 'Monday', 0, 0, 'Bench', { prescribedReps: 5, ...data });
+      const upsertCall = sb.calls.find(([t, m]) => t === 'workout_logs' && m === 'upsert');
+      return upsertCall?.[2]?.[0].actual_weight;
+    };
+
+    it('keeps a typed 0 instead of replacing it with the prescribed weight', async () => {
+      expect(await stored({ prescribedWeight: 185, actualWeight: 0 })).toBe(0);
+    });
+
+    it('falls back to the prescribed weight when no actual weight was given', async () => {
+      expect(await stored({ prescribedWeight: 185, actualWeight: null })).toBe(185);
+      expect(await stored({ prescribedWeight: 185, actualWeight: undefined })).toBe(185);
+    });
+
+    it('stays null when neither weight was given', async () => {
+      expect(await stored({ prescribedWeight: null, actualWeight: null })).toBeNull();
+    });
+  });
+
   it('logMissedDay upserts with reason', async () => {
     const sb = createMockSupabase();
     sb.respond('missed_days', 'single', {

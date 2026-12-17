@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Share, X } from 'lucide-react';
 import { getItem, setItem } from '../utils/storage';
+import { shouldShowPwaHint } from '../utils/pwaHint';
 
 const DISMISS_KEY = 'swoltracker-pwa-hint-dismissed';
 
@@ -16,15 +17,27 @@ function isAppleDevice() {
     && 'ontouchend' in document;
 }
 
-export default function PwaInstallHint() {
+function platformOf() {
+  if (isAppleDevice()) return 'apple';
+  if (typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || '')) return 'android';
+  return 'other';
+}
+
+/** Offered after the lifter's first completed workout, never on their first screen. */
+export default function PwaInstallHint({ completedWorkoutCount = 0 }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (isStandalone() || getItem(DISMISS_KEY)) return;
-    if (!isAppleDevice() && !/android/i.test(navigator.userAgent || '')) return;
+    const show = shouldShowPwaHint({
+      standalone: isStandalone(),
+      dismissed: Boolean(getItem(DISMISS_KEY)),
+      platform: platformOf(),
+      completedWorkoutCount,
+    });
+    if (!show) return;
     const timer = setTimeout(() => setOpen(true), 2500);
     return () => clearTimeout(timer);
-  }, []);
+  }, [completedWorkoutCount]);
 
   if (!open) return null;
 
