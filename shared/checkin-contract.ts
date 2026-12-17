@@ -119,6 +119,8 @@
  *                                     the offer as expired (expired, then completed) and answers 409
  */
 
+import type { DayName } from "./program-days.js";
+
 /**
  * Check-ins are shelved (2026-11-02, ADR-006): the code, tables and worker stay, but nothing in the
  * app reaches Temporal. `/api/checkin` answers 503 (so the web hides the switch), a workflow that
@@ -181,18 +183,6 @@ export const WORKER_OPS = [
   "missed_apply",
 ] as const;
 export type WorkerOp = (typeof WORKER_OPS)[number];
-
-/** Monday first, like a program week. */
-export const PROGRAM_DAYS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-] as const;
-export type DayName = (typeof PROGRAM_DAYS)[number];
 
 /** What set the work going; stored on every chad_events row. */
 export type Instigation = "schedule" | "day_missed" | "user_action" | "user_message";

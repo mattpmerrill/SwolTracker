@@ -10,7 +10,8 @@ import {
   calculateCurrentWeek,
   isValidTimeZone,
 } from '../mcp/dist/shared/week-math.js';
-import { CHECKIN_SHELVED, PROGRAM_DAYS } from '../mcp/dist/shared/checkin-contract.js';
+import { CHECKIN_SHELVED } from '../mcp/dist/shared/checkin-contract.js';
+import { PROGRAM_DAYS } from '../mcp/dist/shared/program-days.js';
 // The program's own day check (a zod 3 schema, used only through safeParse), so a day the model drafts
 // is held to exactly what the save will hold it to.
 import { ProgramDaySchema } from '../mcp/dist/mcp/src/tools/actions.js';

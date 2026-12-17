@@ -8,7 +8,7 @@ import { Agent, user as userMessage } from '@openai/agents';
 import { CHAD_VOICE, toPlainJsonSchema } from './_chad-agent.js';
 import { detectRedFlags } from './_chad-core.js';
 import { normalizeDraft, seriousRecap } from './_checkin-core.js';
-import { PROGRAM_DAYS } from '../mcp/dist/shared/checkin-contract.js';
+import { PROGRAM_DAYS } from '../mcp/dist/shared/program-days.js';
 
 const CHECKIN_RULES = `WEEKLY CHECK-IN
 You are reviewing the week that just ended and proposing edits to NEXT week's program. You have no tools. Everything you need is in DATA, in the user message.
