@@ -255,7 +255,6 @@ export default function ExerciseCard({
                 repsOverride={repsOverride}
                 isLogged={logged}
                 isWorkoutComplete={isWorkoutComplete}
-                exerciseName={exercise.name}
                 onLogSet={() => handleLogSet(setIdx, {
                   exerciseName: exercise.name,
                   actualWeight,

@@ -238,30 +238,6 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
     return data
   }
 
-  const canSendInvite = async (userId) => {
-    if (!supabase) return true
-    const { data, error } = await supabase
-      .rpc('can_be_leader', { p_user_id: userId })
-
-    if (error) {
-      console.error('Error checking can be leader:', error)
-      return false
-    }
-    return data
-  }
-
-  const canAcceptInvite = async (userId) => {
-    if (!supabase) return true
-    const { data, error } = await supabase
-      .rpc('can_be_member', { p_user_id: userId })
-
-    if (error) {
-      console.error('Error checking can be member:', error)
-      return false
-    }
-    return data
-  }
-
   return {
     // Buddies
     getBuddies, getReceivedRequests, getSentRequests,
@@ -270,6 +246,5 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
     // Groups
     getGroupRole, getGroupMembers, getLeaderGymId,
     acceptGroupInvite, leaveWorkoutGroup, removeGroupMember,
-    canSendInvite, canAcceptInvite,
   }
 }

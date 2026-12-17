@@ -27,7 +27,6 @@ export default function SetRow({
   repsOverride,
   isLogged,
   isWorkoutComplete,
-  _exerciseName,
   onLogSet,
   onAddMax,
   onWeightChange,

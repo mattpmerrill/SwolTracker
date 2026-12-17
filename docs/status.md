@@ -2,6 +2,34 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Lean repo cleanup (2026-12-17, branch chore/lean-repo; not merged, nothing pushed).** Removed
+things nobody used, so the repository is smaller. Everything stays in git history.
+- **Old root plan documents.** `AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md` and
+  `SECURITY-REVIEW-2026-04.md` are removed; read them with `git show 78cac35:<file>`. Code comments and
+  old migrations that cite them (for example "SECURITY-REVIEW-2026-04 F-001") are left as written.
+- **The root SQL dumps** (`swoltracker-schema.sql`, `onboarding-schema.sql`, `buddy-system-schema.sql`)
+  are removed too. They were the only in-repo record of objects that no numbered migration creates,
+  and each is still readable with `git show 78cac35:<file>`:
+  - `swoltracker-schema.sql`: tables `profiles`, `gyms`, `gym_members`, `gym_equipment`, `exercises`,
+    `workout_programs`, `workout_logs`, `user_maxes`; views `current_user_maxes`, `max_progress`,
+    `user_workout_stats`; functions `add_default_equipment`, `handle_new_user`.
+  - `onboarding-schema.sql`: table `prompt_templates` and function `get_prompt_template` (its
+    `get_llm_api_key` and `save_llm_api_key` are dropped by `migrations/001`).
+  - `buddy-system-schema.sql`: table `buddy_requests`.
+
+  The dumps were 46 migrations behind the live database, so read them for where an object came from,
+  not for its current shape.
+- **Stray files.** `files/` (an old setup guide with a wrong URL and a stray `package.json`),
+  `make_gif.py`, the tracked `.DS_Store` (now in `.gitignore`) and the root `app.json` (a manifest
+  nothing read; the real manifest is built in `mcp/src/sdk-adapter.ts`) are gone.
+- **Stale SQL.** The 7-file `supabase/migrations/` subset (every object in it is created by a numbered
+  file in `migrations/`; `supabase/config.toml` stays), `migrations/archive/restore-group-chat.sql` (rollback
+  for the removed group chat, 026) and `migrations/update-workout-prompt.sql` (a one-off data update of the old
+  onboarding generator prompt) are gone. `shared/__tests__/migration-grants.test.ts` reads only the numbered files.
+- **The paused Expo iOS app.** `mobile/` and `iOS-MIGRATION-PLAN.md` are gone, with their lint,
+  test, ignore and doc references. A copy is archived in the `swoltracker-ios` repository, and a
+  future iOS app starts fresh (note added to ADR-004).
+
 **A front door to the whole-program builder (2026-11-29, branch feat/p3-plan-program-entry, task
 P3-FRONTDOOR; not merged, nothing pushed).** A gym owner whose agent writes one week at a time had no
 direct way to plan a whole program, and the builder compared against a program that ended long ago.
@@ -493,9 +521,8 @@ use it (see the README). Do not put real people's data in it.
   production.
 - The rules are in [AGENTS.md](../AGENTS.md); the layout is in [architecture.md](architecture.md).
 - Older plan docs stay as history and are partly stale: `docs/WEB-ARCHITECTURE-AND-GAME-PLAN.md`
-  (the July to September 2026 review, slice log and changelog; the most useful one),
-  `AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, `SECURITY-REVIEW-2026-04.md` and
-  `iOS-MIGRATION-PLAN.md`.
+  (the July to September 2026 review, slice log and changelog; the most useful one) and the notes in
+  `docs/plans/`. The old root plans were removed on 2026-12-17 (see the entry at the top).
 
 ## Running it locally
 
@@ -602,21 +629,17 @@ of AGENTS.md.
   the profile zone is missing or invalid. They still run once a day, and the push preference
   switches exist in the API and database but have no UI. The VAPID public key is duplicated in
   `src/lib/push.js` and `api/_push.js`.
-- The root `app.json` names `mcp/dist/server.js` as the entrypoint, but the build writes
-  `mcp/dist/mcp/src/server.js`.
 - The `api/` functions import compiled output from `mcp/dist/`, so a fresh clone needs
   `cd mcp && npm run build` before they can run (the Vercel build does this first).
 
 **Stray files**
 
-- `files/` (an old setup guide from February 2026 with a wrong URL, plus a stray `package.json`),
-  `make_gif.py`, the root SQL dumps (`swoltracker-schema.sql`, `onboarding-schema.sql`,
-  `buddy-system-schema.sql`), the stale `supabase/migrations/` subset, and `migrations/archive/`.
-- Root-level plan docs (`AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, `SECURITY-REVIEW-2026-04.md`,
-  `iOS-MIGRATION-PLAN.md`, `SKILL.md`) crowd the root. `SKILL.md` must stay where it is unless
-  `vercel.json` and the skill loader change with it.
+- No loose files are left. The 2026-12-17 cleanup removed the stale `supabase/migrations/` subset, `migrations/archive/`
+  and the loose `migrations/update-workout-prompt.sql`.
+- `SKILL.md` sits in the root on purpose and must stay where it is unless `vercel.json` and the skill
+  loader change with it.
 
 **Paused**
 
-- `mobile/` (Expo iOS app) is paused, excluded from lint, tests and deploys. See
-  [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
+- Nothing is paused in the repository now. The Expo iOS app (`mobile/`) was removed on 2026-12-17;
+  see [ADR-004](decisions/ADR-004-web-first-ios-paused.md).

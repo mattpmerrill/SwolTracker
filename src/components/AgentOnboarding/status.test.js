@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   REQUIRED_FIELDS,
   computeMissingFields,
-  canComplete,
   isOnboardingDone,
 } from './status';
 
@@ -31,13 +30,6 @@ describe('AgentOnboarding status helpers', () => {
   it('flags empty arrays and null scalars as missing', () => {
     const partial = { ...fullProfile, gender: null, fitness_goals: [], age: undefined };
     expect(computeMissingFields(partial).sort()).toEqual(['age', 'fitness_goals', 'gender']);
-  });
-
-  it('canComplete requires both profile completeness and equipment', () => {
-    expect(canComplete(fullProfile, ['Barbell'])).toBe(true);
-    expect(canComplete(fullProfile, [])).toBe(false);
-    expect(canComplete({ ...fullProfile, gender: null }, ['Barbell'])).toBe(false);
-    expect(canComplete(null, ['Barbell'])).toBe(false);
   });
 
   it('isOnboardingDone mirrors profile.onboarding_completed', () => {

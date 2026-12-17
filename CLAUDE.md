@@ -11,8 +11,7 @@ Claude-specific notes:
   files, never `git add -A`.
 - Never print or commit `.env.local`, `.env.production` or `mcp/.env`. Keep keys in shell variables
   and write variable names, not values, in docs.
-- Do not touch `mobile/` (paused). Do not hand-edit `vendor/bot-native-sdk/dist`; change
-  `~/Work/bot-native-sdk` and re-vendor.
+- Do not hand-edit `vendor/bot-native-sdk/dist`; change `~/Work/bot-native-sdk` and re-vendor.
 - After changing an MCP tool, rebuild `mcp/` (the functions import `mcp/dist`) and update
   `SKILL.md`. Any new `api/mcp*` function needs `includeFiles: "SKILL.md"` in `vercel.json`.
 - Do not start a refactor inside an unrelated change. Note gaps in `docs/status.md` instead.

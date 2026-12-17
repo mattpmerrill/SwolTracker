@@ -37,12 +37,6 @@ export function computeMissingFields(profile) {
   return REQUIRED_FIELDS.filter((f) => isEmpty(profile[f]));
 }
 
-export function canComplete(profile, equipment) {
-  if (!profile) return false;
-  if (computeMissingFields(profile).length > 0) return false;
-  return Array.isArray(equipment) && equipment.length > 0;
-}
-
 export function isOnboardingDone(profile) {
   return !!profile?.onboarding_completed;
 }

@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  getNextUnprogrammedWeek,
   getScheduledTrainingDays,
   summarizeWeekTraining,
   shouldPromptWeekEndReview,
@@ -20,12 +19,6 @@ const weekProgram = {
 };
 
 describe('programContinuity', () => {
-  it('getNextUnprogrammedWeek finds first gap', () => {
-    expect(getNextUnprogrammedWeek({})).toBe(1);
-    expect(getNextUnprogrammedWeek({ 1: {}, 2: {} })).toBe(3);
-    expect(getNextUnprogrammedWeek({ 1: {}, 3: {} })).toBe(2);
-  });
-
   it('getScheduledTrainingDays skips rest and empty days', () => {
     expect(getScheduledTrainingDays(weekProgram)).toEqual(['Monday', 'Wednesday', 'Friday']);
     expect(getScheduledTrainingDays(null)).toEqual([]);

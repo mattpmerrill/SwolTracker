@@ -79,25 +79,6 @@ export function createLogsRepo(supabase) {
       .single())
   }
 
-  const getWorkoutLogs = async (gymId, weekNumber, dayName = null) => {
-    if (!supabase) return []
-    let query = supabase
-      .from('workout_logs')
-      .select('*')
-      .eq('gym_id', gymId)
-      .eq('week_number', weekNumber)
-
-    if (dayName) {
-      query = query.eq('day_name', dayName)
-    }
-
-    const { data, error } = await query
-    if (error) {
-      console.error('Error fetching workout logs:', error)
-    }
-    return data || []
-  }
-
   const getUserWorkoutLogs = async (userId, weekNumber, dayName = null) => {
     if (!supabase) return []
     let query = supabase
@@ -117,23 +98,10 @@ export function createLogsRepo(supabase) {
     return data || []
   }
 
-  const getAllWorkoutLogs = async (gymId) => {
-    if (!supabase) return []
-    const { data, error } = await supabase
-      .from('workout_logs')
-      .select('*')
-      .eq('gym_id', gymId)
-
-    if (error) {
-      console.error('Error fetching all workout logs:', error)
-    }
-    return data || []
-  }
-
   /**
    * Bounded log load for cold start / week navigation.
    * fromWeek inclusive (gte). toWeek optional inclusive (lte).
-   * Omit both to match getAllWorkoutLogs.
+   * Omit both to load every week.
    */
   const getWorkoutLogsInWeekRange = async (gymId, fromWeek = null, toWeek = null) => {
     if (!supabase) return []
@@ -243,35 +211,6 @@ export function createLogsRepo(supabase) {
     return data || []
   }
 
-  const getUserWorkoutCompletions = async (userId) => {
-    if (!supabase) return []
-    const { data, error } = await supabase
-      .from('workout_completions')
-      .select('*')
-      .eq('user_id', userId)
-
-    if (error) {
-      console.error('Error fetching user workout completions:', error)
-      return []
-    }
-    return data || []
-  }
-
-  const getUserStats = async (userId) => {
-    if (!supabase) return { totalSets: 0, weeksActive: 0 }
-    const { data } = await supabase
-      .from('workout_logs')
-      .select('week_number')
-      .eq('user_id', userId)
-      .eq('completed', true)
-
-    const weeks = new Set(data?.map(l => l.week_number) || [])
-    return {
-      totalSets: data?.length || 0,
-      weeksActive: weeks.size
-    }
-  }
-
   /** Log a day as intentionally skipped/missed (upsert). Returns the row; throws RepositoryWriteError on failure. */
   const logMissedDay = async (userId, gymId, weekNumber, dayName, reason = null) => {
     if (!supabase) return null
@@ -326,16 +265,12 @@ export function createLogsRepo(supabase) {
 
   return {
     logSet,
-    getWorkoutLogs,
     getUserWorkoutLogs,
-    getAllWorkoutLogs,
     getWorkoutLogsInWeekRange,
     getRecentWorkoutLogs,
     markWorkoutComplete,
     unmarkWorkoutComplete,
     getWorkoutCompletions,
-    getUserWorkoutCompletions,
-    getUserStats,
     logMissedDay,
     clearMissedDay,
     getMissedDays,

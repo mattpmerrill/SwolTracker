@@ -74,26 +74,5 @@ export function createProfilesRepo(supabase) {
     }
   }
 
-  const deleteAvatar = async (userId) => {
-    if (!supabase) return false
-
-    try {
-      const { data: files } = await supabase.storage
-        .from('avatars')
-        .list(userId)
-
-      if (files?.length) {
-        const filePaths = files.map(f => `${userId}/${f.name}`)
-        await supabase.storage.from('avatars').remove(filePaths)
-      }
-
-      await updateProfile(userId, { avatar_url: null })
-      return true
-    } catch (error) {
-      console.error('Error deleting avatar:', error)
-      return false
-    }
-  }
-
-  return { getProfile, updateProfile, uploadAvatar, deleteAvatar }
+  return { getProfile, updateProfile, uploadAvatar }
 }

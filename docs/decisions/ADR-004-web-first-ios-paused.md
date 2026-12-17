@@ -2,6 +2,10 @@
 
 Status: accepted (recorded 2026-09-30 from earlier work)
 
+**Status note, 2026-12-17:** `mobile/` was removed from this repository (together with
+`iOS-MIGRATION-PLAN.md`). An archived copy lives in the `swoltracker-ios` repository, and a future iOS
+app starts fresh. The text below is the record of the original decision and is left as written.
+
 ## Context
 
 SwolTracker started as a web app with an iOS App Store plan (`iOS-MIGRATION-PLAN.md`). An Expo

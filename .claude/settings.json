@@ -21,11 +21,7 @@
       "Bash(vercel inspect *)",
       "Bash(vercel deploy *)",
       "Bash(vercel --prod*)",
-      "Bash(vercel env ls*)",
-      "Bash(npx expo *)",
-      "Bash(pod install*)",
-      "Bash(xcodebuild *)",
-      "Bash(xcrun simctl *)"
+      "Bash(vercel env ls*)"
     ]
   }
 }

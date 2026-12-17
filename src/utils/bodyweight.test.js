@@ -2,24 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   bodyweightRowHint,
   isAmrapPrescription,
-  isBodyweightLoad,
   isBodyweightSession,
   overloadDeloadMessage,
   overloadIncreaseMessage,
 } from './bodyweight';
-
-describe('isBodyweightLoad', () => {
-  it('is true when there is no load and no percent', () => {
-    expect(isBodyweightLoad({})).toBe(true);
-    expect(isBodyweightLoad({ prescribedWeight: null, percentage: undefined, weightOverride: null })).toBe(true);
-  });
-
-  it('is false once a load or percent exists', () => {
-    expect(isBodyweightLoad({ prescribedWeight: 135 })).toBe(false);
-    expect(isBodyweightLoad({ weightOverride: 20 })).toBe(false);
-    expect(isBodyweightLoad({ percentage: 70 })).toBe(false);
-  });
-});
 
 describe('isAmrapPrescription', () => {
   it('detects AMRAP and failure cues', () => {
