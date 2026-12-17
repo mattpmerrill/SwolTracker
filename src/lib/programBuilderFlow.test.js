@@ -420,6 +420,9 @@ describe('titles and dates', () => {
     expect(setupTitle({ weekCount: 1, startWeek: 9 }, null)).toBe('Plan next week')
     expect(setupTitle({ weekCount: 3 })).toBe('Plan your next program')
     expect(setupTitle({ weekCount: 12 })).toBe('Plan your next program')
+    expect(setupTitle({ weekCount: 4 }, null, true)).toBe('Plan your first program')
+    expect(setupTitle({ weekCount: 12 }, null, true)).toBe('Plan your first program')
+    expect(setupTitle({ weekCount: 1, startWeek: 9 }, null, true)).toBe('Plan next week')
   })
 
   it('writes the dates a program covers, first Monday to last Sunday', () => {

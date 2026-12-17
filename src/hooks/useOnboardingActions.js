@@ -1,11 +1,13 @@
 import { db } from '../lib/supabase';
 import { findOrCreatePersonalGym } from '../lib/ensureGym';
-import { generateWithLlm } from '../lib/llm';
 import { logError, ErrorCategory, ErrorSeverity } from '../lib/errorService';
 
+const SAVE_FAILED = 'We could not save your answers. Check your connection and try again. Your answers are still here.';
+
 /**
- * Simple-onboarding actions: create gym, complete profile, generate first 4 weeks
- * via the built-in LLM. Agent-native onboarding uses useAgentOnboarding instead.
+ * The manual onboarding's one write: the personal gym, then the profile and equipment
+ * (complete_onboarding). It writes no program: the form hands over to the First Program screen, whose
+ * builder writes it whole, validated and named. Agent-native onboarding uses useAgentOnboarding.
  */
 export function useOnboardingActions({ authUser, gymId, setGymId }) {
   const ensureOnboardingGym = async () => {
@@ -28,106 +30,46 @@ export function useOnboardingActions({ authUser, gymId, setGymId }) {
     return gym.id;
   };
 
-  const handleGenerateOnboardingWorkout = async (onboardingData) => {
-    if (!authUser) return false;
+  /**
+   * Save the form's answers. The person is marked onboarded only when this succeeds.
+   * @returns {Promise<{ ok: true } | { ok: false, message: string }>}
+   */
+  const handleSaveOnboardingProfile = async (onboardingData) => {
+    if (!authUser) return { ok: false, message: SAVE_FAILED };
 
     try {
       const onboardingGymId = await ensureOnboardingGym();
-      if (!onboardingGymId) return false; // ensureOnboardingGym already logged the cause
+      if (!onboardingGymId) return { ok: false, message: SAVE_FAILED }; // ensureOnboardingGym already logged the cause
 
-      const profileSaved = await db.completeOnboarding(authUser.id, onboardingData);
-      if (!profileSaved) {
+      const saved = await db.completeOnboarding(authUser.id, onboardingData);
+      if (!saved) {
         await logError(db, {
           category: ErrorCategory.DATABASE,
           message: 'Failed to save onboarding profile (complete_onboarding RPC returned false)',
           severity: ErrorSeverity.CRITICAL,
-          userId: authUser?.id,
+          userId: authUser.id,
           component: 'useOnboardingActions.js',
-          operation: 'handleGenerateOnboardingWorkout.completeOnboarding',
-          context: { onboardingData },
+          operation: 'handleSaveOnboardingProfile.completeOnboarding',
         });
-        return false;
+        return { ok: false, message: SAVE_FAILED };
       }
-
-      const promptTemplate = await db.getPromptTemplate('onboarding_workout_generator');
-      if (!promptTemplate) {
-        await logError(db, {
-          category: ErrorCategory.DATABASE,
-          message: 'Onboarding prompt template not found (onboarding_workout_generator)',
-          severity: ErrorSeverity.ERROR,
-          userId: authUser?.id,
-          component: 'useOnboardingActions.js',
-          operation: 'handleGenerateOnboardingWorkout.getPromptTemplate',
-        });
-        return false;
-      }
-
-      const provider = await db.getLlmProvider();
-
-      const filledPrompt = promptTemplate
-        .replace(/\{\{display_name\}\}/g, onboardingData.displayName)
-        .replace(/\{\{gender\}\}/g, onboardingData.gender)
-        .replace(/\{\{age\}\}/g, onboardingData.age)
-        .replace(/\{\{weight_lbs\}\}/g, onboardingData.weightLbs)
-        .replace(/\{\{workout_location\}\}/g, onboardingData.workoutLocation)
-        .replace(/\{\{fitness_goals\}\}/g, onboardingData.fitnessGoals.join(', '))
-        .replace(/\{\{workout_days\}\}/g, onboardingData.workoutDays.join(', '))
-        .replace(/\{\{workout_duration\}\}/g, onboardingData.workoutDuration)
-        .replace(/\{\{equipment\}\}/g, onboardingData.equipment.join(', '));
-
-      const systemPrompt = 'You are an expert fitness coach. Generate a workout program as JSON only, no markdown, no comments, no explanations. Return ONLY valid JSON.';
-      const result = await generateWithLlm(provider, systemPrompt, filledPrompt, 'onboarding', db, authUser.id);
-      await db.logApiUsage(authUser.id, 'onboarding_workout', result.model, result.usage.prompt_tokens, result.usage.completion_tokens, true, null);
-
-      let cleanedResponse = result.content.replace(/```json/gi, '').replace(/```/g, '').trim();
-      const firstBrace = cleanedResponse.indexOf('{');
-      const lastBrace = cleanedResponse.lastIndexOf('}');
-      if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-        cleanedResponse = cleanedResponse.slice(firstBrace, lastBrace + 1);
-      }
-
-      let generatedProgram;
-      try {
-        generatedProgram = JSON.parse(cleanedResponse);
-      } catch (parseError) {
-        await logError(db, {
-          category: ErrorCategory.PARSING,
-          message: 'Failed to parse AI workout response: ' + parseError.message,
-          severity: ErrorSeverity.ERROR,
-          userId: authUser?.id,
-          component: 'swoltracker.jsx',
-          operation: 'handleGenerateOnboardingWorkout.parseJson',
-          originalError: parseError,
-          context: { responseSnippet: cleanedResponse.substring(0, 500), responseLength: cleanedResponse.length, onboardingData },
-        });
-        throw new Error('The AI returned an invalid response. Please try again.', { cause: parseError });
-      }
-
-      for (let week = 1; week <= 4; week++) {
-        const weekKey = `week${week}`;
-        if (generatedProgram[weekKey]) {
-          await db.saveWorkoutProgram(onboardingGymId, week, generatedProgram[weekKey], authUser.id, true, 'Generated during onboarding');
-        }
-      }
-
-      return true;
+      return { ok: true };
     } catch (error) {
-      console.error('Error generating onboarding workout:', error);
+      console.error('Error saving the onboarding profile:', error);
       await logError(db, {
-        category: ErrorCategory.LLM,
-        message: error.message || 'Failed to generate onboarding workout',
+        category: ErrorCategory.DATABASE,
+        message: error.message || 'Failed to save the onboarding profile',
         severity: ErrorSeverity.ERROR,
-        userId: authUser?.id,
-        component: 'swoltracker.jsx',
-        operation: 'handleGenerateOnboardingWorkout',
+        userId: authUser.id,
+        component: 'useOnboardingActions.js',
+        operation: 'handleSaveOnboardingProfile',
         originalError: error,
-        context: { onboardingData },
       });
-      return false;
+      return { ok: false, message: SAVE_FAILED };
     }
   };
 
   return {
-    handleGenerateOnboardingWorkout,
+    handleSaveOnboardingProfile,
   };
 }

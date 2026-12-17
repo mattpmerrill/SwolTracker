@@ -191,7 +191,7 @@ browser -> generateWithLlm (timeout by request type, friendly error mapping, log
 
 | `requestType` | Output budget | Model | Browser timeout |
 | ------------- | ------------- | ----- | --------------- |
-| `onboarding` | 4000 | provider's `onboarding` model | 65 s |
+| `onboarding` | 4000 | provider's `onboarding` model | 65 s (the web app no longer sends it; the MCP server does) |
 | `swap` | 4000 | provider's `swap` model | 65 s |
 | `weekly` | 8000 | provider's `weekly` model | 280 s (the server allows the provider 270 s) |
 | `program_outline` | 3000 | provider's `weekly` model | 90 s |
@@ -304,12 +304,13 @@ brief (programBriefSchema) + context (programContextSchema)
   `workout_programs`. Database errors are mapped to sentences for the lifter (not the gym owner, input
   rejected with the server's message, no connection, expired session).
 
-### The next-program builder (the only in-app generator)
+### The next-program builder (the only in-app generator, first programs included)
 
 The screen flow on top of the engine. It replaces `AiGeneratorModal` and `useAiGenerator`, which are
 deleted. The in-app generator no longer reads the `multi_week_workout_generator` prompt template; the
 template and the admin prompt editor stay, because the MCP server and admins still use templates. The
-onboarding generator (`handleGenerateOnboardingWorkout`) is a separate path and is unchanged.
+old one-shot onboarding generator is deleted: a first program is written by this same builder (see
+"First program" below).
 
 ```
 entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the entry arguments, focus return)
@@ -719,8 +720,33 @@ Onboarding is agent-first. The Connect screen calls `create_api_key` with all fo
 the key and an MCP config snippet once, and the Confirm screen polls the profile and equipment
 while the user's agent interviews them and calls `update_profile` and `complete_onboarding`. When
 `onboarding_completed` flips, the app re-runs bootstrap (no page reload). "No agent? Set up
-manually" switches to `SimpleOnboarding`: grouped forms, then a first program from the built-in
-LLM path.
+manually" switches to `SimpleOnboarding`: grouped forms that save the profile and equipment
+(`complete_onboarding`) and nothing else.
+
+### First program
+
+Finishing onboarding does not mean having a program, so the app checks. `src/lib/firstProgram.js`
+holds the rule: a signed-in, onboarded person **needs a first program** when they own their gym, the
+gym has no program week at all (`db.hasProgramWeeks`, true / false / null for "could not read"), they
+are not a group member (a member follows the leader's program and never sees a builder) and they have
+not dismissed the prompt on this device (`localStorage`, per user id; it is a prompt, not a wall). When
+the program check failed the answer is `unknown` and nothing is shown. So it is when the group role
+could not be read: `db.getGroupRole` still answers `independent` for an RPC error (other callers only
+show a group), but flags `roleKnown: false`, and a failed read must not look like "not in a group", or
+a member's own empty gym would be offered a program. Bootstrap puts `gymRole`, `groupRoleKnown` and
+`hasProgramWeeks` in the bundle; `useFirstProgram` applies the rule and `AuthenticatedShell` shows
+`FirstProgramScreen` in place of the tabs while it says yes.
+
+The screen offers "Write my program now" (the builder in first-program mode: 4 weeks, this week or next
+by the builder's own start rule, "Plan your first program" wording, and a prompt that says `FIRST PROGRAM`
+instead of `BUILD ON the previous program`), "My AI agent is writing it" (a waiting view that looks
+for the program when it opens, on tab focus and every 20 seconds while the tab is visible (a hidden tab
+does not read), then leaves by itself) and "I'll do this later". The
+manual onboarding ends by opening the builder directly; the agent onboarding lands on the screen with
+the agent choice first. This also catches accounts that were marked onboarded with no program.
+
+A failed profile read is not a new user: `db.readProfile` returns `{ profile, error }`, bootstrap throws
+on `error`, and the app shows its retry screen instead of onboarding.
 
 ## Data model
 

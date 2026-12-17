@@ -15,7 +15,7 @@ const CYCLE = { id: 'c1', gymId: 'g-own', name: 'Strength Base', startWeek: 1, w
 
 function installDb({ role = 'independent', cycles = [CYCLE] } = {}) {
   Object.assign(db, {
-    getProfile: vi.fn().mockResolvedValue({ onboarding_completed: true, program_start_date: '2026-09-07' }),
+    readProfile: vi.fn().mockResolvedValue({ profile: { onboarding_completed: true, program_start_date: '2026-09-07' }, error: null }),
     getBuddies: vi.fn().mockResolvedValue([]),
     getReceivedRequests: vi.fn().mockResolvedValue([]),
     getSentRequests: vi.fn().mockResolvedValue([]),
@@ -29,6 +29,7 @@ function installDb({ role = 'independent', cycles = [CYCLE] } = {}) {
     hasAgentKey: vi.fn().mockResolvedValue(false),
     getGymEquipment: vi.fn().mockResolvedValue([]),
     getAllWorkoutPrograms: vi.fn().mockResolvedValue({}),
+    hasProgramWeeks: vi.fn().mockResolvedValue(false),
     getWorkoutLogsInWeekRange: vi.fn().mockResolvedValue([]),
     getWorkoutCompletions: vi.fn().mockResolvedValue([]),
     getMissedDays: vi.fn().mockResolvedValue([]),
