@@ -44,9 +44,7 @@ export const signInWithGoogle = async () => {
 // Compose domain repositories into unified db object
 const profilesRepo = createProfilesRepo(supabase)
 const gymsRepo = createGymsRepo(supabase)
-const maxesRepo = createMaxesRepo(supabase, {
-  getGymMembers: gymsRepo.getGymMembers,
-})
+const maxesRepo = createMaxesRepo(supabase)
 const programsRepo = createProgramsRepo(supabase)
 const logsRepo = createLogsRepo(supabase)
 const insightsRepo = createInsightsRepo(supabase)

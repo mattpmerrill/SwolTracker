@@ -14,18 +14,6 @@ export function createAppSettingsRepo(supabase) {
     return data || 'openai'
   }
 
-  const getAppSetting = async (key) => {
-    if (!supabase) return null
-    const { data, error } = await supabase
-      .rpc('get_app_setting', { p_key: key })
-
-    if (error) {
-      console.error('Error getting app setting:', error)
-      return null
-    }
-    return data
-  }
-
   const saveAppSetting = async (key, value) => {
     if (!supabase) return false
     const { data, error } = await supabase
@@ -72,7 +60,6 @@ export function createAppSettingsRepo(supabase) {
 
   return {
     getLlmProvider,
-    getAppSetting,
     saveAppSetting,
     getAllAppSettings,
     logApiUsage,

@@ -41,23 +41,6 @@ export function createGymsRepo(supabase) {
     return { id: data }
   }
 
-  const joinGym = async (inviteCode, userId) => {
-    if (!supabase) return { error: 'Not configured' }
-    const { data: gym } = await supabase
-      .from('gyms')
-      .select('id')
-      .eq('invite_code', inviteCode)
-      .single()
-
-    if (!gym) return { error: 'Invalid invite code' }
-
-    const { error } = await supabase
-      .from('gym_members')
-      .insert({ gym_id: gym.id, user_id: userId, role: 'member' })
-
-    return { gym, error }
-  }
-
   const getGymMembers = async (gymId) => {
     if (!supabase) return []
     const { data } = await supabase
@@ -114,7 +97,7 @@ export function createGymsRepo(supabase) {
   }
 
   return {
-    getMyGyms, createGym, joinGym, getGymMembers,
+    getMyGyms, createGym, getGymMembers,
     getGymEquipment, addEquipment, removeEquipment,
   }
 }

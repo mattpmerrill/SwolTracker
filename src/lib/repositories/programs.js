@@ -2,17 +2,6 @@
  * Workout programs repository (weekly prescribed workouts as JSONB)
  */
 export function createProgramsRepo(supabase) {
-  const getWorkoutProgram = async (gymId, weekNumber) => {
-    if (!supabase) return null
-    const { data } = await supabase
-      .from('workout_programs')
-      .select('*')
-      .eq('gym_id', gymId)
-      .eq('week_number', weekNumber)
-      .single()
-    return data
-  }
-
   const getAllWorkoutPrograms = async (gymId) => {
     if (!supabase) return {}
     const { data } = await supabase
@@ -48,7 +37,6 @@ export function createProgramsRepo(supabase) {
   }
 
   return {
-    getWorkoutProgram,
     getAllWorkoutPrograms,
     saveWorkoutProgram,
   }
