@@ -14,8 +14,9 @@ const REPS_VISIBLE_MAX = 16;
  *  - Tap the weight text → inline weight editor (stepper + input + reset).
  *  - Tap the reps text → inline reps editor (stepper + input + reset).
  *  - Tap anywhere else → logs the set (at current displayed weight/reps).
- * Bodyweight rows have no weight control — the vacated column shows last
- * session / effort / rest so the whole row stays a log tap.
+ * Bodyweight rows show last session / effort / rest in the weight column so the
+ * whole row stays a log tap, plus a quiet "+ weight" that opens the same weight
+ * editor (the name rule only picks the default look; any row can record a weight).
  * Edit mode blocks the log tap so the two never collide.
  */
 export default function SetRow({
@@ -330,11 +331,23 @@ export default function SetRow({
                 )}
               </>
             ) : (
-              bodyweightHint ? (
-                <span className="text-sm text-zinc-400 truncate">
-                  {bodyweightHint}
-                </span>
-              ) : null
+              <>
+                {bodyweightHint ? (
+                  <span className="text-sm text-zinc-400 truncate">
+                    {bodyweightHint}
+                  </span>
+                ) : null}
+                {weightField.canAddWeight && !isDisabled && !isLogged && onWeightChange && (
+                  <button
+                    type="button"
+                    onClick={openWeightEditor}
+                    aria-label={`Add weight to set ${setIndex + 1}`}
+                    className="text-xs text-orange-500 hover:text-orange-400 font-medium transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+                  >
+                    + weight
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}

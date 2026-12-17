@@ -133,47 +133,56 @@ describe('isBodyweightMovement', () => {
 describe('setWeightFieldState', () => {
   it('shows the prescribed weight when there is one', () => {
     expect(setWeightFieldState({ prescribedWeight: 135, weightOverride: null, bodyweight: false }))
-      .toEqual({ kind: 'weight', showAddMax: false });
+      .toEqual({ kind: 'weight', showAddMax: false, canAddWeight: false });
   });
 
   it('lets a blank row be filled in: logged blank, unticked, weight typed, ticked again', () => {
     const fresh = { prescribedWeight: null, weightOverride: null, bodyweight: false };
-    expect(setWeightFieldState(fresh)).toEqual({ kind: 'blank', showAddMax: false });
+    expect(setWeightFieldState(fresh)).toEqual({ kind: 'blank', showAddMax: false, canAddWeight: false });
     // After the lifter types 25 the same row is a weight row, and that number is what a tick logs
     // (ExerciseCard logs override ?? prescribed).
     const filled = { ...fresh, weightOverride: 25 };
-    expect(setWeightFieldState(filled)).toEqual({ kind: 'weight', showAddMax: false });
+    expect(setWeightFieldState(filled)).toEqual({ kind: 'weight', showAddMax: false, canAddWeight: false });
     expect(filled.weightOverride ?? filled.prescribedWeight).toBe(25);
   });
 
   it('shows the lifter-entered weight even on a row that was bodyweight', () => {
     expect(setWeightFieldState({ prescribedWeight: null, weightOverride: 25, bodyweight: true }))
-      .toEqual({ kind: 'weight', showAddMax: false });
+      .toEqual({ kind: 'weight', showAddMax: false, canAddWeight: false });
   });
 
   it('gives a loaded row with no weight a blank "Add weight" field', () => {
     expect(setWeightFieldState({ prescribedWeight: null, weightOverride: null, bodyweight: false }))
-      .toEqual({ kind: 'blank', showAddMax: false });
+      .toEqual({ kind: 'blank', showAddMax: false, canAddWeight: false });
   });
 
   it('keeps the field AND offers Add Max on a percentage row without a max', () => {
     expect(setWeightFieldState({ prescribedWeight: null, weightOverride: null, bodyweight: false, percentage: 65 }))
-      .toEqual({ kind: 'blank', showAddMax: true });
+      .toEqual({ kind: 'blank', showAddMax: true, canAddWeight: false });
   });
 
   it('offers Add Max on a percentage row that already has an override, but no max (prescribed null)', () => {
     expect(setWeightFieldState({ prescribedWeight: null, weightOverride: 185, bodyweight: false, percentage: 65 }))
-      .toEqual({ kind: 'weight', showAddMax: true });
+      .toEqual({ kind: 'weight', showAddMax: true, canAddWeight: false });
   });
 
-  it('shows no weight field for a bodyweight row', () => {
+  it('shows no weight field for a bodyweight row, but still offers to add a weight', () => {
     expect(setWeightFieldState({ prescribedWeight: null, weightOverride: null, bodyweight: true }))
-      .toEqual({ kind: 'none', showAddMax: false });
+      .toEqual({ kind: 'none', showAddMax: false, canAddWeight: true });
+  });
+
+  it('only a bodyweight row without a weight offers + weight; once one is entered it is a weight row', () => {
+    const bodyweightRow = { prescribedWeight: null, weightOverride: null, bodyweight: true };
+    expect(setWeightFieldState(bodyweightRow).canAddWeight).toBe(true);
+    expect(setWeightFieldState({ ...bodyweightRow, weightOverride: 25 }))
+      .toEqual({ kind: 'weight', showAddMax: false, canAddWeight: false });
+    expect(setWeightFieldState({ ...bodyweightRow, bodyweight: false }).canAddWeight).toBe(false);
+    expect(setWeightFieldState({ ...bodyweightRow, percentage: 65 }).canAddWeight).toBe(false);
   });
 
   it('never prompts for a max once the row has a computed weight', () => {
     expect(setWeightFieldState({ prescribedWeight: 195, weightOverride: null, bodyweight: false, percentage: 65 }))
-      .toEqual({ kind: 'weight', showAddMax: false });
+      .toEqual({ kind: 'weight', showAddMax: false, canAddWeight: false });
   });
 });
 

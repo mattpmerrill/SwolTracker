@@ -13,6 +13,10 @@ import { calculateWeight, findMaxKey } from './workout';
 //     because a qualifier before it is fine ("Diamond Push-Ups", "Ring Dips", "Side Plank") while
 //     a lift after it makes a different, loaded exercise ("Plank Row", "Push-Up to Row").
 // Anything else, including every name this does not know, gets a field.
+//
+// This only chooses how a row LOOKS by default. It never decides whether a weight CAN be recorded:
+// a bodyweight row still offers "+ weight" (canAddWeight below), because a program can list plain
+// "Pull-Ups" and the lifter wear a belt.
 const LOAD_WORD = /\b(weighted|loaded|assisted|belt|cable|machine|bands?|banded|barbell|dumbbells?|kettlebells?|db|kb|plates?|vest|chains?|ez bar|trap bar|sled|landmine|smith)\b|(?<!\bjump\s)(?<!\bskipping\s)\bropes?\b|\d\s*(lbs?|kgs?)\b/;
 const BODYWEIGHT_MOVEMENT = /\b(pull ?ups?|chin ?ups?|push ?ups?|dips?|planks?|sit ?ups?|crunch(es)?|burpees?|air squats?|jumping jacks?|mountain climbers?|hollow (body )?holds?|l ?sits?|handstand holds?|bear crawls?|jump rope|skipping( rope)?)$/;
 const BODYWEIGHT_NOTE = /\b(bodyweight|body weight|bw|no weight|unweighted)\b/i;
@@ -73,13 +77,15 @@ export function isBodyweightMovement(exercise) {
  *  kind 'blank'  : a loaded row with no number yet; reads "Add weight" and is tappable
  *  kind 'none'   : a bodyweight row; the column shows a hint and the whole row logs
  *  showAddMax    : a percentage row with no max behind it; offer to record the max in place
+ *  canAddWeight  : a 'none' row; the hint stays and a quiet "+ weight" opens the weight editor.
+ *                  Once a weight is entered the row is kind 'weight' like any other.
  */
 export function setWeightFieldState({ prescribedWeight, weightOverride, bodyweight, percentage = null }) {
   const hasWeight = prescribedWeight != null || weightOverride != null;
   const showAddMax = Boolean(percentage) && prescribedWeight == null;
-  if (hasWeight) return { kind: 'weight', showAddMax };
-  if (bodyweight && !percentage) return { kind: 'none', showAddMax: false };
-  return { kind: 'blank', showAddMax };
+  if (hasWeight) return { kind: 'weight', showAddMax, canAddWeight: false };
+  if (bodyweight && !percentage) return { kind: 'none', showAddMax: false, canAddWeight: true };
+  return { kind: 'blank', showAddMax, canAddWeight: false };
 }
 
 /**
