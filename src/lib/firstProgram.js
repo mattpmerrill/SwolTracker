@@ -101,8 +101,9 @@ export function onboardedViaFor(remembered, userId) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Look for a program now, when the tab becomes visible, when the window gets focus, and every
- * `intervalMs` while it runs. A program that appears is reported once and the watching stops.
+ * Look for a program at once, when the tab becomes visible, when the window gets focus, and every
+ * `intervalMs` while it runs. The interval beat (and the first look) is skipped while the tab is
+ * hidden: coming back to it triggers a look, so a tab left open in the background reads nothing. A program that appears is reported once and the watching stops.
  * Checks never overlap. A check that answers null or throws is "failed": it is shown, and the
  * watching goes on.
  * @param {object} args
@@ -152,9 +153,14 @@ export function watchForProgram({
     if (doc?.visibilityState === 'visible') run();
   };
   const onFocus = () => { run(); };
-  const timer = setInterval(run, intervalMs);
+  const onBeat = () => {
+    if (doc?.visibilityState === 'hidden') return;
+    run();
+  };
+  const timer = setInterval(onBeat, intervalMs);
   doc?.addEventListener('visibilitychange', onVisibility);
   win?.addEventListener('focus', onFocus);
+  onBeat();
 
   function cleanup() {
     clearInterval(timer);

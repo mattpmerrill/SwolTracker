@@ -123,15 +123,24 @@ describe('useFirstProgram: my agent is writing it', () => {
     expect(mocks.db.hasProgramWeeks).not.toHaveBeenCalled();
   });
 
+  it('looks at once when the waiting view opens, not 20 seconds later', async () => {
+    mocks.db.hasProgramWeeks.mockResolvedValue(false);
+    const { view } = mount({ source: 'agent' });
+    view.result.current.waitForAgent();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(1);
+    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledWith('g1');
+  });
+
   it('looks every 20 seconds, re-reads the program when one appears, and leaves by itself', async () => {
-    mocks.db.hasProgramWeeks.mockResolvedValueOnce(false).mockResolvedValue(true);
+    mocks.db.hasProgramWeeks.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true);
     const { view, props } = mount({ source: 'agent' });
     view.result.current.waitForAgent();
     expect(view.result.current.view).toBe('waiting');
     expect(view.result.current.show).toBe(true);
 
     await vi.advanceTimersByTimeAsync(20000);
-    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(1);
+    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(2);
     expect(mocks.db.hasProgramWeeks).toHaveBeenCalledWith('g1');
     expect(mocks.reloadProgram).not.toHaveBeenCalled();
     expect(view.result.current.show).toBe(true);
@@ -141,14 +150,14 @@ describe('useFirstProgram: my agent is writing it', () => {
     expect(view.result.current.show).toBe(false);
 
     await vi.advanceTimersByTimeAsync(60000);
-    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(2);
+    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(3);
   });
 
   it('says so when a look failed, and keeps looking', async () => {
     mocks.db.hasProgramWeeks.mockResolvedValueOnce(null).mockResolvedValue(false);
     const { view } = mount();
     view.result.current.waitForAgent();
-    await vi.advanceTimersByTimeAsync(20000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(view.result.current.failed).toBe(true);
     await vi.advanceTimersByTimeAsync(20000);
     expect(view.result.current.failed).toBe(false);
@@ -158,12 +167,14 @@ describe('useFirstProgram: my agent is writing it', () => {
     mocks.db.hasProgramWeeks.mockResolvedValue(false);
     const { view } = mount();
     view.result.current.waitForAgent();
-    view.result.current.checkNow();
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(1);
+    view.result.current.checkNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(2);
     view.result.current.backToChoices();
     await vi.advanceTimersByTimeAsync(60000);
-    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(1);
+    expect(mocks.db.hasProgramWeeks).toHaveBeenCalledTimes(2);
   });
 
   it('a program that appears while the answer is a read of a member\'s leader gym uses the program gym it was given', async () => {

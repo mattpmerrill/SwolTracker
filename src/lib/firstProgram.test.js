@@ -141,19 +141,20 @@ describe('watchForProgram', () => {
 
   const settle = () => vi.advanceTimersByTimeAsync(0);
 
-  it('checks every 20 seconds while open and stops when told to', async () => {
+  it('looks once at once when it opens, then every 20 seconds while open, and stops when told to', async () => {
     const check = vi.fn().mockResolvedValue(false);
     const { stop } = watchForProgram({ check, onFound: vi.fn(), doc, win });
     expect(PROGRAM_WATCH_INTERVAL_MS).toBe(20000);
-    await vi.advanceTimersByTimeAsync(19999);
-    expect(check).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
     expect(check).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(19999);
+    expect(check).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(check).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(40000);
-    expect(check).toHaveBeenCalledTimes(3);
+    expect(check).toHaveBeenCalledTimes(4);
     stop();
     await vi.advanceTimersByTimeAsync(60000);
-    expect(check).toHaveBeenCalledTimes(3);
+    expect(check).toHaveBeenCalledTimes(4);
     expect(doc.listeners.visibilitychange.size).toBe(0);
     expect(win.listeners.focus.size).toBe(0);
   });
@@ -161,21 +162,40 @@ describe('watchForProgram', () => {
   it('checks when the tab becomes visible, and when the window gets focus, not when it is hidden', async () => {
     const check = vi.fn().mockResolvedValue(false);
     watchForProgram({ check, onFound: vi.fn(), doc, win });
+    await settle();
+    expect(check).toHaveBeenCalledTimes(1);
     doc.visibilityState = 'hidden';
     doc.fire('visibilitychange');
     await settle();
-    expect(check).not.toHaveBeenCalled();
+    expect(check).toHaveBeenCalledTimes(1);
     doc.visibilityState = 'visible';
     doc.fire('visibilitychange');
     await settle();
-    expect(check).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledTimes(2);
     win.fire('focus');
     await settle();
+    expect(check).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not look on the 20-second beat while the tab is hidden, and looks as soon as it is back', async () => {
+    const check = vi.fn().mockResolvedValue(false);
+    watchForProgram({ check, onFound: vi.fn(), doc, win });
+    await settle();
+    expect(check).toHaveBeenCalledTimes(1);
+    doc.visibilityState = 'hidden';
+    doc.fire('visibilitychange');
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(check).toHaveBeenCalledTimes(1);
+    doc.visibilityState = 'visible';
+    doc.fire('visibilitychange');
+    await settle();
     expect(check).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(check).toHaveBeenCalledTimes(3);
   });
 
   it('reports the program once, and stops watching', async () => {
-    const check = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValue(true);
+    const check = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValue(true);
     const onFound = vi.fn();
     watchForProgram({ check, onFound, doc, win });
     await vi.advanceTimersByTimeAsync(20000);
@@ -185,14 +205,14 @@ describe('watchForProgram', () => {
     win.fire('focus');
     await vi.advanceTimersByTimeAsync(60000);
     expect(onFound).toHaveBeenCalledTimes(1);
-    expect(check).toHaveBeenCalledTimes(2);
+    expect(check).toHaveBeenCalledTimes(3);
   });
 
   it('keeps watching after a check that failed, and says so', async () => {
     const check = vi.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('network')).mockResolvedValue(false);
     const onStatus = vi.fn();
     watchForProgram({ check, onFound: vi.fn(), onStatus, doc, win });
-    await vi.advanceTimersByTimeAsync(20000);
+    await settle();
     expect(onStatus).toHaveBeenLastCalledWith({ checking: false, failed: true });
     await vi.advanceTimersByTimeAsync(20000);
     expect(onStatus).toHaveBeenLastCalledWith({ checking: false, failed: true });
@@ -228,8 +248,10 @@ describe('watchForProgram', () => {
   it('checkNow runs a check on demand', async () => {
     const check = vi.fn().mockResolvedValue(false);
     const watcher = watchForProgram({ check, onFound: vi.fn(), doc, win });
-    watcher.checkNow();
     await settle();
     expect(check).toHaveBeenCalledTimes(1);
+    watcher.checkNow();
+    await settle();
+    expect(check).toHaveBeenCalledTimes(2);
   });
 });
