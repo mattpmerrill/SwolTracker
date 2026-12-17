@@ -8,7 +8,7 @@ import { createQueryTools } from "./queries.js";
 /** What an agent should do next. Decided by code, never by the model. */
 export type NextStep = "finish_profile" | "build_first_program" | "none";
 
-export const NEXT_STEP_HINTS: Record<NextStep, string> = {
+const NEXT_STEP_HINTS: Record<NextStep, string> = {
   finish_profile:
     "Interview the user briefly: ask grouped questions (name, gender, age, bodyweight in pounds, goals, training days, session length, home or gym, equipment) and save each answer with update_profile, then call complete_onboarding. Never invent profile facts; ask.",
   build_first_program:
@@ -16,7 +16,7 @@ export const NEXT_STEP_HINTS: Record<NextStep, string> = {
   none: "Nothing is required. Call get_todays_workout to see what the user trains today.",
 };
 
-export function decideNextStep(onboardingCompleted: boolean, hasProgram: boolean): NextStep {
+function decideNextStep(onboardingCompleted: boolean, hasProgram: boolean): NextStep {
   if (!onboardingCompleted) return "finish_profile";
   return hasProgram ? "none" : "build_first_program";
 }
