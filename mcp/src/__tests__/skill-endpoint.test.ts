@@ -137,6 +137,19 @@ describe('SKILL.md', () => {
     expect(section).toContain('set_program_cycle');
   });
 
+  it('tells an agent that a group member follows the leader and never writes a program', () => {
+    const { body } = parseFrontmatter(readSkill());
+    const start = body.slice(body.indexOf('## Start here'), body.indexOf('\n## ', body.indexOf('## Start here') + 5));
+    const driving = body.slice(body.indexOf('### Driving onboarding'), body.indexOf('### Async coaching'));
+    for (const section of [start, driving]) {
+      expect(section).toContain('follow_leader');
+      expect(section).toMatch(/ask the (group )?leader/i);
+    }
+    expect(driving).toContain('follows_leader');
+    expect(driving).toMatch(/only the (group )?leader can/i);
+    expect(driving).toMatch(/do not call `save_workout_program`, `generate_workout_program` or `set_program_cycle`/i);
+  });
+
   describe('Start here', () => {
     const startHere = () => {
       const { body } = parseFrontmatter(readSkill());
@@ -172,7 +185,7 @@ describe('SKILL.md', () => {
     it('names only tools that exist', () => {
       const { section } = startHere();
       const registered = new Set(buildApp(createMcpMockSupabase() as any).tools.map((t) => t.name));
-      const allowed = new Set(['finish_profile', 'build_first_program', 'next_step', 'weight_lbs', 'gym_id', 'week_number', 'day_name', 'lookback_weeks']);
+      const allowed = new Set(['finish_profile', 'build_first_program', 'follow_leader', 'follows_leader', 'next_step', 'weight_lbs', 'gym_id', 'week_number', 'day_name', 'lookback_weeks']);
       const words = [...section.matchAll(/`([a-z]+(?:_[a-z]+)+)(?:\(|`)/g)].map((m) => m[1]);
       expect(words.length).toBeGreaterThan(10);
       for (const w of new Set(words)) expect(registered.has(w) || allowed.has(w), w).toBe(true);

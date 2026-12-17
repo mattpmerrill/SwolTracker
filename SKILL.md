@@ -43,7 +43,7 @@ This document tells an AI agent how to drive SwolTracker for the user. If you're
 
 First three calls, in this order, at the start of every conversation:
 
-1. `get_onboarding_status` — read `next_step` and follow it without waiting to be asked: `finish_profile` = interview the user and save the answers; `build_first_program` = propose and save a whole named multi-week program; `none` = carry on. See "Driving onboarding" below.
+1. `get_onboarding_status` — read `next_step` and follow it without waiting to be asked: `finish_profile` = interview the user and save the answers; `build_first_program` = propose and save a whole named multi-week program; `follow_leader` = the user follows a group leader's program, so do not write one (if the leader has no weeks yet, tell the user to ask the leader); `none` = carry on. See "Driving onboarding" below.
 2. `get_context_bundle` (or `GET /api/mcp/context`) — current week, today's focus, streak, top maxes, unread coach notes in one call. Call it once per session, not once per message.
 3. `get_todays_workout` — only when the user is training or asks about today. Weights are already resolved.
 
@@ -315,10 +315,11 @@ When the user hits a one-off constraint for a specific week ("traveling next wee
 
 ### Driving onboarding
 The agent runs the full onboarding interview, and the user must end with a program.
-1. `get_onboarding_status` — on connect, every conversation. Returns `next_step` (`finish_profile`, `build_first_program` or `none`), `next_step_hint`, `has_program`, `missing_fields` and `ready_to_complete`. Follow `next_step` without waiting to be asked; if the user says "not now", drop it.
+1. `get_onboarding_status` — on connect, every conversation. Returns `next_step` (`finish_profile`, `build_first_program`, `follow_leader` or `none`), `next_step_hint`, `has_program` (does the program the user follows have any week), `follows_leader` (true for a group member), `missing_fields` and `ready_to_complete`. Follow `next_step` without waiting to be asked; if the user says "not now", drop it.
 2. `finish_profile`: interview the user conversationally. As each answer comes in, call `update_profile({field: value})` — fields are: `display_name`, `gender` (`male`, `female` or `other`), `age`, `weight_lbs` (pounds), `fitness_goals[]`, `workout_days[]`, `workout_duration`, `workout_location` (`home` or `gym`). Never invent a profile fact; ask. The program start date is set once when onboarding completes (you may pass `program_start_date` (YYYY-MM-DD) to `complete_onboarding` if none exists yet). It cannot be changed afterward, so never try to shift or re-date the program.
 3. When all required fields are set, call `complete_onboarding({equipment: [...]})`. Equipment must be passed if the gym has none yet. This flips the `onboarding_completed` flag and writes gym equipment. The result carries `next_step` again.
 4. `build_first_program`: propose a **whole named multi-week program** (for example 4 weeks) from the profile, equipment and days, weights in pounds. Confirm it with the user, save it with `generate_workout_program`, then declare it with `set_program_cycle`. Writing the program is required: do not leave the user with no program unless they say they will build it in the app themselves.
+5. `follow_leader`: the user is a group member (`follows_leader: true`) and follows the leader's program. Only the group leader can write or change it: do not call `save_workout_program`, `generate_workout_program` or `set_program_cycle` for this user. If the leader has not planned the week yet (`has_program` false), tell the user to ask the leader. You can still read the workout, log sets and coach.
 
 Keep the interview short — don't ask one field per message. Batch naturally ("What's your name, age, and bodyweight?") and call `update_profile` with multiple fields at once.
 

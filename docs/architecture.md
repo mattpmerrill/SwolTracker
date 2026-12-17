@@ -733,10 +733,13 @@ The agent is told what to do next by the server, not by the user's wording. The 
 `instructions` (initialize reply), the `get_onboarding_status` tool description and `SKILL.md` all
 carry one rule: at the start of a conversation call `get_onboarding_status` and follow `next_step`.
 `next_step` is decided by code (`decideNextStep` in `mcp/src/tools/onboarding.ts`): `finish_profile`
-while `onboarding_completed` is false; `build_first_program` once it is true and no
-`workout_programs` week exists for the gym whose program the user follows (the leader's gym for a
-group member, otherwise the primary gym); `none` otherwise. `has_program` and a one-sentence
-`next_step_hint` come with it, and `complete_onboarding` returns the same fields. The agent only
+while `onboarding_completed` is false; `follow_leader` for anyone who follows a group leader's
+program (`resolveLeaderProgramGym` returns a gym), whether or not the leader's gym has weeks, because
+only the leader can write that program (`save_workout_program` would write the member's own,
+unfollowed gym and `set_program_cycle` refuses a follower); `build_first_program` once onboarding is
+done and the user's own primary gym has no `workout_programs` week; `none` otherwise. `has_program`
+(does the followed program have any week), `follows_leader` and a one-sentence `next_step_hint`
+come with it, and `complete_onboarding` returns the same fields. The agent only
 receives the tool's text, so both onboarding reads return their structured data as JSON text.
 `gender` is `male`, `female` or `other` and `workout_location` is `home` or `gym` (the database CHECK
 constraints); the tool schemas are enums of exactly those values, and a CHECK failure that still

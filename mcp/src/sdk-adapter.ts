@@ -60,6 +60,7 @@ export const SERVER_INSTRUCTIONS = `SwolTracker is a workout app. You are the us
 First contact: at the start of a conversation, even if the user only says hello, call get_onboarding_status and follow its next_step without waiting to be asked.
 - finish_profile: interview the user briefly (grouped questions, not one field per message), save the answers with update_profile, then call complete_onboarding. Never invent profile facts; ask.
 - build_first_program: propose a WHOLE named multi-week program (for example 4 weeks) from the profile and equipment, confirm it with the user, save it with generate_workout_program and declare it with set_program_cycle. Never leave the user with no program unless they say they will build it in the app.
+- follow_leader: the user follows a group leader's program. Only the leader can write it, so never save or change a program for them (no save_workout_program, generate_workout_program or set_program_cycle). If the leader has no weeks yet, tell the user to ask the leader. Reading the workout, logging sets and coaching still work.
 - none: go straight to what they asked; get_todays_workout is today's workout.
 If they say not now, drop it.
 
@@ -731,7 +732,7 @@ export function buildApp(supabase: SupabaseClient, deps?: BuildAppDeps): BotNati
     // ── Onboarding (agent drives the interview) ─────────────
     defineTool({
       name: "get_onboarding_status",
-      description: "Call this first, at the start of every conversation. Returns { summary, next_step, next_step_hint, has_program, onboarding_completed, profile, equipment, missing_fields, ready_to_complete }. Follow next_step without waiting to be asked: finish_profile = interview the user briefly and save answers with update_profile, then complete_onboarding; build_first_program = propose a WHOLE named multi-week program, confirm it, save it with generate_workout_program and declare it with set_program_cycle (never leave the user with no program unless they say they will build it in the app); none = go straight to the request. Weights are in pounds. Never invent profile facts.",
+      description: "Call this first, at the start of every conversation. Returns { summary, next_step, next_step_hint, has_program, follows_leader, onboarding_completed, profile, equipment, missing_fields, ready_to_complete }. Follow next_step without waiting to be asked: finish_profile = interview the user briefly and save answers with update_profile, then complete_onboarding; build_first_program = propose a WHOLE named multi-week program, confirm it, save it with generate_workout_program and declare it with set_program_cycle (never leave the user with no program unless they say they will build it in the app); follow_leader = the user follows a group leader's program: never save or change a program for them (only the leader can), and if the leader has no weeks yet tell the user to ask the leader; none = go straight to the request. Weights are in pounds. Never invent profile facts.",
       category: "query",
       scopes: ["read"],
       schema: {},
@@ -764,7 +765,7 @@ export function buildApp(supabase: SupabaseClient, deps?: BuildAppDeps): BotNati
     }),
     defineTool({
       name: "complete_onboarding",
-      description: "Finalize onboarding: merges any fields passed here with what's already on the profile, writes equipment to the user's gym, and flips onboarding_completed to true. Throws invalid_args if any required field is still missing. `program_start_date` is write-once: it is only applied if the profile has none yet. Pass `equipment` on the final call if you haven't populated gym_equipment another way. The result carries next_step: build_first_program means the user still has NO program, so propose a whole named multi-week program next (generate_workout_program, then set_program_cycle).",
+      description: "Finalize onboarding: merges any fields passed here with what's already on the profile, writes equipment to the user's gym, and flips onboarding_completed to true. Throws invalid_args if any required field is still missing. `program_start_date` is write-once: it is only applied if the profile has none yet. Pass `equipment` on the final call if you haven't populated gym_equipment another way. The result carries next_step: build_first_program means the user still has NO program, so propose a whole named multi-week program next (generate_workout_program, then set_program_cycle). next_step: follow_leader means the user follows a group leader's program: do not write one for them. The result also carries follows_leader.",
       category: "action",
       scopes: ["write:logs"],
       schema: {

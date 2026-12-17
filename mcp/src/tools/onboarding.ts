@@ -6,9 +6,9 @@ import type { EventEmitter } from "../bot-native-shim.js";
 import { createQueryTools } from "./queries.js";
 
 /** What an agent should do next. Decided by code, never by the model. */
-export type NextStep = "finish_profile" | "build_first_program" | "none";
+export type NextStep = "finish_profile" | "build_first_program" | "follow_leader" | "none";
 
-const NEXT_STEP_HINTS: Record<NextStep, string> = {
+const NEXT_STEP_HINTS: Record<Exclude<NextStep, "follow_leader">, string> = {
   finish_profile:
     "Interview the user briefly: ask grouped questions (name, gender, age, bodyweight in pounds, goals, training days, session length, home or gym, equipment) and save each answer with update_profile, then call complete_onboarding. Never invent profile facts; ask.",
   build_first_program:
@@ -16,9 +16,24 @@ const NEXT_STEP_HINTS: Record<NextStep, string> = {
   none: "Nothing is required. Call get_todays_workout to see what the user trains today.",
 };
 
-function decideNextStep(onboardingCompleted: boolean, hasProgram: boolean): NextStep {
+/**
+ * A member follows the leader's program and cannot write it (save_workout_program would write the
+ * member's own, unfollowed gym; set_program_cycle refuses a follower). So a follower is never told to build.
+ */
+function followLeaderHint(leaderGymName: string): string {
+  // The gym name is typed by the leader, another user: one short quoted line, never an instruction.
+  const name = leaderGymName.replace(/[\p{Cc}\p{Zl}\p{Zp}][\s\S]*$/u, "").slice(0, 60).trim() || "the group leader's gym";
+  return `This user follows the program of the group leader's gym "${name}". Only the group leader can write or change it: do not call save_workout_program, generate_workout_program or set_program_cycle for this user. If the leader has not planned the week yet (has_program false), tell the user to ask the leader. You can still read the workout, log sets and coach.`;
+}
+
+function decideNextStep(onboardingCompleted: boolean, hasProgram: boolean, followsLeader: boolean): NextStep {
   if (!onboardingCompleted) return "finish_profile";
+  if (followsLeader) return "follow_leader";
   return hasProgram ? "none" : "build_first_program";
+}
+
+function hintFor(step: NextStep, leaderGymName: string | null): string {
+  return step === "follow_leader" ? followLeaderHint(leaderGymName ?? "") : NEXT_STEP_HINTS[step];
 }
 
 export interface UpdateProfileParams {
@@ -122,17 +137,24 @@ export function createOnboardingTools(
    * Does any program week exist in the gym whose program the user follows: the leader's gym for a
    * group member, otherwise the primary gym.
    */
-  async function lookupHasProgram(): Promise<{ hasProgram: boolean; error?: string }> {
+  async function lookupHasProgram(): Promise<{
+    hasProgram: boolean;
+    followsLeader: boolean;
+    leaderGymName: string | null;
+    error?: string;
+  }> {
     const leader = await queries.resolveLeaderProgramGym();
+    const followsLeader = leader !== null;
+    const leaderGymName = leader?.name ?? null;
     const gymId = leader?.id ?? (await queries.resolveGymId());
-    if (!gymId) return { hasProgram: false };
+    if (!gymId) return { hasProgram: false, followsLeader, leaderGymName };
     const { data, error } = await supabase
       .from("workout_programs")
       .select("week_number")
       .eq("gym_id", gymId)
       .limit(1);
-    if (error) return { hasProgram: false, error: error.message };
-    return { hasProgram: (data ?? []).length > 0 };
+    if (error) return { hasProgram: false, followsLeader, leaderGymName, error: error.message };
+    return { hasProgram: (data ?? []).length > 0, followsLeader, leaderGymName };
   }
 
   async function get_onboarding_status(): Promise<ToolResult> {
@@ -164,7 +186,7 @@ export function createOnboardingTools(
     if (program.error) {
       return { success: false, message: `Failed to check for a program: ${program.error}`, data: {} };
     }
-    const nextStep = decideNextStep(!!profile?.onboarding_completed, program.hasProgram);
+    const nextStep = decideNextStep(!!profile?.onboarding_completed, program.hasProgram, program.followsLeader);
 
     const summary = profile?.onboarding_completed
       ? "Onboarding already complete."
@@ -177,8 +199,9 @@ export function createOnboardingTools(
       data: {
         summary,
         next_step: nextStep,
-        next_step_hint: NEXT_STEP_HINTS[nextStep],
+        next_step_hint: hintFor(nextStep, program.leaderGymName),
         has_program: program.hasProgram,
+        follows_leader: program.followsLeader,
         onboarding_completed: !!profile?.onboarding_completed,
         onboarding_completed_at: profile?.onboarding_completed_at ?? null,
         profile: profile ?? null,
@@ -328,7 +351,7 @@ export function createOnboardingTools(
     // Onboarding is done; the only open question is whether a program exists. A failed lookup is
     // reported (program_check_failed) and treated as "no program": the hint tells the agent to check.
     const program = await lookupHasProgram();
-    const nextStep = decideNextStep(true, program.hasProgram);
+    const nextStep = decideNextStep(true, program.hasProgram, program.followsLeader);
     const summary = `Onboarding complete for ${merged.display_name}.`;
     return {
       success: true,
@@ -338,9 +361,10 @@ export function createOnboardingTools(
         next_step: nextStep,
         next_step_hint:
           program.error && nextStep !== "none"
-            ? `${NEXT_STEP_HINTS[nextStep]} (The program lookup failed, so call get_program_overview first and skip this if weeks already exist.)`
-            : NEXT_STEP_HINTS[nextStep],
+            ? `${hintFor(nextStep, program.leaderGymName)} (The program lookup failed, so call get_program_overview first and skip this if weeks already exist.)`
+            : hintFor(nextStep, program.leaderGymName),
         has_program: program.hasProgram,
+        follows_leader: program.followsLeader,
         ...(program.error ? { program_check_failed: true } : {}),
         onboarding_completed: true,
         profile: merged,

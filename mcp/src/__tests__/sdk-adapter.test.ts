@@ -158,15 +158,31 @@ describe('SERVER_INSTRUCTIONS', () => {
 
   it('carries the first-contact rule', () => {
     expect(SERVER_INSTRUCTIONS).toContain('get_onboarding_status');
-    for (const v of ['finish_profile', 'build_first_program', 'none']) expect(SERVER_INSTRUCTIONS).toContain(v);
+    for (const v of ['finish_profile', 'build_first_program', 'follow_leader', 'none']) expect(SERVER_INSTRUCTIONS).toContain(v);
     expect(SERVER_INSTRUCTIONS).toMatch(/WHOLE named multi-week program/);
     expect(SERVER_INSTRUCTIONS).toContain('set_program_cycle');
     expect(SERVER_INSTRUCTIONS).toMatch(/pounds/);
     expect(SERVER_INSTRUCTIONS).toMatch(/never invent profile facts/i);
   });
 
+  it('tells a group member to leave the program to the leader', () => {
+    const line = SERVER_INSTRUCTIONS.split('\n').find((l) => l.startsWith('- follow_leader')) ?? '';
+    expect(line).toMatch(/only the leader can write/i);
+    expect(line).toMatch(/ask the leader/i);
+    for (const t of ['save_workout_program', 'generate_workout_program', 'set_program_cycle']) expect(line).toContain(t);
+  });
+
+  it('lists follow_leader in both onboarding tool descriptions', () => {
+    const app = buildApp({} as any);
+    for (const n of ['get_onboarding_status', 'complete_onboarding']) {
+      const d = app.tools.find((t) => t.name === n)!.description;
+      expect(d, n).toContain('follow_leader');
+    }
+    expect(app.tools.find((t) => t.name === 'get_onboarding_status')!.description).toContain('follows_leader');
+  });
+
   it('only names tools that exist', () => {
-    const allowedValues = new Set(['finish_profile', 'build_first_program', 'next_step', 'invalid_args', 'rate_limited']);
+    const allowedValues = new Set(['finish_profile', 'build_first_program', 'follow_leader', 'next_step', 'invalid_args', 'rate_limited']);
     const words = SERVER_INSTRUCTIONS.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
     expect(words.length).toBeGreaterThan(5);
     for (const w of new Set(words)) expect(names.includes(w) || allowedValues.has(w), w).toBe(true);
