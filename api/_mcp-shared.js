@@ -81,9 +81,10 @@ function hintFor(name) {
 }
 
 function cleanName(name) {
-  // Echo only the first printable line, bounded: the name is caller-controlled text.
-  // eslint-disable-next-line no-control-regex
-  return String(name).replace(/[\u0000-\u001f\u007f][\s\S]*$/, '').slice(0, 80).trim();
+  // Echo only the first printable line, bounded: the name is caller-controlled text. Cut at the
+  // first control character (C0, DEL, C1 incl. U+0085) or Unicode line/paragraph separator
+  // (U+2028, U+2029).
+  return String(name).replace(/[\p{Cc}\p{Zl}\p{Zp}][\s\S]*$/u, '').slice(0, 80).trim();
 }
 
 /** Up to 3 registered tool names closest to `name`: the table first, then token overlap. */
