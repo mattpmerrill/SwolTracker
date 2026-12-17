@@ -730,14 +730,18 @@ holds the rule: a signed-in, onboarded person **needs a first program** when the
 gym has no program week at all (`db.hasProgramWeeks`, true / false / null for "could not read"), they
 are not a group member (a member follows the leader's program and never sees a builder) and they have
 not dismissed the prompt on this device (`localStorage`, per user id; it is a prompt, not a wall). When
-the program check failed the answer is `unknown` and nothing is shown. Bootstrap puts `gymRole` and
+the program check failed the answer is `unknown` and nothing is shown. So it is when the group role
+could not be read: `db.getGroupRole` still answers `independent` for an RPC error (other callers only
+show a group), but flags `roleKnown: false`, and a failed read must not look like "not in a group", or
+a member's own empty gym would be offered a program. Bootstrap puts `gymRole`, `groupRoleKnown` and
 `hasProgramWeeks` in the bundle; `useFirstProgram` applies the rule and `AuthenticatedShell` shows
 `FirstProgramScreen` in place of the tabs while it says yes.
 
 The screen offers "Write my program now" (the builder in first-program mode: 4 weeks, this week or next
 by the builder's own start rule, "Plan your first program" wording, and a prompt that says `FIRST PROGRAM`
-instead of `BUILD ON the previous program`), "My AI agent is writing it" (a waiting view that re-reads
-the program on tab focus and every 20 seconds, then leaves by itself) and "I'll do this later". The
+instead of `BUILD ON the previous program`), "My AI agent is writing it" (a waiting view that looks
+for the program when it opens, on tab focus and every 20 seconds while the tab is visible (a hidden tab
+does not read), then leaves by itself) and "I'll do this later". The
 manual onboarding ends by opening the builder directly; the agent onboarding lands on the screen with
 the agent choice first. This also catches accounts that were marked onboarded with no program.
 
