@@ -147,6 +147,60 @@ describe('rate limits per operation', () => {
   });
 });
 
+describe('when the limiter itself fails, the paid path stays shut', () => {
+  const LIMITER_MESSAGE = 'Could not check your usage limit. Try again in a minute.';
+
+  // The shared fake cannot return an rpc error, so wrap its client for these tests.
+  function breakLimiter(mode) {
+    const original = h.fake.client.rpc;
+    const limiterCalls = [];
+    h.fake.client.rpc = async (name, args) => {
+      if (name !== 'check_rate_limit') return original(name, args);
+      limiterCalls.push(args);
+      if (mode === 'throws') throw new Error('connect ETIMEDOUT db.internal:5432 for user-1');
+      if (mode === 'no-data') return { data: null, error: null };
+      return { data: null, error: { code: '57014', message: 'canceling statement for user-1 due to statement timeout' } };
+    };
+    return limiterCalls;
+  }
+
+  it.each(['error-object', 'throws', 'no-data'])('answers 503 before any model call when the limiter %s', async (mode) => {
+    const fetchMock = stubFetch(okReply());
+    const limiterCalls = breakLimiter(mode);
+    const res = await call(base({ requestType: 'program_week' }));
+    expect(limiterCalls).toHaveLength(1);
+    expect(res.statusCode).toBe(503);
+    expect(res.body).toEqual({ error: LIMITER_MESSAGE });
+    expect(fetchMock).not.toHaveBeenCalled();
+    // No settings read, no usage row (not even a failed one): nothing was spent.
+    expect(h.fake.writes('rpc', 'get_app_setting')).toHaveLength(0);
+    expect(usageLogs()).toHaveLength(0);
+  });
+
+  it('logs the failure on the server without the user id or the database message', async () => {
+    stubFetch(okReply());
+    breakLimiter('error-object');
+    console.error.mockClear();
+    await call(base());
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(logged).toMatch(/check_rate_limit/);
+    expect(logged).not.toMatch(/user-1/);
+    expect(logged).not.toMatch(/statement timeout/);
+    breakLimiter('throws');
+    console.error.mockClear();
+    await call(base());
+    const loggedThrow = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(loggedThrow).not.toMatch(/user-1|ETIMEDOUT/);
+  });
+
+  it('a limiter that answers true still lets the request through, and false is still a 429', async () => {
+    stubFetch(okReply());
+    expect((await call(base())).statusCode).toBe(200);
+    h.allowed = false;
+    expect((await call(base())).statusCode).toBe(429);
+  });
+});
+
 describe('provider budget and model per request type', () => {
   it.each([
     ['onboarding', 4000, 'gpt-4o-mini'],

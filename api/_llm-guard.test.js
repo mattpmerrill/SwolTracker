@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   utf8Bytes,
   isPromptTooLarge,
   publicLlmError,
   rateLimitFor,
+  checkRateLimit,
   MAX_PROMPT_BYTES,
 } from './_llm-guard.js';
 import { LlmOutputError } from './_llm-core.js';
@@ -70,5 +71,37 @@ describe('rateLimitFor', () => {
       windowMinutes: 1440,
       message: 'Daily AI program-week limit reached (80/day). Try again tomorrow.',
     });
+  });
+});
+
+describe('checkRateLimit (fails closed)', () => {
+  const args = { userId: 'user-9', operation: 'ai_generation', max: 20, windowMinutes: 1440 };
+  const clientReturning = (result) => ({ rpc: async () => result });
+  let errors;
+  beforeEach(() => { errors = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('passes the arguments to check_rate_limit and maps true and false', async () => {
+    const rpc = vi.fn(async () => ({ data: true, error: null }));
+    expect(await checkRateLimit({ rpc }, args)).toBe('allowed');
+    expect(rpc).toHaveBeenCalledWith('check_rate_limit', {
+      p_user_id: 'user-9', p_operation: 'ai_generation', p_max_requests: 20, p_window_minutes: 1440,
+    });
+    expect(await checkRateLimit(clientReturning({ data: false, error: null }), args)).toBe('blocked');
+  });
+
+  it.each([
+    ['an error object', { data: null, error: { code: '57014', message: 'timeout for user-9' } }],
+    ['no data and no error', { data: null, error: null }],
+    ['a non-boolean answer', { data: 'yes', error: null }],
+  ])('is unavailable on %s', async (_label, result) => {
+    expect(await checkRateLimit(clientReturning(result), args)).toBe('unavailable');
+    expect(JSON.stringify(errors.mock.calls)).not.toMatch(/user-9/);
+  });
+
+  it('is unavailable when the call throws, and logs no message text', async () => {
+    const client = { rpc: async () => { throw new Error('ETIMEDOUT for user-9'); } };
+    expect(await checkRateLimit(client, args)).toBe('unavailable');
+    expect(JSON.stringify(errors.mock.calls)).not.toMatch(/user-9|ETIMEDOUT/);
   });
 });

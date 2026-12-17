@@ -51,6 +51,38 @@ export function rateLimitFor(requestType) {
   };
 }
 
+/** Sent with the 503 when the limiter could not be asked. Shared by /api/llm and /api/chad. */
+export const LIMITER_UNAVAILABLE_MESSAGE = 'Could not check your usage limit. Try again in a minute.';
+
+/**
+ * Ask check_rate_limit and fail closed. Returns 'allowed' (the RPC said true), 'blocked' (it said false)
+ * or 'unavailable' (it errored, threw, or answered with anything else). The two callers that pay for a
+ * model call (api/llm.js, api/chad.js) must stop on 'unavailable': a limiter that cannot be reached
+ * must not become an unlimited one. Logs the operation and an error code only, never the user id or
+ * the database's message, which can carry both.
+ */
+export async function checkRateLimit(supabase, { userId, operation, max, windowMinutes }) {
+  try {
+    const { data, error } = await supabase.rpc('check_rate_limit', {
+      p_user_id: userId,
+      p_operation: operation,
+      p_max_requests: max,
+      p_window_minutes: windowMinutes,
+    });
+    if (error) {
+      console.error(`check_rate_limit failed for ${operation}: code ${error.code ?? 'unknown'}`);
+      return 'unavailable';
+    }
+    if (data === true) return 'allowed';
+    if (data === false) return 'blocked';
+    console.error(`check_rate_limit failed for ${operation}: unexpected answer`);
+    return 'unavailable';
+  } catch (error) {
+    console.error(`check_rate_limit failed for ${operation}: ${error?.name || 'Error'} thrown`);
+    return 'unavailable';
+  }
+}
+
 const OUTPUT_ERRORS = {
   truncated: { error: 'The AI ran out of room before it finished. Try again.', code: 'llm_truncated' },
   empty: { error: 'The AI returned an empty reply. Try again.', code: 'llm_empty' },

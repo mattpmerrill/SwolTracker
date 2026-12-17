@@ -12,6 +12,7 @@ import { setCorsHeaders } from './_mcp-shared.js';
 import { captureException, initSentry } from './_sentry.js';
 import { createChad, createRunner, updateProgramDayArgsSchema } from './_chad-agent.js';
 import { RED_FLAG_REPLY, chatRequestSchema, dropDanglingToolCalls, resolveChadModel, sanitizeHistory } from './_chad-core.js';
+import { LIMITER_UNAVAILABLE_MESSAGE, checkRateLimit } from './_llm-guard.js';
 import { costFor, isCheckinShelved } from './_checkin-core.js';
 import { loadPrices, recordEvent } from './_checkin-db.js';
 
@@ -151,14 +152,14 @@ async function loadPendingCheckin(supabase, userId) {
   }
 }
 
-async function limited(supabase, userId, operation) {
-  const { data: allowed } = await supabase.rpc('check_rate_limit', {
-    p_user_id: userId,
-    p_operation: operation,
-    p_max_requests: CHAD_DAILY_LIMIT,
-    p_window_minutes: 1440,
+// 'allowed' | 'blocked' | 'unavailable'. Chad pays for a model call, so an unreachable limiter stops it.
+function limitVerdict(supabase, userId, operation) {
+  return checkRateLimit(supabase, {
+    userId,
+    operation,
+    max: CHAD_DAILY_LIMIT,
+    windowMinutes: 1440,
   });
-  return allowed === false;
 }
 
 export default async function handler(req, res) {
@@ -200,7 +201,9 @@ export default async function handler(req, res) {
     // Messages and decisions each get the daily budget. A decision costs a model call too, so it
     // is limited on its own counter: approving or declining never eats into the message budget.
     const operation = request.type === 'message' ? 'chad_message' : 'chad_decision';
-    if (await limited(supabase, user.id, operation)) {
+    const verdict = await limitVerdict(supabase, user.id, operation);
+    if (verdict === 'unavailable') return res.status(503).json({ error: LIMITER_UNAVAILABLE_MESSAGE });
+    if (verdict === 'blocked') {
       return res.status(429).json({ error: `Chad needs a rest day. You've hit ${CHAD_DAILY_LIMIT} ${request.type === 'message' ? 'messages' : 'confirmations'} today, come back tomorrow.` });
     }
 
