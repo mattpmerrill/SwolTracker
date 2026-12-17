@@ -7,6 +7,10 @@ things nobody used, so the repository is smaller. Everything stays in git histor
 - **Stray files.** `files/` (an old setup guide with a wrong URL and a stray `package.json`),
   `make_gif.py`, the tracked `.DS_Store` (now in `.gitignore`) and the root `app.json` (a manifest
   nothing read; the real manifest is built in `mcp/src/sdk-adapter.ts`) are gone.
+- **Stale SQL.** The 7-file `supabase/migrations/` subset (every object in it is created by a numbered
+  file in `migrations/`; `supabase/config.toml` stays), `migrations/archive/restore-group-chat.sql` (rollback
+  for the removed group chat, 026) and `migrations/update-workout-prompt.sql` (a one-off data update of the old
+  onboarding generator prompt) are gone. `shared/__tests__/migration-grants.test.ts` reads only the numbered files.
 - **The paused Expo iOS app.** `mobile/` and `iOS-MIGRATION-PLAN.md` are gone, with their lint,
   test, ignore and doc references. A copy is archived in the `swoltracker-ios` repository, and a
   future iOS app starts fresh (note added to ADR-004).
@@ -615,8 +619,8 @@ of AGENTS.md.
 
 **Stray files**
 
-- The root SQL dumps (`swoltracker-schema.sql`, `onboarding-schema.sql`,
-  `buddy-system-schema.sql`), the stale `supabase/migrations/` subset, and `migrations/archive/`.
+- None left. The 2026-12-17 cleanup removed the stale `supabase/migrations/` subset, `migrations/archive/`
+  and the loose `migrations/update-workout-prompt.sql`.
 - Root-level plan docs (`AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, `SECURITY-REVIEW-2026-04.md`,
   `SKILL.md`) crowd the root. `SKILL.md` must stay where it is unless
   `vercel.json` and the skill loader change with it.
