@@ -29,7 +29,7 @@ import { createContextTools } from "./tools/context.js";
 import { createNaturalLanguageTools } from "./tools/natural-language.js";
 import { createGenerationTools, type LlmCaller } from "./tools/generation.js";
 import { createCoachingTools } from "./tools/coaching.js";
-import { createOnboardingTools } from "./tools/onboarding.js";
+import { createOnboardingTools, GENDER_VALUES, WORKOUT_LOCATION_VALUES } from "./tools/onboarding.js";
 
 export interface BuildAppDeps {
   /** Optional server-side LLM caller. Enables tools like `rebuild_week_for_constraints`. */
@@ -744,13 +744,13 @@ export function buildApp(supabase: SupabaseClient, deps?: BuildAppDeps): BotNati
       scopes: ["write:logs"],
       schema: {
         display_name: z.string().min(1).max(100).optional().describe("User's preferred display name"),
-        gender: z.string().min(1).max(50).optional().describe("Gender identifier (e.g. 'male', 'female', 'non-binary')"),
+        gender: z.enum(GENDER_VALUES).optional().describe("Exactly one of: male, female, other. Ask the user; never guess. Any other value is refused."),
         age: z.number().int().min(1).max(120).optional().describe("Age in years"),
         weight_lbs: z.number().min(1).max(1000).optional().describe("Current bodyweight in pounds"),
         fitness_goals: z.array(z.string()).min(1).optional().describe("Goal tags (e.g. ['strength', 'fat_burn'])"),
         workout_days: z.array(z.string()).min(1).optional().describe("Day names the user wants to train (e.g. ['Monday','Wednesday','Friday'])"),
         workout_duration: z.string().min(1).optional().describe("Preferred session length (e.g. '45 min', '1 hour')"),
-        workout_location: z.string().min(1).optional().describe("Primary location (e.g. 'home', 'gym', 'outdoor')"),
+        workout_location: z.enum(WORKOUT_LOCATION_VALUES).optional().describe("Exactly one of: home, gym. Any other value is refused."),
         // Declared only so the SDK's non-strict z.object does not silently strip it: any value fails validation
         // with a message the agent can read.
         program_start_date: z.unknown()
@@ -769,13 +769,13 @@ export function buildApp(supabase: SupabaseClient, deps?: BuildAppDeps): BotNati
       scopes: ["write:logs"],
       schema: {
         display_name: z.string().min(1).max(100).optional(),
-        gender: z.string().min(1).max(50).optional(),
+        gender: z.enum(GENDER_VALUES).optional().describe("Exactly one of: male, female, other. Any other value is refused."),
         age: z.number().int().min(1).max(120).optional(),
         weight_lbs: z.number().min(1).max(1000).optional(),
         fitness_goals: z.array(z.string()).min(1).optional(),
         workout_days: z.array(z.string()).min(1).optional(),
         workout_duration: z.string().min(1).optional(),
-        workout_location: z.string().min(1).optional(),
+        workout_location: z.enum(WORKOUT_LOCATION_VALUES).optional().describe("Exactly one of: home, gym. Any other value is refused."),
         program_start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         equipment: z.array(z.string()).min(1).optional().describe("Equipment available at the user's gym (written to gym_equipment). If omitted, uses whatever is already configured; throws if nothing is configured."),
       },

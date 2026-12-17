@@ -41,6 +41,28 @@ export interface CompleteOnboardingParams extends UpdateProfileParams {
   equipment?: string[];
 }
 
+/** Mirror of the live CHECK constraints on profiles (profiles_gender_check, profiles_workout_location_check). */
+export const GENDER_VALUES = ["male", "female", "other"] as const;
+export const WORKOUT_LOCATION_VALUES = ["home", "gym"] as const;
+
+const ENUM_FIELDS: Record<string, readonly string[]> = {
+  gender: GENDER_VALUES,
+  workout_location: WORKOUT_LOCATION_VALUES,
+};
+
+function enumMessage(field: string): string {
+  return `${field} must be one of ${ENUM_FIELDS[field].join(", ")}`;
+}
+
+/**
+ * A CHECK violation from the database names the constraint, not what to do about it. Tell the agent
+ * which field and which values are allowed; pass every other error through unchanged.
+ */
+function describeDbError(error: { code?: string; message: string }): string {
+  const hit = Object.keys(ENUM_FIELDS).find((f) => error.message.includes(`profiles_${f}_check`));
+  return hit ? `${enumMessage(hit)} (the database refused the value you sent).` : error.message;
+}
+
 const REQUIRED_FIELDS: Array<keyof CompleteOnboardingParams> = [
   "display_name",
   "gender",
@@ -56,8 +78,8 @@ function validatePartial(p: UpdateProfileParams) {
   if (p.display_name !== undefined && (typeof p.display_name !== "string" || p.display_name.trim().length === 0)) {
     throw AppError.invalidArgs("display_name must be a non-empty string");
   }
-  if (p.gender !== undefined && (typeof p.gender !== "string" || p.gender.trim().length === 0)) {
-    throw AppError.invalidArgs("gender must be a non-empty string");
+  if (p.gender !== undefined && !GENDER_VALUES.includes(p.gender?.trim?.() as (typeof GENDER_VALUES)[number])) {
+    throw AppError.invalidArgs(enumMessage("gender"));
   }
   if (p.age !== undefined && (!Number.isFinite(p.age) || p.age <= 0 || p.age > 120)) {
     throw AppError.invalidArgs("age must be a positive number ≤ 120");
@@ -74,8 +96,11 @@ function validatePartial(p: UpdateProfileParams) {
   if (p.workout_duration !== undefined && (typeof p.workout_duration !== "string" || p.workout_duration.trim().length === 0)) {
     throw AppError.invalidArgs("workout_duration must be a non-empty string");
   }
-  if (p.workout_location !== undefined && (typeof p.workout_location !== "string" || p.workout_location.trim().length === 0)) {
-    throw AppError.invalidArgs("workout_location must be a non-empty string");
+  if (
+    p.workout_location !== undefined &&
+    !WORKOUT_LOCATION_VALUES.includes(p.workout_location?.trim?.() as (typeof WORKOUT_LOCATION_VALUES)[number])
+  ) {
+    throw AppError.invalidArgs(enumMessage("workout_location"));
   }
   if (p.program_start_date !== undefined) {
     if (typeof p.program_start_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(p.program_start_date)) {
@@ -199,7 +224,7 @@ export function createOnboardingTools(
       .single();
 
     if (error) {
-      return { success: false, message: `Failed to update profile: ${error.message}`, data: {} };
+      return { success: false, message: `Failed to update profile: ${describeDbError(error)}`, data: {} };
     }
 
     const updatedKeys = Object.keys(updates).filter((k) => k !== "updated_at");
@@ -290,7 +315,7 @@ export function createOnboardingTools(
     });
 
     if (rpcError) {
-      return { success: false, message: `Failed to complete onboarding: ${rpcError.message}`, data: {} };
+      return { success: false, message: `Failed to complete onboarding: ${describeDbError(rpcError)}`, data: {} };
     }
 
     if (events) {

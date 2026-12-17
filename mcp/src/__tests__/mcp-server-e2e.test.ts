@@ -96,3 +96,32 @@ describe('onboarding tools through the real MCP server path', () => {
     await close();
   });
 });
+
+describe('strict profile enums through the real MCP server path', () => {
+  it('refuses gender "non-binary" and location "outdoor" with the allowed values, and writes nothing', async () => {
+    const sb = createMcpMockSupabase();
+    const { client, close } = await connect(sb);
+    for (const [args, expected] of [
+      [{ gender: 'non-binary' }, /male|female|other/],
+      [{ workout_location: 'outdoor' }, /home|gym/],
+    ] as const) {
+      const res: any = await client.callTool({ name: 'update_profile', arguments: args });
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(expected);
+    }
+    expect(profileUpdates(sb)).toHaveLength(0);
+    await close();
+  });
+
+  it('lists the allowed values in the tool schema agents read', async () => {
+    const sb = createMcpMockSupabase();
+    const { client, close } = await connect(sb);
+    const { tools } = await client.listTools();
+    for (const name of ['update_profile', 'complete_onboarding']) {
+      const props: any = tools.find((t) => t.name === name)!.inputSchema.properties;
+      expect(props.gender.enum).toEqual(['male', 'female', 'other']);
+      expect(props.workout_location.enum).toEqual(['home', 'gym']);
+    }
+    await close();
+  });
+});

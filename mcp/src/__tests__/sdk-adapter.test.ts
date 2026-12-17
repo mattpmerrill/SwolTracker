@@ -172,3 +172,35 @@ describe('SERVER_INSTRUCTIONS', () => {
     for (const w of new Set(words)) expect(names.includes(w) || allowedValues.has(w), w).toBe(true);
   });
 });
+
+describe('profile enums match the database CHECK constraints', () => {
+  const app = buildApp({} as any);
+  const schemaOf = (name: string) => z.object(app.tools.find((t) => t.name === name)!.schema);
+
+  for (const tool of ['update_profile', 'complete_onboarding']) {
+    describe(tool, () => {
+      it('accepts exactly male, female, other for gender', () => {
+        for (const g of ['male', 'female', 'other']) expect(schemaOf(tool).safeParse({ gender: g }).success).toBe(true);
+        for (const g of ['non-binary', 'Male', 'nonbinary', 'unspecified', '']) {
+          expect(schemaOf(tool).safeParse({ gender: g }).success, g).toBe(false);
+        }
+      });
+
+      it('accepts exactly home and gym for workout_location', () => {
+        for (const l of ['home', 'gym']) expect(schemaOf(tool).safeParse({ workout_location: l }).success).toBe(true);
+        for (const l of ['outdoor', 'outdoors', 'Gym', 'park', '']) {
+          expect(schemaOf(tool).safeParse({ workout_location: l }).success, l).toBe(false);
+        }
+      });
+
+      it('names the allowed values in the field descriptions and no longer suggests non-binary or outdoor', () => {
+        const t = app.tools.find((x) => x.name === tool)!;
+        const shape = t.schema as Record<string, { description?: string }>;
+        expect(shape.gender.description).toContain('male, female, other');
+        expect(shape.workout_location.description).toContain('home, gym');
+        const everything = JSON.stringify([t.description, ...Object.values(shape).map((f) => f.description)]);
+        expect(everything).not.toMatch(/non-binary|outdoor/);
+      });
+    });
+  }
+});

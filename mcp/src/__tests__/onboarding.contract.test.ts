@@ -146,6 +146,49 @@ describe('MCP onboarding contract', () => {
     });
   });
 
+  describe('strict enums and constraint errors', () => {
+    it('rejects a gender or location the database would refuse, before writing', async () => {
+      const sb = createMcpMockSupabase();
+      const tools = createOnboardingTools(sb, 'u1');
+      await expect(tools.update_profile({ gender: 'non-binary' })).rejects.toThrow(/gender must be one of male, female, other/);
+      await expect(tools.update_profile({ workout_location: 'outdoor' })).rejects.toThrow(/workout_location must be one of home, gym/);
+      await expect(tools.complete_onboarding({ gender: 'x' })).rejects.toThrow(/gender must be one of/);
+      expect(sb.calls.some(([, op]) => op === 'update')).toBe(false);
+    });
+
+    it('turns a CHECK violation from the database into a plain message naming the allowed values', async () => {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', {
+        data: null,
+        error: { code: '23514', message: 'new row for relation "profiles" violates check constraint "profiles_gender_check"' },
+      });
+      const result = await createOnboardingTools(sb, 'u1').update_profile({ age: 30 });
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/gender must be one of male, female, other/);
+      expect(result.message).not.toMatch(/violates check constraint/);
+    });
+
+    it('does the same when the complete_onboarding RPC trips a CHECK', async () => {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', { data: fullProfile, error: null });
+      sb.respond('gym_equipment.list', { data: [{ name: 'Barbell' }], error: null });
+      sb.respond('rpc.complete_onboarding', {
+        data: null,
+        error: { code: '23514', message: 'new row for relation "profiles" violates check constraint "profiles_workout_location_check"' },
+      });
+      const result = await createOnboardingTools(sb, 'u1').complete_onboarding({});
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/workout_location must be one of home, gym/);
+    });
+
+    it('leaves other database errors untouched', async () => {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', { data: null, error: { code: '42501', message: 'permission denied' } });
+      const result = await createOnboardingTools(sb, 'u1').update_profile({ age: 30 });
+      expect(result.message).toContain('permission denied');
+    });
+  });
+
   describe('update_profile', () => {
     it('writes only provided fields and returns the updated_fields list', async () => {
       const sb = createMcpMockSupabase();
