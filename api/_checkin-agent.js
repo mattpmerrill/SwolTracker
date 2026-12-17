@@ -1,7 +1,7 @@
 // The model step of Chad's weekly check-in: one Agent with no tools that reads a compact review of
 // the week that ended plus next week's stored program, and answers with a recap and up to four
 // proposed day edits as structured JSON. Nothing is written here. The draft is cleaned by
-// normalizeDraft (api/_checkin-core.js) and stored by the worker; the user approves each change.
+// normalizeDraft (api/_checkin-core.js) and stored by the draft op (api/_checkin-ops.js); the user approves each change.
 
 import { z } from 'zod';
 import { Agent, user as userMessage } from '@openai/agents';

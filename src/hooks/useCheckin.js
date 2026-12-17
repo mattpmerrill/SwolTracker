@@ -22,11 +22,11 @@ const CLOCK_TICK_MS = 60000;
 
 /**
  * Owns Chad's weekly check-in on the web: the newest open check-in and missed-day offer (read from
- * Supabase through RLS, so they show even while the worker is off), the status that drives the
+ * Supabase through RLS, so they show whatever the server is doing), the status that drives the
  * settings switch, and the actions. Orchestration only; the display rules live in
  * utils/checkinView.js.
  *
- * A decision that fails with a 503, a timeout or a network error may still have run on the worker,
+ * A decision that fails with a 503, a timeout or a network error may still have run on the server,
  * so those paths re-read Supabase and show what is stored before they show any error.
  *
  * `enabled: false` (check-ins shelved) makes it inert: no reads, no polling, no cards.
@@ -121,8 +121,7 @@ export function useCheckin({ currentUser, programGymId, setWorkoutProgram, apply
   }, [programGymId, setWorkoutProgram, applyProgramCycles, toast, currentUser]);
 
   // Mount: read the rows. Only ask the server about status when the user has the switch on (or we
-  // cannot tell): that call also restarts a workflow that ended, and it is a wasted request for
-  // everyone else. The settings card asks again when it opens.
+  // cannot tell): that call is a wasted request for everyone else. The settings card asks again when it opens.
   useEffect(() => {
     if (!currentUser || !enabled) return undefined;
     let cancelled = false;
@@ -274,7 +273,7 @@ export function useCheckin({ currentUser, programGymId, setWorkoutProgram, apply
       if (err?.errorType === 'not_eligible') {
         await refreshStatus();
       } else if (err?.mayHaveRun) {
-        // The server puts the switch back when it cannot start the workflow; show what is stored.
+        // The save may or may not have gone through; show what is stored.
         const stored = await db.getWeeklyCheckinSetting(currentUser);
         if (stored !== null) setStatus((prev) => (prev ? { ...prev, enabled: stored } : prev));
       }

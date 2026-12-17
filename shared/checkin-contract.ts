@@ -1,9 +1,8 @@
 /**
- * The contract for Chad's weekly check-in (ADR-006). One owner for every name and shape that the
- * three sides share, so none of them re-declares a copy:
+ * The contract for Chad's weekly check-in (ADR-006; the Temporal layer was removed under ADR-008).
+ * One owner for every name and shape that the sides share, so none of them re-declares a copy:
  *
- *   - the Temporal worker (`worker/`, TypeScript) imports this file directly,
- *   - the Vercel functions (`api/checkin.js`, `api/checkin-worker.js`, plain JS) import the compiled
+ *   - the Vercel functions (`api/checkin.js`, `api/_checkin-ops.js`, plain JS) import the compiled
  *     copy from `mcp/dist/shared/checkin-contract.js` (same route as week-math),
  *   - the web app reads the same shapes from `chad_checkins` / `chad_missed_offers` and calls
  *     `/api/checkin`.
@@ -13,71 +12,58 @@
  * ---------------------------------------------------------------------------------------------
  * /api/checkin  (browser -> Vercel, `Authorization: Bearer <Supabase JWT>`, POST, JSON)
  * ---------------------------------------------------------------------------------------------
- * Gate order: CORS, method, body shape (400), not shelved and Temporal configured (503 "Check-ins
- * are off right now."), JWT (401), daily limit (429, 30/day, every action except `status`). The user id is always
- * the verified JWT id, never a body field.
+ * Gate order: CORS, method, body shape (400), not shelved (503 "Check-ins are off right now."),
+ * JWT (401), daily limit (429, 30/day, every action except `status`). The user id is always the
+ * verified JWT id, never a body field. Each action runs the matching operation of
+ * `api/_checkin-ops.js` directly.
  *
  *   { action: "status" }
  *     -> 200 { eligible: boolean, reason?: IneligibleReason, enabled: boolean, configured: true }
- *        `configured` is always true on a 200 (a missing Temporal setup answers 503 before this).
+ *        `configured` is always true on a 200 (kept for the web schema).
  *
  *   { action: "settings", enabled: boolean }
  *     -> 200 { enabled: boolean }
  *        Writes chad_coach_settings. Turning it on needs eligibility (403 { error, reason } if
- *        not) and signal-with-starts the workflow `coach-<userId>` with setEnabled(true); turning
- *        it off signals setEnabled(false). Works while the worker is offline: the Signal queues.
+ *        not). Turning it off also expires the user's open check-in and offer (op expire_open).
  *
  *   { action: "decide", checkinId: uuid, acceptIds: string[] }
- *     -> 200 DecideResult
- *        404 unknown check-in (or not the caller's), 409 the workflow rejected it (stale id, already
- *        decided, closed), 503 { error: "Chad's offline right now. Try again in a bit." } when no
- *        worker answers within ~15 s. An empty acceptIds list is a "skip this week".
+ *     -> 200 DecideResult (plus alreadyDecided)
+ *        404 unknown check-in (or not the caller's), 409 stale, already closed or refused,
+ *        403 not eligible, 503 { error } on a temporary failure. An empty acceptIds list is a
+ *        "skip this week".
  *
  *   { action: "missed", offerId: uuid, accept: boolean }
- *     -> 200 MissedResult   (same 404 / 409 / 503 mapping as `decide`)
+ *     -> 200 MissedResult (plus alreadyDecided)   (same 404 / 409 / 403 / 503 mapping as `decide`)
  *
  *   { action: "event", type: "day_missed", week: number, day: DayName }
- *     -> 202 { queued: boolean }   fire and forget; queued is false when the user has no workflow
+ *     -> 202 { queued: boolean }   runs missed_check and sends the push; queued is false when the
+ *        user is not eligible or has the switch off
  *
  * ---------------------------------------------------------------------------------------------
- * /api/checkin-worker  (Temporal worker activities -> Vercel, POST, JSON)
+ * Operations (api/_checkin-ops.js; called from /api/checkin, and later from the cron pass)
  * ---------------------------------------------------------------------------------------------
- * Auth: `Authorization: Bearer ${CHECKIN_WORKER_SECRET}`, compared in constant time. 500 when the
- * secret is unset on the server, 401 on a wrong or missing token. Body: WorkerEnvelope plus the
- * op's own fields. Every op is idempotent per check-in / offer, so an activity retry is safe.
+ * Every op is idempotent per check-in / offer, so a retry is safe. A refused or stale request
+ * throws an OpError with a 4xx status: 400 invalid input, 403 not eligible, 404 unknown check-in
+ * or offer, 409 conflict (stale or already closed). Anything else is a temporary failure.
  *
- * Status codes (the worker maps 4xx to non-retryable, 5xx and network errors to retryable):
- *   200 ok, 400 invalid input, 403 not eligible, 404 unknown check-in or offer, 409 conflict
- *   (stale or already closed), 503 upstream failure (model, database, push). Error body is
- *   WorkerErrorBody.
- *
- *   schedule      {}                                  -> ScheduleResult
  *   review        { scheduledFor: ISO }               -> ReviewResult
  *   draft         { reviewWeek, targetWeek, anchor, review } -> DraftResult
  *   notify        { kind, checkinId? | offerId? }     -> NotifyResult
  *   apply         { checkinId, acceptIds }            -> ApplyResult
  *   expire        { checkinId? | offerId? }           -> ExpireResult
+ *   expire_open   {}                                  -> { expired: number }
  *   missed_check  { week?, day? }                     -> MissedCheckResult
  *   missed_apply  { offerId, accept }                 -> MissedApplyResult
  *
- * Rules the workflow (Task 3) MUST follow:
- *   - It tracks a check-in (reminder, expiry, waiting for a decision) and notifies about it only when
+ * Rules for whoever calls them:
+ *   - Track a check-in (reminder, expiry, waiting for a decision) and notify about it only when
  *     the check-in returned by `draft` has status === "pending". A reused check-in that is already
- *     applied, declined, expired or failed is finished: no notify, no timers.
+ *     applied, declined, expired or failed is finished.
  *   - A check-in with changeCount === 0 (a quiet week, or the serious "red flag" recap) still gets
  *     the "ready" push, but never the Monday reminder (`notify` answers skipped: "no_changes"). The
  *     card offers "Got it", which sends `decide` with acceptIds [] and is stored as declined.
  *   - `review` and `missed_check` may skip (`no_next_week`, `window_closed`, `no_program`): then
  *     there is nothing to draft or notify.
- *   - Permanent failures (HTTP 400, 403, 404, 409 from the worker API) are non-retryable activity
- *     failures, and a decideCheckin / answerMissedDay handler MUST rethrow them as
- *     `ApplicationFailure.nonRetryable(message, type)` with the matching FAILURE_TYPES value
- *     (BadRequest, NotEligible, NotFound, Conflict). /api/checkin walks the failure cause chain and
- *     answers 409 (403 for NotEligible). Any other failure type is shown as a temporary 503.
- *   - Update validators reject by throwing an ApplicationFailure (any type) the same way; that is a 409.
- *   - On the worker, set the failure converter to `new DefaultFailureConverter({ encodeCommonAttributes:
- *     true })` through `DataConverter.failureConverterPath` (a module exporting `failureConverter`), so
- *     failure messages are encrypted by the codec too. The API client does not need it to decode.
  *
  * Deep links used in pushes and the app: checkinLink(id) = /workout?checkin=<id>,
  * offerLink(id) = /workout?offer=<id>.
@@ -85,18 +71,18 @@
  * Push quiet hours: check-in pushes intentionally do NOT honor the user's push quiet hours (a product
  * decision: the Monday 07:00 reminder falls inside the default 22:00 to 08:00 window). Do not "fix" it.
  *
- * An Update that times out (503 "Chad's offline") may still have run: the browser must re-read
- * chad_checkins / chad_missed_offers after any 503 and show the truth, not assume nothing happened.
+ * A 503 on a decision may still have run (the function can be cut off after the write): the browser
+ * re-reads chad_checkins / chad_missed_offers after any 503 and shows the truth.
  *
  * ---------------------------------------------------------------------------------------------
- * Rows the web reads through RLS (select only; the worker API is the only writer)
+ * Rows the web reads through RLS (select only; api/_checkin-ops.js is the only writer)
  * ---------------------------------------------------------------------------------------------
  *   chad_coach_settings  user_id, weekly_checkin (bool), updated_at
  *   chad_checkins        id, user_id, gym_id, review_week, target_week,
  *                        status (drafting | pending | applied | partial | declined | expired | failed),
  *                        recap (CheckinRecap), changes (CheckinChange[]), result ({ applied, skipped }
  *                        as in DecideResult, null until decided), reminder_at, expires_at (ISO),
- *                        notified_at, reminded_at, decided_at, workflow_id, created_at, updated_at
+ *                        notified_at, reminded_at, decided_at, workflow_id (unused, null), created_at, updated_at
  *   chad_missed_offers   id, user_id, week, from_day, to_day, status (pending | accepted | declined |
  *                        expired), expires_at, notified_at, created_at, updated_at
  * The card shows the newest row with status "pending". A check-in with status "failed" and a result
@@ -104,14 +90,13 @@
  * The admin approval rate counts only check-ins that had at least one change.
  *
  * Which op emits which chad_events row (so metering counts stay honest):
- *   schedule                          nothing
  *   review                            run.started (once per week, deduped on retry), step.completed
  *   draft                             step.completed | step.failed (tokens, cost, model, attempt)
  *   notify (ready)                    waiting_on_human (once per check-in)
  *   notify (reminder, missed)         step.completed
  *   apply                             approved (metadata applied: 0 when every ticked change
  *                                     conflicted, status failed) | declined, then completed
- *   expire                            expired, then completed
+ *   expire, expire_open               expired, then completed
  *   missed_check                      run.started + step.completed only when an offer is created,
  *                                     or run.started + completed when instigation is day_missed
  *                                     and no offer results; a no-op daily check emits nothing
@@ -122,72 +107,24 @@
 import type { DayName } from "./program-days.js";
 
 /**
- * Check-ins are shelved (2026-11-02, ADR-006): the code, tables and worker stay, but nothing in the
- * app reaches Temporal. `/api/checkin` answers 503 (so the web hides the switch), a workflow that
- * wakes up is told to stop, and the web app neither reads nor shows check-in cards. Set to false,
- * deploy, and run the worker to bring the feature back.
+ * Check-ins are shelved (2026-11-02, ADR-006). `/api/checkin` answers 503 "Check-ins are off right
+ * now." to every valid request (so the web hides the switch), and the web app neither reads nor
+ * shows check-in cards. Nothing schedules a check-in yet: the Temporal layer is gone (ADR-008) and
+ * the cron pass that will run them is not built. Do not set this to false before it is.
  */
 export const CHECKIN_SHELVED = true;
 
-export const TASK_QUEUE = "chad-checkin";
-/** The workflow is started by type name from the API, so api/ never imports worker code. */
-export const WORKFLOW_TYPE = "coachLoopWorkflow";
-
-/** One long-lived workflow per user. */
-export function workflowIdFor(userId: string): string {
-  return `coach-${userId}`;
-}
-
-export const SIGNAL_SET_ENABLED = "setEnabled";
-export const SIGNAL_DAY_MISSED = "dayMissed";
-export const UPDATE_DECIDE_CHECKIN = "decideCheckin";
-export const UPDATE_ANSWER_MISSED_DAY = "answerMissedDay";
-export const QUERY_GET_STATE = "getState";
-
-/** Argument of the `setEnabled` signal. */
-export type SetEnabledSignal = boolean;
-/** Argument of the `dayMissed` signal. */
-export interface DayMissedSignal {
-  week: number;
-  day: DayName;
-}
-
-/** The draft activity gives up (check-in row -> failed) on this attempt. Matches the retry policy. */
+/** The draft op gives up (check-in row -> failed) on this attempt, when its caller counts attempts. */
 export const DRAFT_MAX_ATTEMPTS = 3;
-
-/**
- * The `type` of the ApplicationFailure for a permanent failure, by the worker API status that caused
- * it: 400 BadRequest, 403 NotEligible, 404 NotFound, 409 Conflict. Activities fail non-retryable with
- * these; Update handlers rethrow them (see the rules above) so /api/checkin can tell a permanent
- * refusal from a temporary outage.
- */
-export const FAILURE_TYPES = {
-  badRequest: "BadRequest",
-  notEligible: "NotEligible",
-  notFound: "NotFound",
-  conflict: "Conflict",
-} as const;
 
 /** Deep links carried by pushes and understood by the workout screen. */
 export const checkinLink = (checkinId: string): string => `/workout?checkin=${checkinId}`;
 export const offerLink = (offerId: string): string => `/workout?offer=${offerId}`;
 
-export const WORKER_OPS = [
-  "schedule",
-  "review",
-  "draft",
-  "notify",
-  "apply",
-  "expire",
-  "missed_check",
-  "missed_apply",
-] as const;
-export type WorkerOp = (typeof WORKER_OPS)[number];
-
 /** What set the work going; stored on every chad_events row. */
 export type Instigation = "schedule" | "day_missed" | "user_action" | "user_message";
 
-/** Why a user cannot use check-ins (status and schedule). */
+/** Why a user cannot use check-ins (status and the operations). */
 export type IneligibleReason =
   /** The switch in chad_coach_settings is off. */
   | "disabled"
@@ -242,8 +179,8 @@ export type CheckinStatus =
 export type OfferStatus = "pending" | "accepted" | "declined" | "expired";
 
 /**
- * What `draft` returns to the workflow. Deliberately small: the proposed days stay out of workflow
- * history. The card reads the full row through RLS.
+ * What `draft` returns. Deliberately small: the proposed days stay out of the caller's hands. The
+ * card reads the full row through RLS.
  */
 export interface CheckinHandle {
   id: string;
@@ -267,7 +204,7 @@ export interface MissedOffer {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Decisions (Updates) and their results
+// Decisions and their results
 // ---------------------------------------------------------------------------------------------
 
 export interface DecideInput {
@@ -302,33 +239,8 @@ export interface MissedResult {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Worker ops
+// Operation results
 // ---------------------------------------------------------------------------------------------
-
-export interface WorkerEnvelope {
-  userId: string;
-  instigation: Instigation;
-  workflowId: string;
-  runId: string;
-  /** Temporal activity attempt, 1-based. Stored on chad_events for retry counts. */
-  attempt: number;
-}
-
-export interface WorkerErrorBody {
-  error: string;
-}
-
-/** `schedule`: eligibility plus the next wake-up times, all ISO UTC and computed in the user's zone. */
-export type ScheduleResult =
-  | { stop: true; reason: IneligibleReason }
-  | {
-      stop: false;
-      timeZone: string;
-      /** Next Sunday 18:00 local, strictly after now. */
-      nextCheckinAt: string;
-      /** Next 09:00 local, strictly after now. */
-      nextDailyAt: string;
-    };
 
 export interface ReviewSession {
   day: string;
@@ -360,15 +272,15 @@ export interface WeekReview {
 }
 
 /**
- * `review`. The week is the one containing `scheduledFor` (the Sunday 18:00 the workflow slept
- * until), so a late wake-up on Monday still reviews the week that ended.
+ * `review`. The week is the one containing `scheduledFor` (a Sunday 18:00 local), so a run that is
+ * late on Monday still reviews the week that ended.
  */
 export type ReviewResult =
   | {
       skip: true;
       /**
        * no_next_week: the user has no program for the week after. window_closed: the Monday
-       * deadline already passed (the worker was off for more than a day), so a proposal would be
+       * deadline already passed (the run was more than a day late), so a proposal would be
        * born expired. no_program: the user has no program start date, so there is no week to review.
        */
       reason: "no_next_week" | "window_closed" | "no_program";
@@ -434,87 +346,4 @@ export interface MissedCheckResult {
 
 export interface MissedApplyResult extends MissedResult {
   alreadyDecided: boolean;
-}
-
-export interface ScheduleRequest extends WorkerEnvelope {
-  op: "schedule";
-}
-export interface ReviewRequest extends WorkerEnvelope {
-  op: "review";
-  /** The Sunday 18:00 (ISO) the workflow slept until. Required: it decides which week is reviewed. */
-  scheduledFor: string;
-}
-export interface DraftRequest extends WorkerEnvelope {
-  op: "draft";
-  reviewWeek: number;
-  targetWeek: number;
-  anchor: string;
-  review: WeekReview;
-}
-export interface NotifyRequest extends WorkerEnvelope {
-  op: "notify";
-  kind: NotifyKind;
-  /** For ready and reminder. */
-  checkinId?: string;
-  /** For missed. */
-  offerId?: string;
-}
-export interface ApplyRequest extends WorkerEnvelope {
-  op: "apply";
-  checkinId: string;
-  acceptIds: string[];
-}
-export interface ExpireRequest extends WorkerEnvelope {
-  op: "expire";
-  /** Exactly one of the two. */
-  checkinId?: string;
-  offerId?: string;
-}
-export interface MissedCheckRequest extends WorkerEnvelope {
-  op: "missed_check";
-  /** Both or neither. Given: the day the user marked missed. Absent: yesterday, in the user's zone. */
-  week?: number;
-  day?: DayName;
-}
-export interface MissedApplyRequest extends WorkerEnvelope {
-  op: "missed_apply";
-  offerId: string;
-  accept: boolean;
-}
-
-export type WorkerRequest =
-  | ScheduleRequest
-  | ReviewRequest
-  | DraftRequest
-  | NotifyRequest
-  | ApplyRequest
-  | ExpireRequest
-  | MissedCheckRequest
-  | MissedApplyRequest;
-
-export interface WorkerResponseMap {
-  schedule: ScheduleResult;
-  review: ReviewResult;
-  draft: DraftResult;
-  notify: NotifyResult;
-  apply: ApplyResult;
-  expire: ExpireResult;
-  missed_check: MissedCheckResult;
-  missed_apply: MissedApplyResult;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Workflow state (the getState query)
-// ---------------------------------------------------------------------------------------------
-
-export interface WorkflowState {
-  enabled: boolean;
-  checkin: { id: string; expiresAt: string; reminderAt: string; reminded: boolean } | null;
-  offer: { id: string; expiresAt: string } | null;
-  /** dayMissed signals waiting to be handled. */
-  queuedMissed: number;
-  /** True while an apply is in flight; a second decision is rejected. */
-  applying: boolean;
-  nextCheckinAt: string | null;
-  nextDailyAt: string | null;
 }

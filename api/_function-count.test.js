@@ -24,6 +24,12 @@ describe('api/ Vercel functions', () => {
     expect(functions.length, functions.join(', ')).toBeLessThanOrEqual(HOBBY_FUNCTION_LIMIT);
   });
 
+  it('has no check-in worker endpoint: its operations are a helper that /api/checkin calls (ADR-008)', () => {
+    expect(functions).toContain('checkin.js');
+    expect(functions).not.toContain('checkin-worker.js');
+    expect(functions).not.toContain('_checkin-ops.js');
+  });
+
   it('never deploys a test file as a function', () => {
     expect(functions.filter((name) => name.endsWith('.test.js'))).toEqual([]);
   });

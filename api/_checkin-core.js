@@ -1,8 +1,7 @@
-// Pure logic for Chad's weekly check-in (ADR-006): request schemas, the wall-clock math for the
-// worker's wake-up times, the slide-target and missed-day rules, metering cost, and the cleanup that
-// turns a model draft into something safe to store. No network, database or SDK calls, so every rule
-// is unit tested in Node. The names and shapes shared with the worker live in
-// shared/checkin-contract.ts.
+// Pure logic for Chad's weekly check-in (ADR-006, ADR-008): request schemas, the wall-clock math for
+// the Monday reminder and expiry, the slide-target and missed-day rules, metering cost, and the
+// cleanup that turns a model draft into something safe to store. No network, database or SDK calls,
+// so every rule is unit tested in Node. The names and shapes live in shared/checkin-contract.ts.
 
 import { z } from 'zod';
 import {
@@ -28,7 +27,6 @@ const MAX_REASON = 160;
 const MAX_BULLET = 120;
 const MAX_BULLETS = 3;
 
-const INSTIGATIONS = ['schedule', 'day_missed', 'user_action', 'user_message'];
 const dayName = z.enum(PROGRAM_DAYS);
 
 // ---------------------------------------------------------------------------------------------
@@ -48,8 +46,8 @@ export const checkinRequestSchema = z.discriminatedUnion('action', [
 
 const shortText = (max) => z.string().max(max);
 
-// The review is produced by our own `review` op and handed back by the worker, but the endpoint
-// still treats it as untrusted: it is bounded and re-parsed before it reaches a prompt.
+// The review is produced by our own `review` op, but it is still treated as untrusted: it is bounded
+// and re-parsed before it reaches a prompt.
 export const weekReviewSchema = z.object({
   reviewWeek: z.number().int().min(1),
   scheduledDays: z.array(shortText(20)).max(7),
@@ -88,52 +86,15 @@ export const programEditsSchema = z
   .partialRecord(dayName, z.object({ before: dayObject.nullable(), after: dayObject }))
   .refine((edits) => Object.keys(edits).length > 0, { message: 'at least one day' });
 
-const envelope = {
-  userId: z.uuid(),
-  instigation: z.enum(INSTIGATIONS),
-  workflowId: z.string().min(1).max(200),
-  runId: z.string().min(1).max(200),
-  attempt: z.number().int().min(1).max(100),
-};
-
 const isoUtc = z.iso.datetime();
 
-/** POST /api/checkin-worker body, validated after the bearer secret. */
-export const workerRequestSchema = z.discriminatedUnion('op', [
-  z.object({ ...envelope, op: z.literal('schedule') }),
-  z.object({ ...envelope, op: z.literal('review'), scheduledFor: isoUtc }),
-  z.object({
-    ...envelope,
-    op: z.literal('draft'),
-    reviewWeek: z.number().int().min(1),
-    targetWeek: z.number().int().min(2),
-    anchor: isoUtc,
-    review: weekReviewSchema,
-  }).refine((v) => v.targetWeek === v.reviewWeek + 1, { message: 'targetWeek must be reviewWeek + 1' }),
-  z.object({
-    ...envelope,
-    op: z.literal('notify'),
-    kind: z.enum(['ready', 'reminder', 'missed']),
-    checkinId: z.uuid().optional(),
-    offerId: z.uuid().optional(),
-  }).refine((v) => (v.kind === 'missed' ? Boolean(v.offerId) : Boolean(v.checkinId)), {
-    message: 'ready and reminder need checkinId, missed needs offerId',
-  }),
-  z.object({ ...envelope, op: z.literal('apply'), checkinId: z.uuid(), acceptIds: changeIdList }),
-  z.object({
-    ...envelope,
-    op: z.literal('expire'),
-    checkinId: z.uuid().optional(),
-    offerId: z.uuid().optional(),
-  }).refine((v) => Boolean(v.checkinId) !== Boolean(v.offerId), { message: 'exactly one of checkinId, offerId' }),
-  z.object({
-    ...envelope,
-    op: z.literal('missed_check'),
-    week: z.number().int().min(1).max(520).optional(),
-    day: dayName.optional(),
-  }).refine((v) => (v.week === undefined) === (v.day === undefined), { message: 'week and day come together' }),
-  z.object({ ...envelope, op: z.literal('missed_apply'), offerId: z.uuid(), accept: z.boolean() }),
-]);
+/** The input of the `draft` op. Bounded and re-checked: the review is built by our own `review` op, but it ends up in a prompt. */
+export const draftInputSchema = z.object({
+  reviewWeek: z.number().int().min(1),
+  targetWeek: z.number().int().min(2),
+  anchor: isoUtc,
+  review: weekReviewSchema,
+}).refine((v) => v.targetWeek === v.reviewWeek + 1, { message: 'targetWeek must be reviewWeek + 1' });
 
 // ---------------------------------------------------------------------------------------------
 // Wall-clock math (all in the user's zone, all returned as ISO UTC)
@@ -195,24 +156,6 @@ function zonedWallToUtc({ year, month, day }, hour, minute, second, timeZone) {
     guess += diff;
   }
   return new Date(guess);
-}
-
-/**
- * The next Sunday 18:00 and the next 09:00 in the user's zone, both strictly after `now`.
- * An instant exactly at 09:00 or 18:00 counts as passed, so the same wake-up never fires twice.
- */
-export function computeSchedule({ timeZone, now = new Date() }) {
-  const zone = resolveTimeZone(timeZone);
-  const today = wallParts(now, zone);
-
-  let daily = zonedWallToUtc(today, 9, 0, 0, zone);
-  if (daily.getTime() <= now.getTime()) daily = zonedWallToUtc(addCalendarDays(today, 1), 9, 0, 0, zone);
-
-  const untilSunday = (7 - today.weekday) % 7;
-  let checkin = zonedWallToUtc(addCalendarDays(today, untilSunday), 18, 0, 0, zone);
-  if (checkin.getTime() <= now.getTime()) checkin = zonedWallToUtc(addCalendarDays(today, untilSunday + 7), 18, 0, 0, zone);
-
-  return { timeZone: zone, nextCheckinAt: checkin.toISOString(), nextDailyAt: daily.toISOString() };
 }
 
 /**

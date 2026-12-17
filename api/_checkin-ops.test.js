@@ -1,5 +1,5 @@
-// POST /api/checkin-worker with an in-memory database (api/_fake-supabase.js), a mocked tool kit and
-// a scripted fake model. No network. Everything else (the Agents SDK, the schemas, the week and
+// The check-in operations (api/_checkin-ops.js) with an in-memory database (api/_fake-supabase.js),
+// a mocked tool kit and a scripted fake model. No network. Everything else (the Agents SDK, the schemas, the week and
 // timezone math, the idempotency rules) is the real code. Time is pinned with fake Date only.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -18,7 +18,6 @@ const h = vi.hoisted(() => ({
   shelved: false,
 }));
 
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => h.db.client }));
 // Check-ins are shelved in production (CHECKIN_SHELVED); these tests run the feature as if it were on.
 vi.mock('./_checkin-core.js', async (importOriginal) => ({ ...(await importOriginal()), isCheckinShelved: () => h.shelved }));
 vi.mock('../mcp/dist/mcp/src/sdk-adapter.js', () => ({ buildToolKit: (...args) => h.kit.build(...args) }));
@@ -36,10 +35,9 @@ vi.mock('./_chad-agent.js', async (importOriginal) => {
 });
 
 import { Usage } from '@openai/agents';
-import handler from './checkin-worker.js';
+import { OpError, createOpContext, runOp } from './_checkin-ops.js';
 import { createFakeSupabase } from './_fake-supabase.js';
 
-const SECRET = 'test-worker-secret-not-real';
 const UID = '3f2b7a52-5d0a-4f3e-9c11-0a6f6a0e8a11';
 const OTHER = '9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
 const CID = '5b8e6f3a-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
@@ -47,7 +45,7 @@ const OID = '6c9f7a4b-2d3e-4f50-9bac-1d2e3f4a5b6c';
 const GYM = 'gym-1';
 const NOW = '2026-03-09T00:00:30Z'; // Sunday 18:00:30 MDT, just after the weekly check-in time
 
-const env = { userId: UID, instigation: 'schedule', workflowId: `coach-${UID}`, runId: 'run-1', attempt: 1 };
+const env = { userId: UID, instigation: 'schedule', attempt: 1 };
 const day = (focus, ...names) => ({ focus, exercises: names.map((name) => ({ name, sets: 3, reps: '8' })) });
 const REST = { focus: 'Rest Day', exercises: [] };
 
@@ -133,17 +131,17 @@ function makeKit() {
 }
 let kit;
 
-async function call(body, { token = SECRET, method = 'POST' } = {}) {
-  const req = { method, body, headers: token === null ? {} : { authorization: `Bearer ${token}` } };
-  const res = {
-    statusCode: 200,
-    body: undefined,
-    status(code) { this.statusCode = code; return this; },
-    json(b) { this.body = b; return this; },
-    end() { return this; },
-  };
-  await handler(req, res);
-  return res;
+// Runs one op the way /api/checkin and the cron pass do and answers { statusCode, body }: 200 with the
+// result, the OpError's 4xx, or 503 for anything else (the callers treat that as temporary).
+async function call(body) {
+  const { op: name, userId, instigation, attempt, ...input } = body;
+  const ctx = createOpContext({ supabase: h.db.client, userId, instigation, attempt });
+  try {
+    return { statusCode: 200, body: await runOp(name, ctx, input) };
+  } catch (error) {
+    if (error instanceof OpError && error.status < 500) return { statusCode: error.status, body: { error: error.message } };
+    return { statusCode: 503, body: { error: 'Upstream failure. Try again.' } };
+  }
 }
 const op = (name, extra = {}, overrides = {}) => call({ ...env, ...overrides, op: name, ...extra });
 
@@ -153,7 +151,6 @@ const eventNames = () => events().map((e) => e.event);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
-  process.env.CHECKIN_WORKER_SECRET = SECRET;
   process.env.SUPABASE_URL = 'http://localhost:54321';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-not-real';
   process.env.OPENROUTER_API_KEY = 'test-key-not-real';
@@ -192,97 +189,31 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('POST /api/checkin-worker: the secret', () => {
-  it('500 when the secret is not configured', async () => {
-    delete process.env.CHECKIN_WORKER_SECRET;
-    expect((await op('schedule')).statusCode).toBe(500);
-  });
-
-  it('401 for a missing, wrong, shorter, longer or differently-cased token', async () => {
-    for (const token of [null, 'wrong', 'x', SECRET.slice(0, -1), `${SECRET}x`, SECRET.toUpperCase(), 'y'.repeat(5000), '']) {
-      const res = await call({ ...env, op: 'schedule' }, { token });
-      expect(res.statusCode, String(token).slice(0, 20)).toBe(401);
-    }
-    expect(kit.build).not.toHaveBeenCalled();
-    expect(h.db.writes('chad_events')).toHaveLength(0);
-  });
-
-  it('rejects a bare secret with no Bearer prefix', async () => {
-    const res = await call({ ...env, op: 'schedule' }, { method: 'POST', token: null });
-    expect(res.statusCode).toBe(401);
-    const req = { method: 'POST', body: { ...env, op: 'schedule' }, headers: { authorization: SECRET } };
-    const out = { status(c) { this.c = c; return this; }, json() { return this; } };
-    await handler(req, out);
-    expect(out.c).toBe(401);
-  });
-
-  it('405 for other methods, and 400 for a bad body only after the secret passes', async () => {
-    expect((await call(undefined, { method: 'GET' })).statusCode).toBe(405);
-    expect((await call({ op: 'schedule' }, { token: 'wrong' })).statusCode).toBe(401);
-    expect((await call({ op: 'schedule' })).statusCode).toBe(400);
-    expect((await call({ ...env, op: 'nope' })).statusCode).toBe(400);
-    expect((await call({ ...env, op: 'apply', checkinId: 'not-a-uuid', acceptIds: [] })).statusCode).toBe(400);
-  });
-
-  it('binds the kit to the user id in the body, nothing else', async () => {
-    await op('schedule');
+describe('createOpContext and runOp', () => {
+  it('binds the tool kit to the user id it is given, nothing else', async () => {
+    await op('review', { scheduledFor: '2026-03-09T00:00:00.000Z' });
     expect(kit.build).toHaveBeenCalledTimes(1);
     expect(kit.build.mock.calls[0][1]).toBe(UID);
   });
-});
 
-describe('op schedule', () => {
-  it('returns the next wake-up times in the user zone and emits nothing', async () => {
-    const res = await op('schedule');
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({
-      stop: false,
-      timeZone: 'America/Denver',
-      nextDailyAt: '2026-03-09T15:00:00.000Z', // Monday 09:00 MDT
-      nextCheckinAt: '2026-03-16T00:00:00.000Z', // Sunday Mar 15 18:00 MDT; "now" is just after this week's
-    });
-    expect(h.db.writes('chad_events')).toHaveLength(0);
+  it('has no workflow or run: chad_events rows leave both null', async () => {
+    await op('review', { scheduledFor: '2026-03-09T00:00:00.000Z' });
+    expect(events().length).toBeGreaterThan(0);
+    for (const e of events()) expect(e).toMatchObject({ workflow_id: null, run_id: null });
   });
 
-  it('shelved: tells the workflow to stop, even for an eligible user with the switch on', async () => {
-    h.shelved = true;
-    expect((await op('schedule')).body).toEqual({ stop: true, reason: 'rollout' });
+  it('throws on an operation it does not know', async () => {
+    const ctx = createOpContext({ supabase: h.db.client, userId: UID });
+    await expect(runOp('schedule', ctx, {})).rejects.toThrow('Unknown check-in operation');
   });
 
-  it('stops when the switch is off', async () => {
+  it('answers a 4xx OpError for every op when the user is not eligible, before any model call', async () => {
     h.db = seedDb({ chad_coach_settings: [{ user_id: UID, weekly_checkin: false }] });
-    expect((await op('schedule')).body).toEqual({ stop: true, reason: 'disabled' });
-  });
-
-  it('stops when the user has no settings row at all', async () => {
-    h.db = seedDb({ chad_coach_settings: [] });
-    expect((await op('schedule')).body).toEqual({ stop: true, reason: 'disabled' });
-  });
-
-  it('rollout: admin only by default, everyone on "all"', async () => {
-    app.chad_checkin_rollout = null;
-    expect((await op('schedule')).body).toEqual({ stop: true, reason: 'rollout' });
-    app.chad_checkin_rollout = 'admin';
-    expect((await op('schedule')).body).toEqual({ stop: true, reason: 'rollout' });
-    isAdmin = true;
-    expect((await op('schedule')).body.stop).toBe(false);
-    isAdmin = false;
-    app.chad_checkin_rollout = ' ALL ';
-    expect((await op('schedule')).body.stop).toBe(false);
-    // is_admin was asked about the body's user id.
-    expect(h.db.writes('rpc', 'is_admin')[0].payload).toEqual({ p_user_id: UID });
-  });
-
-  it('stops for a group member even though they own a personal gym', async () => {
-    leaderGym = 'leader-gym';
-    expect((await op('schedule')).body).toEqual({ stop: true, reason: 'group_member' });
-  });
-
-  it('stops for a user with no gym they can write to (a plain member, or none)', async () => {
-    h.db = seedDb({ gym_members: [{ user_id: UID, gym_id: GYM, role: 'member', joined_at: '2026-01-01T00:00:00Z' }] });
-    expect((await op('schedule')).body).toEqual({ stop: true, reason: 'no_gym' });
-    h.db = seedDb({ gym_members: [] });
-    expect((await op('schedule')).body).toEqual({ stop: true, reason: 'no_gym' });
+    expect((await op('review', { scheduledFor: '2026-03-09T00:00:00.000Z' })).statusCode).toBe(403);
+    expect((await op('missed_check')).statusCode).toBe(403);
+    const draft = await op('draft', { reviewWeek: 1, targetWeek: 2, anchor: '2026-03-09T00:00:00.000Z', review: REVIEW });
+    expect(draft.statusCode).toBe(403);
+    expect(h.modelCalls).toHaveLength(0);
   });
 
   it('picks the oldest writable gym, the way the kit does', async () => {
@@ -294,34 +225,13 @@ describe('op schedule', () => {
     expect(kit.queries.get_training_history_summary).toHaveBeenCalledWith(GYM, 1);
   });
 
-  it('a failed read is a retryable 503, never a "stop" that would end the workflow for good', async () => {
-    for (const key of ['gym_members.select', 'profiles.select', 'chad_coach_settings.select']) {
+  it('a failed eligibility read is a temporary 503, never a refusal', async () => {
+    for (const key of ['gym_members.select', 'chad_coach_settings.select']) {
       h.db.clearFailures();
       h.db.fail(key, { code: '57014', message: 'canceling statement due to statement timeout' });
-      const res = await op('schedule');
+      const res = await op('review', { scheduledFor: '2026-03-09T00:00:00.000Z' });
       expect(res.statusCode, key).toBe(503);
-      expect(res.body.stop).toBeUndefined();
     }
-    h.db.clearFailures();
-    h.db = seedDb();
-    // The leader lookup is an rpc: an error there must not read as "not a group member" either.
-    const failing = createFakeSupabase({ chad_coach_settings: [{ user_id: UID, weekly_checkin: true }] }, {
-      rpc: { get_app_setting: () => 'all' },
-    });
-    const original = failing.client.rpc;
-    failing.client.rpc = async (name, args) => (name === 'get_leader_gym_id' ? { data: null, error: { code: '57014', message: 'timeout' } } : original(name, args));
-    h.db = failing;
-    const res = await op('schedule');
-    expect(res.statusCode).toBe(503);
-  });
-
-  it('every other op answers 403 for an ineligible user', async () => {
-    h.db = seedDb({ chad_coach_settings: [{ user_id: UID, weekly_checkin: false }] });
-    expect((await op('review', { scheduledFor: '2026-03-09T00:00:00.000Z' })).statusCode).toBe(403);
-    expect((await op('missed_check')).statusCode).toBe(403);
-    const draft = await op('draft', { reviewWeek: 1, targetWeek: 2, anchor: '2026-03-09T00:00:00.000Z', review: REVIEW });
-    expect(draft.statusCode).toBe(403);
-    expect(h.modelCalls).toHaveLength(0);
   });
 });
 
@@ -342,7 +252,7 @@ describe('op review', () => {
     });
     expect(kit.queries.get_training_history_summary).toHaveBeenCalledWith(GYM, 1);
     expect(eventNames()).toEqual(['run.started', 'step.completed']);
-    expect(events()[0]).toMatchObject({ instigation: 'schedule', workflow_id: env.workflowId, run_id: 'run-1', metadata: { kind: 'weekly', week: 1 } });
+    expect(events()[0]).toMatchObject({ instigation: 'schedule', workflow_id: null, run_id: null, metadata: { kind: 'weekly', week: 1 } });
   });
 
   it('a retried review does not count a second run', async () => {
@@ -369,6 +279,7 @@ describe('op review', () => {
 
   it('scheduledFor is required: without it the week cannot be known', async () => {
     expect((await op('review')).statusCode).toBe(400);
+    expect((await op('review', { scheduledFor: 'not a date' })).statusCode).toBe(400);
     expect(h.db.writes('chad_events')).toHaveLength(0);
   });
 
@@ -422,7 +333,7 @@ describe('op draft', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.reused).toBe(false);
-    // What crosses into Temporal is small: no recap, no proposed days.
+    // What draft hands back is small: no recap, no proposed days.
     expect(res.body.checkin).toEqual({
       id: expect.any(String), status: 'pending',
       reminderAt: '2026-03-09T13:00:00.000Z', expiresAt: '2026-03-10T05:59:59.000Z', changeCount: 1,
@@ -433,7 +344,8 @@ describe('op draft', () => {
     expect(row.changes).toHaveLength(1);
     expect(row.changes[0]).toMatchObject({ id: 'c1', day: 'Monday', before: W2.Monday });
     expect(row).toMatchObject({ review_week: 1, target_week: 2 });
-    expect(row).toMatchObject({ user_id: UID, gym_id: GYM, status: 'pending', workflow_id: env.workflowId });
+    expect(row).toMatchObject({ user_id: UID, gym_id: GYM, status: 'pending' });
+    expect(row.workflow_id ?? null).toBeNull();
     expect(h.modelCalls).toHaveLength(1);
 
     const [event] = events();
@@ -555,6 +467,18 @@ describe('op draft', () => {
     expect(sent).toContain('barbell');
     expect(sent).toContain('225');
     expect(h.db.rows('chad_checkins')[0].changes[0].before).toEqual(W2.Monday);
+  });
+});
+
+describe('op draft: input', () => {
+  it('400 and no model call for a review that is oversized or out of step with the weeks', async () => {
+    const anchor = '2026-03-09T00:00:00.000Z';
+    const huge = { ...REVIEW, notes: [{ day: 'Monday', label: null, text: 'x'.repeat(601) }] };
+    expect((await op('draft', { reviewWeek: 1, targetWeek: 2, anchor, review: huge })).statusCode).toBe(400);
+    expect((await op('draft', { reviewWeek: 1, targetWeek: 4, anchor, review: REVIEW })).statusCode).toBe(400);
+    expect((await op('draft', { reviewWeek: 1, targetWeek: 2, anchor: 'tomorrow', review: REVIEW })).statusCode).toBe(400);
+    expect(h.modelCalls).toHaveLength(0);
+    expect(h.db.rows('chad_checkins')).toHaveLength(0);
   });
 });
 
@@ -887,6 +811,42 @@ describe('op expire', () => {
   });
 });
 
+describe('op expire_open', () => {
+  const open = { user_id: UID, gym_id: GYM, review_week: 1, target_week: 2, status: 'pending' };
+
+  it('expires the user\'s open check-ins and offers, and nobody else\'s', async () => {
+    h.db = seedDb({
+      chad_checkins: [{ ...open, id: CID }, { ...open, id: 'c-2', target_week: 3, status: 'applied' }, { ...open, id: 'c-3', user_id: OTHER }],
+      chad_missed_offers: [
+        { id: OID, user_id: UID, week: 2, from_day: 'Tuesday', to_day: 'Thursday', status: 'pending' },
+        { id: 'o-2', user_id: UID, week: 2, from_day: 'Monday', to_day: 'Friday', status: 'accepted' },
+        { id: 'o-3', user_id: OTHER, week: 2, from_day: 'Monday', to_day: 'Friday', status: 'pending' },
+      ],
+    });
+    const res = await op('expire_open');
+    expect(res.body).toEqual({ expired: 2 });
+    const status = (table, id) => h.db.rows(table).find((r) => r.id === id).status;
+    expect(status('chad_checkins', CID)).toBe('expired');
+    expect(status('chad_checkins', 'c-2')).toBe('applied');
+    expect(status('chad_checkins', 'c-3')).toBe('pending');
+    expect(status('chad_missed_offers', OID)).toBe('expired');
+    expect(status('chad_missed_offers', 'o-2')).toBe('accepted');
+    expect(status('chad_missed_offers', 'o-3')).toBe('pending');
+    expect(eventNames()).toEqual(['expired', 'completed', 'expired', 'completed']);
+  });
+
+  it('does nothing when nothing is open, and works for a user who has just switched off', async () => {
+    h.db = seedDb({ chad_coach_settings: [{ user_id: UID, weekly_checkin: false }] });
+    expect((await op('expire_open')).body).toEqual({ expired: 0 });
+    expect(h.db.writes('chad_events')).toHaveLength(0);
+  });
+
+  it('a failed read is a temporary failure, not a silent zero', async () => {
+    h.db.fail('chad_checkins.select', { code: '57014', message: 'timeout' });
+    expect((await op('expire_open')).statusCode).toBe(503);
+  });
+});
+
 describe('op missed_check', () => {
   const WED_9AM = '2026-03-11T15:00:00Z'; // Wednesday 09:00 MDT, week 2
   const daily = (extra = {}, overrides = {}) => op('missed_check', extra, overrides);
@@ -1107,7 +1067,7 @@ describe('op missed_apply', () => {
 describe('upstream failures', () => {
   it('a database error is a 503 with no detail', async () => {
     h.db.fail('chad_coach_settings.select', { code: '42P01', message: 'relation "chad_coach_settings" does not exist' });
-    const res = await op('schedule');
+    const res = await op('review', { scheduledFor: '2026-03-09T00:00:00.000Z' });
     expect(res.statusCode).toBe(503);
     expect(JSON.stringify(res.body)).not.toContain('chad_coach_settings');
   });
