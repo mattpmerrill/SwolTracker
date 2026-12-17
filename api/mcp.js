@@ -12,6 +12,7 @@ import {
   CATEGORY_LIMITS,
   TOOL_LIMITS,
   authenticateMcpRequest,
+  buildUnknownToolReply,
   enforceLimit,
   hashKey,
   setCorsHeaders,
@@ -22,7 +23,10 @@ import { captureException, initSentry } from './_sentry.js';
 initSentry();
 
 function extractToolName(body) {
-  if (body && !Array.isArray(body) && body.method === 'tools/call') return body.params?.name || null;
+  if (body && !Array.isArray(body) && body.method === 'tools/call') {
+    const name = body.params?.name;
+    return typeof name === 'string' && name ? name : null;
+  }
   return null;
 }
 
@@ -68,6 +72,21 @@ export default async function handler(req, res) {
 
       const argsJson = JSON.stringify(req.body?.params?.arguments ?? {});
       auditCtx = { supabase, userId, apiKeyId, toolName, argsHash: await hashKey(argsJson) };
+
+      // The SDK answers an unknown name with a bare "Tool X not found" protocol error.
+      // Agents guess names, so answer with the closest real tools instead. Nothing runs.
+      if (!app.tools.some((t) => t.name === toolName)) {
+        auditOk = false;
+        auditError = 'unknown tool';
+        if (req.body.id === undefined || req.body.id === null) return res.status(202).end();
+        const reply = buildUnknownToolReply(toolName, app.tools.map((t) => t.name));
+        const text = JSON.stringify({ ok: false, message: reply.message, error: reply.error, did_you_mean: reply.did_you_mean });
+        return res.status(200).json({
+          jsonrpc: '2.0',
+          id: req.body.id,
+          result: { content: [{ type: 'text', text }], isError: true },
+        });
+      }
     }
 
     const server = new McpServer({ name: app.manifest.name, version: app.manifest.version });
