@@ -29,7 +29,6 @@ export default function ExerciseCard({
   onAcceptSwap,
   onCancelSwap,
   lastAvgReps = null,
-  lastIsBodyweight = false,
 }) {
   const isSwapping = swapState?.loading && swapState?.exerciseIndex === exerciseIndex;
   const hasAlternative = swapState?.exerciseIndex === exerciseIndex && swapState?.alternative;
@@ -102,7 +101,7 @@ export default function ExerciseCard({
   const allDone = loggedCount === totalSets;
   const inProgress = loggedCount > 0 && !allDone;
   const pct = totalSets > 0 ? Math.round((loggedCount / totalSets) * 100) : 0;
-  const bodyweight = isBodyweightMovement(exercise, { lastIsBodyweight });
+  const bodyweight = isBodyweightMovement(exercise);
   const recommendationTone = overloadRecommendation?.type === 'increase'
     ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
     : overloadRecommendation?.type === 'deload'

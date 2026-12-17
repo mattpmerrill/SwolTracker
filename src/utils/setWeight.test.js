@@ -56,8 +56,21 @@ describe('isBodyweightMovement', () => {
     expect(isBodyweightMovement({ name: 'Reverse Lunge', note: 'Bodyweight, slow tempo' })).toBe(true);
   });
 
-  it('trusts history that says the last session had no load', () => {
-    expect(isBodyweightMovement({ name: 'Reverse Lunge' }, { lastIsBodyweight: true })).toBe(true);
+  // One careless tap on a blank row logs a set with no weight. What the lifter logged last time must
+  // never be able to take the weight field away from a lift whose name does not say bodyweight.
+  it.each(['Goblet Squat', 'Lat Pulldown', 'Face Pull', 'Hip Thrust', 'Reverse Lunge'])(
+    'keeps the field on %s even when the last session logged no weight',
+    (name) => {
+      expect(isBodyweightMovement({ name }, { lastIsBodyweight: true })).toBe(false);
+      expect(isBodyweightMovement({ name })).toBe(false);
+    },
+  );
+
+  it('still shows an "Add weight" field for those lifts after a no-weight session', () => {
+    for (const name of ['Goblet Squat', 'Lat Pulldown', 'Face Pull', 'Hip Thrust']) {
+      const bodyweight = isBodyweightMovement({ name }, { lastIsBodyweight: true });
+      expect(setWeightFieldState({ prescribedWeight: null, weightOverride: null, bodyweight }).kind).toBe('blank');
+    }
   });
 
   it('treats a loaded or unknown movement as loaded', () => {
@@ -77,6 +90,16 @@ describe('setWeightFieldState', () => {
   it('shows the prescribed weight when there is one', () => {
     expect(setWeightFieldState({ prescribedWeight: 135, weightOverride: null, bodyweight: false }))
       .toEqual({ kind: 'weight', showAddMax: false });
+  });
+
+  it('lets a blank row be filled in: logged blank, unticked, weight typed, ticked again', () => {
+    const fresh = { prescribedWeight: null, weightOverride: null, bodyweight: false };
+    expect(setWeightFieldState(fresh)).toEqual({ kind: 'blank', showAddMax: false });
+    // After the lifter types 25 the same row is a weight row, and that number is what a tick logs
+    // (ExerciseCard logs override ?? prescribed).
+    const filled = { ...fresh, weightOverride: 25 };
+    expect(setWeightFieldState(filled)).toEqual({ kind: 'weight', showAddMax: false });
+    expect(filled.weightOverride ?? filled.prescribedWeight).toBe(25);
   });
 
   it('shows the lifter-entered weight even on a row that was bodyweight', () => {

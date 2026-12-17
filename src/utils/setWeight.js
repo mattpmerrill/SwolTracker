@@ -34,16 +34,16 @@ export function resolvePrescribedWeight(exercise, setIndex, maxes) {
 }
 
 /**
- * True for a movement that is done without added load. `lastIsBodyweight` is what the lifter's own
- * history says about the lift (their last session logged no weight).
+ * True for a movement that is done without added load. Only the lift's name and note decide this.
+ * What the lifter logged last time must not: one tap on a blank row logs a set with no weight, and
+ * history would then take the weight field away from a loaded lift for good.
  */
-export function isBodyweightMovement(exercise, { lastIsBodyweight = false } = {}) {
+export function isBodyweightMovement(exercise) {
   if (!exercise) return false;
   const hasPercentage = (exercise.percentages || []).some((p) => positiveNumber(p) != null);
   if (hasPercentage || positiveNumber(exercise.weight_lbs) != null) return false;
   const name = String(exercise.name ?? '');
   if (LOADED_NAME.test(name)) return false;
-  if (lastIsBodyweight) return true;
   return BODYWEIGHT_NAME.test(name) || BODYWEIGHT_NOTE.test(String(exercise.note ?? ''));
 }
 
