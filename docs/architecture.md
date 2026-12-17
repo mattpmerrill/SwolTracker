@@ -739,7 +739,13 @@ only the leader can write that program (`save_workout_program` would write the m
 unfollowed gym and `set_program_cycle` refuses a follower); `build_first_program` once onboarding is
 done and the user's own primary gym has no `workout_programs` week; `none` otherwise. `has_program`
 (does the followed program have any week), `follows_leader` and a one-sentence `next_step_hint`
-come with it, and `complete_onboarding` returns the same fields. The agent only
+come with it, and `complete_onboarding` returns the same fields.
+A failed leader lookup (`resolveLeaderProgramGymChecked`, which separates a miss from an error;
+`resolveLeaderProgramGym` keeps the old null-on-error answer for its other callers) or a failed week
+lookup is never read as "no program": `get_onboarding_status` returns a failure, and
+`complete_onboarding`, whose profile write already happened, returns success with `next_step` none,
+`has_program` null, `program_check_failed` true and a hint to call `get_onboarding_status` again
+before writing any program. The agent only
 receives the tool's text, so both onboarding reads return their structured data as JSON text.
 `gender` is `male`, `female` or `other` and `workout_location` is `home` or `gym` (the database CHECK
 constraints); the tool schemas are enums of exactly those values, and a CHECK failure that still

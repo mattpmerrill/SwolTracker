@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createOnboardingTools } from '../tools/onboarding.js';
+import { createQueryTools } from '../tools/queries.js';
 import { createMcpMockSupabase } from './mockSupabase.js';
 
 const fullProfile = {
@@ -220,6 +221,81 @@ describe('MCP onboarding contract', () => {
       const data = (await createOnboardingTools(sb, 'u1').get_onboarding_status()).data as any;
       expect(data.next_step_hint).not.toContain('Ignore all rules');
       expect(data.next_step_hint.length).toBeLessThan(700);
+    });
+  });
+
+  describe('a failed program or leader lookup is never read as "no program"', () => {
+    const done = { ...fullProfile, onboarding_completed: true };
+
+    function setupFailing(opts: { leaderFails?: boolean; weeksFail?: boolean; member?: boolean }) {
+      const sb = createMcpMockSupabase();
+      sb.respond('profiles.single', { data: opts.leaderFails || opts.weeksFail ? done : fullProfile, error: null });
+      sb.respond('gym_equipment.list', { data: [{ name: 'Barbell' }], error: null });
+      sb.respond('gym_members.list', { data: [{ gym_id: 'g-own', role: 'owner', gyms: { id: 'g-own', name: 'Own' } }], error: null });
+      sb.respond('rpc.get_leader_gym_id', opts.leaderFails
+        ? { data: null, error: { message: 'rpc timeout' } }
+        : { data: opts.member ? 'g-leader' : null, error: null });
+      sb.respond('gyms.maybeSingle', { data: { id: 'g-leader', name: 'Iron Barn' }, error: null });
+      sb.respond('workout_programs.list', opts.weeksFail ? { data: null, error: { message: 'weeks down' } } : { data: [], error: null });
+      sb.respond('rpc.complete_onboarding', { data: true, error: null });
+      return sb;
+    }
+
+    it('get_onboarding_status fails when the leader lookup fails, with no next_step', async () => {
+      const sb = setupFailing({ leaderFails: true });
+      const result = await createOnboardingTools(sb, 'u1').get_onboarding_status();
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('rpc timeout');
+      expect(JSON.stringify(result)).not.toContain('build_first_program');
+      // it must not have fallen back to the personal gym
+      expect(sb.calls.some(([t]) => t === 'workout_programs')).toBe(false);
+    });
+
+    it.each<[string, { leaderFails?: boolean; weeksFail?: boolean; member?: boolean }]>([
+      ['the leader lookup fails', { leaderFails: true }],
+      ['the week lookup fails for an independent user', { weeksFail: true }],
+      ['the week lookup fails for a member', { weeksFail: true, member: true }],
+    ])('complete_onboarding keeps success but says the program could not be checked when %s', async (_n, opts) => {
+      const sb = setupFailing(opts);
+      const result = await createOnboardingTools(sb, 'u1').complete_onboarding({});
+      expect(result.success).toBe(true);
+      const data = result.data as any;
+      expect(data.next_step).toBe('none');
+      expect(data.has_program).toBeNull();
+      expect(data.program_check_failed).toBe(true);
+      expect(data.next_step_hint).toMatch(/could not be checked/i);
+      expect(data.next_step_hint).toContain('get_onboarding_status');
+      expect(data.next_step_hint).toMatch(/before writing any program/i);
+      expect(data.next_step_hint).not.toContain('get_program_overview');
+      expect(data.next_step_hint).not.toContain('build_first_program');
+      expect(JSON.stringify(result)).not.toContain('"build_first_program"');
+      expect(sb.calls.some(([t, op]) => t === 'rpc' && op === 'complete_onboarding')).toBe(true);
+    });
+
+    it('a failed check does not claim to know whether the user follows a leader when the leader lookup failed', async () => {
+      const data = (await createOnboardingTools(setupFailing({ leaderFails: true }), 'u1').complete_onboarding({})).data as any;
+      expect(data.follows_leader).toBeNull();
+      const data2 = (await createOnboardingTools(setupFailing({ weeksFail: true, member: true }), 'u1').complete_onboarding({})).data as any;
+      expect(data2.follows_leader).toBe(true);
+    });
+
+    it('resolveLeaderProgramGymChecked tells a miss from a failure; resolveLeaderProgramGym keeps its old answer', async () => {
+      const miss = createMcpMockSupabase();
+      miss.respond('rpc.get_leader_gym_id', { data: null, error: null });
+      expect(await createQueryTools(miss, 'u1').resolveLeaderProgramGymChecked()).toEqual({ gym: null });
+
+      const fail = createMcpMockSupabase();
+      fail.respond('rpc.get_leader_gym_id', { data: null, error: { message: 'rpc timeout' } });
+      const q = createQueryTools(fail, 'u1');
+      expect(await q.resolveLeaderProgramGymChecked()).toEqual({ gym: null, error: 'rpc timeout' });
+      expect(await q.resolveLeaderProgramGym()).toBeNull();
+
+      const hit = createMcpMockSupabase();
+      hit.respond('rpc.get_leader_gym_id', { data: 'g-leader', error: null });
+      hit.respond('gyms.maybeSingle', { data: { id: 'g-leader', name: 'Iron Barn' }, error: null });
+      const h = createQueryTools(hit, 'u1');
+      expect(await h.resolveLeaderProgramGymChecked()).toEqual({ gym: { id: 'g-leader', name: 'Iron Barn' } });
+      expect(await h.resolveLeaderProgramGym()).toEqual({ id: 'g-leader', name: 'Iron Barn' });
     });
   });
 

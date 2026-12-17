@@ -128,22 +128,31 @@ export function createOnboardingTools(
   supabase: SupabaseClient,
   userId: string,
   events?: EventEmitter,
-  queries: Pick<ReturnType<typeof createQueryTools>, "resolveGymId" | "resolveLeaderProgramGym"> = createQueryTools(
+  queries: Pick<ReturnType<typeof createQueryTools>, "resolveGymId" | "resolveLeaderProgramGymChecked"> = createQueryTools(
     supabase,
     userId
   )
 ) {
   /**
    * Does any program week exist in the gym whose program the user follows: the leader's gym for a
-   * group member, otherwise the primary gym.
+   * group member, otherwise the primary gym. A failed leader or week lookup returns `error` and
+   * leaves hasProgram null (unknown): it is never read as "no program" or "not a member".
    */
   async function lookupHasProgram(): Promise<{
-    hasProgram: boolean;
-    followsLeader: boolean;
+    hasProgram: boolean | null;
+    followsLeader: boolean | null;
     leaderGymName: string | null;
     error?: string;
   }> {
-    const leader = await queries.resolveLeaderProgramGym();
+    const { gym: leader, error: leaderError } = await queries.resolveLeaderProgramGymChecked();
+    if (leaderError) {
+      return {
+        hasProgram: null,
+        followsLeader: null,
+        leaderGymName: null,
+        error: `Failed to check which program the user follows: ${leaderError}`,
+      };
+    }
     const followsLeader = leader !== null;
     const leaderGymName = leader?.name ?? null;
     const gymId = leader?.id ?? (await queries.resolveGymId());
@@ -153,7 +162,9 @@ export function createOnboardingTools(
       .select("week_number")
       .eq("gym_id", gymId)
       .limit(1);
-    if (error) return { hasProgram: false, followsLeader, leaderGymName, error: error.message };
+    if (error) {
+      return { hasProgram: null, followsLeader, leaderGymName, error: `Failed to check for a program: ${error.message}` };
+    }
     return { hasProgram: (data ?? []).length > 0, followsLeader, leaderGymName };
   }
 
@@ -184,9 +195,9 @@ export function createOnboardingTools(
 
     const program = await lookupHasProgram();
     if (program.error) {
-      return { success: false, message: `Failed to check for a program: ${program.error}`, data: {} };
+      return { success: false, message: program.error, data: {} };
     }
-    const nextStep = decideNextStep(!!profile?.onboarding_completed, program.hasProgram, program.followsLeader);
+    const nextStep = decideNextStep(!!profile?.onboarding_completed, !!program.hasProgram, !!program.followsLeader);
 
     const summary = profile?.onboarding_completed
       ? "Onboarding already complete."
@@ -348,24 +359,39 @@ export function createOnboardingTools(
       });
     }
 
-    // Onboarding is done; the only open question is whether a program exists. A failed lookup is
-    // reported (program_check_failed) and treated as "no program": the hint tells the agent to check.
+    // The profile is already written, so a failed program or leader lookup still returns success. It
+    // never recommends a program write on an unknown answer: next_step is none and the hint says to
+    // re-check with get_onboarding_status (get_program_overview reads a different gym for a member).
     const program = await lookupHasProgram();
-    const nextStep = decideNextStep(true, program.hasProgram, program.followsLeader);
     const summary = `Onboarding complete for ${merged.display_name}.`;
+    if (program.error) {
+      return {
+        success: true,
+        message: summary,
+        data: {
+          summary,
+          next_step: "none" satisfies NextStep,
+          next_step_hint:
+            "The program could not be checked, so do not write or change any program yet. Call get_onboarding_status again and follow its next_step before writing any program.",
+          has_program: null,
+          follows_leader: program.followsLeader,
+          program_check_failed: true,
+          onboarding_completed: true,
+          profile: merged,
+          equipment,
+        },
+      };
+    }
+    const nextStep = decideNextStep(true, !!program.hasProgram, !!program.followsLeader);
     return {
       success: true,
       message: summary,
       data: {
         summary,
         next_step: nextStep,
-        next_step_hint:
-          program.error && nextStep !== "none"
-            ? `${hintFor(nextStep, program.leaderGymName)} (The program lookup failed, so call get_program_overview first and skip this if weeks already exist.)`
-            : hintFor(nextStep, program.leaderGymName),
+        next_step_hint: hintFor(nextStep, program.leaderGymName),
         has_program: program.hasProgram,
         follows_leader: program.followsLeader,
-        ...(program.error ? { program_check_failed: true } : {}),
         onboarding_completed: true,
         profile: merged,
         equipment,

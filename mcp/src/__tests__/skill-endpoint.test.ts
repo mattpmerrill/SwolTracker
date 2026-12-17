@@ -146,6 +146,7 @@ describe('SKILL.md', () => {
       expect(section).toMatch(/ask the (group )?leader/i);
     }
     expect(driving).toContain('follows_leader');
+    expect(driving).toContain('program_check_failed');
     expect(driving).toMatch(/only the (group )?leader can/i);
     expect(driving).toMatch(/do not call `save_workout_program`, `generate_workout_program` or `set_program_cycle`/i);
   });
