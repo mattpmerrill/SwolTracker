@@ -15,3 +15,6 @@ personalvault
 # Local tool config can hold credentials
 .claude/mcp.json
 .mcp.json
+
+# macOS
+.DS_Store

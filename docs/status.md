@@ -4,6 +4,9 @@ Where the project stands and how to pick it up. Update this at the end of each w
 
 **Lean repo cleanup (2026-12-17, branch chore/lean-repo; not merged, nothing pushed).** Removed
 things nobody used, so the repository is smaller. Everything stays in git history.
+- **Stray files.** `files/` (an old setup guide with a wrong URL and a stray `package.json`),
+  `make_gif.py`, the tracked `.DS_Store` (now in `.gitignore`) and the root `app.json` (a manifest
+  nothing read; the real manifest is built in `mcp/src/sdk-adapter.ts`) are gone.
 - **The paused Expo iOS app.** `mobile/` and `iOS-MIGRATION-PLAN.md` are gone, with their lint,
   test, ignore and doc references. A copy is archived in the `swoltracker-ios` repository, and a
   future iOS app starts fresh (note added to ADR-004).
@@ -607,15 +610,12 @@ of AGENTS.md.
   the profile zone is missing or invalid. They still run once a day, and the push preference
   switches exist in the API and database but have no UI. The VAPID public key is duplicated in
   `src/lib/push.js` and `api/_push.js`.
-- The root `app.json` names `mcp/dist/server.js` as the entrypoint, but the build writes
-  `mcp/dist/mcp/src/server.js`.
 - The `api/` functions import compiled output from `mcp/dist/`, so a fresh clone needs
   `cd mcp && npm run build` before they can run (the Vercel build does this first).
 
 **Stray files**
 
-- `files/` (an old setup guide from February 2026 with a wrong URL, plus a stray `package.json`),
-  `make_gif.py`, the root SQL dumps (`swoltracker-schema.sql`, `onboarding-schema.sql`,
+- The root SQL dumps (`swoltracker-schema.sql`, `onboarding-schema.sql`,
   `buddy-system-schema.sql`), the stale `supabase/migrations/` subset, and `migrations/archive/`.
 - Root-level plan docs (`AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md`, `SECURITY-REVIEW-2026-04.md`,
   `SKILL.md`) crowd the root. `SKILL.md` must stay where it is unless
