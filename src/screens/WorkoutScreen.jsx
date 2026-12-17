@@ -13,6 +13,7 @@ import { weekDateRange } from '../utils/programWeekLabel';
 import { unlockRestAudio } from '../utils/restCue';
 import { buildDaySections } from '../utils/workoutBlocks';
 import { dayHasLoggedSet, getCoachNotes } from '../utils/blockScoreEntry';
+import { dayBodyKind, noWorkoutView } from '../utils/workoutEmptyState';
 import {
   WorkoutFocus,
   ExerciseCard,
@@ -99,6 +100,7 @@ export default function WorkoutScreen({
   const weekDates = getWeekDates(programStartDate, currentWeek);
   const todayWorkout = workoutProgram[currentWeek]?.[currentDay];
   const hasWorkoutProgrammed = workoutProgram[currentWeek] !== undefined;
+  const dayBody = dayBodyKind({ hasWorkoutProgrammed, todayWorkout });
   const coachNotes = getCoachNotes(todayWorkout);
   const daySections = useMemo(() => buildDaySections(todayWorkout), [todayWorkout]);
   const todayDayName = getTodayDayName();
@@ -321,10 +323,16 @@ export default function WorkoutScreen({
 
       {!hasWorkoutProgrammed && !(wrapUp.complete && isViewingCurrentWeek) && (
         <NoWorkoutState
-          weekRange={weekDateRange(programStartDate, currentWeek)}
-          groupRole={groupRole}
-          groupLeader={groupLeader}
-          onGenerateWorkout={(event) => onGenerateWorkout(currentWeek, { weekCount: 1, opener: event?.currentTarget })}
+          view={noWorkoutView({
+            groupRole,
+            hasAnyProgram: availableWeeks.length > 0,
+            isViewingCurrentWeek,
+            weekRange: weekDateRange(programStartDate, currentWeek),
+            groupLeaderName: groupLeader?.name,
+          })}
+          groupLeaderName={groupLeader?.name}
+          onPlanProgram={(event) => onPlanProgram?.({ opener: event?.currentTarget })}
+          onPlanWeek={(event) => onGenerateWorkout(currentWeek, { weekCount: 1, opener: event?.currentTarget })}
           onGoToCurrentWeek={onGoToCurrentWeek}
         />
       )}
@@ -361,8 +369,8 @@ export default function WorkoutScreen({
         />
       )}
 
-      {hasWorkoutProgrammed && (
-        todayWorkout?.focus === 'Rest Day' ? (
+      {dayBody !== 'none' && (
+        dayBody === 'rest' ? (
           <RestDayState />
         ) : (
           <div className="space-y-4">
