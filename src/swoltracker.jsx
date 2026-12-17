@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { supabase } from './lib/supabase';
@@ -19,6 +19,13 @@ import AuthenticatedShell from './components/AuthenticatedShell';
 export default function SwolTracker() {
   const { authUser, authLoading, signOut } = useSessionContext();
   const { isLoading, bundle, onboarding, reload: reloadApp, loadError } = useAppBootstrap(authUser);
+  // How this person just finished onboarding ('agent' or 'manual'), so the first-program screen can
+  // lead with the right choice. Tied to the user: someone else signing in on this tab starts clean.
+  const [finished, setFinished] = useState(null);
+  const finishOnboarding = useCallback((via) => {
+    setFinished(authUser && (via === 'agent' || via === 'manual') ? { userId: authUser.id, via } : null);
+    reloadApp();
+  }, [authUser, reloadApp]);
 
   if (shouldShowBootstrapLoading({ authLoading, authUser, isLoading, bundle })) {
     return (
@@ -40,7 +47,7 @@ export default function SwolTracker() {
       <OnboardingGate
         onboardingData={onboarding}
         authUser={authUser}
-        onComplete={reloadApp}
+        onComplete={finishOnboarding}
       />
     );
   }
@@ -86,6 +93,7 @@ export default function SwolTracker() {
                 authUser={authUser}
                 signOut={signOut}
                 bundle={bundle}
+                onboardedVia={finished?.userId === authUser.id ? finished.via : null}
               />
             )}
           />

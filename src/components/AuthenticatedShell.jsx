@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { useToast } from './Toast';
 import { useAdmin } from '../hooks/useAdmin';
 import { useProgramBuilderLauncher } from '../hooks/useProgramBuilderLauncher';
+import { useFirstProgram } from '../hooks/useFirstProgram';
 import { useExerciseSwap } from '../hooks/useExerciseSwap';
 import { useAgentChat } from '../hooks/useAgentChat';
 import { useChadChat } from '../hooks/useChadChat';
@@ -19,6 +20,7 @@ import { CHECKIN_SHELVED } from '../../shared/checkin-contract';
 
 import { Header, BottomNav } from './Layout';
 import ScreenRouter from './ScreenRouter';
+import FirstProgramScreen from './FirstProgram/FirstProgramScreen';
 import AppModals from './AppModals';
 import OfflineSyncBanner from './OfflineSyncBanner';
 import PwaInstallHint from './PwaInstallHint';
@@ -34,7 +36,7 @@ import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStren
  * (see useAppNavigation). Domain state lives in ProgramContext /
  * WorkoutLogContext; this owns social, profile, and remaining modal UI state.
  */
-export default function AuthenticatedShell({ authUser, signOut, bundle }) {
+export default function AuthenticatedShell({ authUser, signOut, bundle, onboardedVia = null }) {
   const toast = useToast();
   const { pending: pendingSync, online: syncOnline, blocked: syncBlocked } = useOfflineSync({ toast });
   const { isAdmin, adminChecked, checkAdmin } = useAdmin(authUser);
@@ -189,6 +191,18 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
 
   // Only the open/close state and the entry arguments live here; the builder itself loads on first open.
   const programBuilder = useProgramBuilderLauncher();
+  // Set up but no program yet: this replaces the app until there is one, or until "later".
+  const firstProgram = useFirstProgram({
+    userId: currentUser,
+    bundle,
+    workoutProgram,
+    actualCurrentWeek,
+    programGymId,
+    source: onboardedVia,
+    openBuilder: programBuilder.open,
+    setWorkoutProgram,
+    applyProgramCycles,
+  });
   const { swapState, requestSwap, clearSwap } = useExerciseSwap({ equipment, currentUser, toast });
   const buddyActions = useBuddyActions({
     currentUser,
@@ -332,125 +346,127 @@ export default function AuthenticatedShell({ authUser, signOut, bundle }) {
       <PwaInstallHint />
 
       <main className="px-5 py-6">
-        <ScreenRouter
-          activeTab={activeTab}
-          workoutProps={{
-            workoutProgram,
-            currentWeek,
-            currentDay,
-            actualCurrentWeek,
-            programStartDate,
-            programCycles,
-            programCyclesLoaded,
-            cyclePosition,
-            user,
-            groupRole,
-            groupLeader,
-            groupMembers,
-            gymId,
-            completedWorkoutCount: totalCompletedWorkouts,
-            onPreviousWeek: goToPreviousWeek,
-            onNextWeek: goToNextWeek,
-            onDayChange: setCurrentDay,
-            onGoToCurrentWeek: goToCurrentWeek,
-            // From the program overview: the current week lands on today, any other on its Monday.
-            onSelectWeek: handleSelectWeek,
-            // The empty week and the week-end card: a short request (one week), as before.
-            onGenerateWorkout: programBuilder.open,
-            // From the program overview (owner): a whole program from the current week, at any time.
-            onPlanProgram: handlePlanProgram,
-            // From the program review and the "Program complete" state: a whole program that follows
-            // this one, as long as this one was unless the lifter changes it.
-            onPlanNextProgram: ({ cycle, review, opener }) => programBuilder.open(
-              nextProgramStartWeek({ cycle, actualCurrentWeek }),
-              { cycle, review, opener },
-            ),
-            isSetLogged,
-            onLogSet: handleLogSet,
-            blockScores,
-            onAddMax: maxesActions.openQuickAddMax,
-            getCompletionPercentage,
-            isWorkoutComplete,
-            isWorkoutPartial,
-            onToggleWorkoutComplete: toggleWorkoutComplete,
-            isWorkoutMissed,
-            getMissedReason,
-            onMarkMissed: (reason) => markWorkoutMissed(currentWeek, currentDay, reason),
-            onClearMissed: () => clearWorkoutMissed(currentWeek, currentDay),
-            swapState,
-            onRequestSwap: requestSwap,
-            onAcceptSwap: maxesActions.acceptSwap,
-            onCancelSwap: clearSwap,
-            latestCoachNote: agentChat.latestCoachNote,
-            onOpenAgentChat: agentChat.open,
-            onOpenChad: chadChat.open,
-            onTalkToChad: chadChat.openWith,
-            checkin,
-            hasAgentKey,
-            coachHasUnread: agentChat.hasUnread,
-            coachSending: agentChat.sending,
-            onSendCoachNote: (content) => agentChat.send(content),
-          }}
-          maxesProps={{
-            user,
-            editingMax,
-            tempMaxValue,
-            selectedReferenceExercise,
-            onSelectReference: setSelectedReferenceExercise,
-            onStartEdit: (lift, weight) => {
-              setEditingMax(lift);
-              setTempMaxValue(weight.toString());
-            },
-            onSaveEdit: (lift, val) => maxesActions.updateMax(lift, val),
-            onCancelEdit: () => setEditingMax(null),
-            onTempValueChange: setTempMaxValue,
-            onDeleteLift: maxesActions.deleteLift,
-            onOpenAddLift: () => setShowAddLift(true),
-          }}
-          progressProps={{
-            user,
-            strengthTrends,
-            totalCompletedWorkouts: getTotalCompletedWorkouts(user?.id),
-            programStatus,
-          }}
-          buddiesProps={{
-            currentUser,
-            user,
-            profiles,
-            groupRole,
-            groupLeader,
-            groupMembers,
-            groupName,
-            editingGroupName,
-            buddiesSearch,
-            searchResults,
-            searchLoading,
-            onLeaveGroup: buddyActions.leaveWorkoutGroup,
-            onRemoveMember: (id) => buddyActions.removeGroupMember(
-              id,
-              groupMembers.find((m) => m.member_id === id)?.member_name,
-            ),
-            onStartEditGroupName: () => setEditingGroupName(true),
-            onSaveGroupName: async () => {
-              const ok = await handleUpdateProfile({ group_name: groupName });
-              if (ok) setEditingGroupName(false);
-            },
-            onCancelEditGroupName: () => setEditingGroupName(false),
-            onGroupNameChange: setGroupName,
-            onAcceptInvite: buddyActions.acceptBuddyRequest,
-            onDeclineInvite: buddyActions.declineBuddyRequest,
-            onSearchChange: (val) => {
-              setBuddiesSearch(val);
-              if (val.trim()) buddyActions.searchUsersInDb(val);
-              else setSearchResults([]);
-            },
-            onSendInvite: buddyActions.sendBuddyRequest,
-            onRemoveBuddy: buddyActions.removeBuddy,
-          }}
-        />
+        {firstProgram.show ? <FirstProgramScreen firstProgram={firstProgram} /> : (
+          <ScreenRouter
+            activeTab={activeTab}
+            workoutProps={{
+              workoutProgram,
+              currentWeek,
+              currentDay,
+              actualCurrentWeek,
+              programStartDate,
+              programCycles,
+              programCyclesLoaded,
+              cyclePosition,
+              user,
+              groupRole,
+              groupLeader,
+              groupMembers,
+              gymId,
+              completedWorkoutCount: totalCompletedWorkouts,
+              onPreviousWeek: goToPreviousWeek,
+              onNextWeek: goToNextWeek,
+              onDayChange: setCurrentDay,
+              onGoToCurrentWeek: goToCurrentWeek,
+              // From the program overview: the current week lands on today, any other on its Monday.
+              onSelectWeek: handleSelectWeek,
+              // The empty week and the week-end card: a short request (one week), as before.
+              onGenerateWorkout: programBuilder.open,
+              // From the program overview (owner): a whole program from the current week, at any time.
+              onPlanProgram: handlePlanProgram,
+              // From the program review and the "Program complete" state: a whole program that follows
+              // this one, as long as this one was unless the lifter changes it.
+              onPlanNextProgram: ({ cycle, review, opener }) => programBuilder.open(
+                nextProgramStartWeek({ cycle, actualCurrentWeek }),
+                { cycle, review, opener },
+              ),
+              isSetLogged,
+              onLogSet: handleLogSet,
+              blockScores,
+              onAddMax: maxesActions.openQuickAddMax,
+              getCompletionPercentage,
+              isWorkoutComplete,
+              isWorkoutPartial,
+              onToggleWorkoutComplete: toggleWorkoutComplete,
+              isWorkoutMissed,
+              getMissedReason,
+              onMarkMissed: (reason) => markWorkoutMissed(currentWeek, currentDay, reason),
+              onClearMissed: () => clearWorkoutMissed(currentWeek, currentDay),
+              swapState,
+              onRequestSwap: requestSwap,
+              onAcceptSwap: maxesActions.acceptSwap,
+              onCancelSwap: clearSwap,
+              latestCoachNote: agentChat.latestCoachNote,
+              onOpenAgentChat: agentChat.open,
+              onOpenChad: chadChat.open,
+              onTalkToChad: chadChat.openWith,
+              checkin,
+              hasAgentKey,
+              coachHasUnread: agentChat.hasUnread,
+              coachSending: agentChat.sending,
+              onSendCoachNote: (content) => agentChat.send(content),
+            }}
+            maxesProps={{
+              user,
+              editingMax,
+              tempMaxValue,
+              selectedReferenceExercise,
+              onSelectReference: setSelectedReferenceExercise,
+              onStartEdit: (lift, weight) => {
+                setEditingMax(lift);
+                setTempMaxValue(weight.toString());
+              },
+              onSaveEdit: (lift, val) => maxesActions.updateMax(lift, val),
+              onCancelEdit: () => setEditingMax(null),
+              onTempValueChange: setTempMaxValue,
+              onDeleteLift: maxesActions.deleteLift,
+              onOpenAddLift: () => setShowAddLift(true),
+            }}
+            progressProps={{
+              user,
+              strengthTrends,
+              totalCompletedWorkouts: getTotalCompletedWorkouts(user?.id),
+              programStatus,
+            }}
+            buddiesProps={{
+              currentUser,
+              user,
+              profiles,
+              groupRole,
+              groupLeader,
+              groupMembers,
+              groupName,
+              editingGroupName,
+              buddiesSearch,
+              searchResults,
+              searchLoading,
+              onLeaveGroup: buddyActions.leaveWorkoutGroup,
+              onRemoveMember: (id) => buddyActions.removeGroupMember(
+                id,
+                groupMembers.find((m) => m.member_id === id)?.member_name,
+              ),
+              onStartEditGroupName: () => setEditingGroupName(true),
+              onSaveGroupName: async () => {
+                const ok = await handleUpdateProfile({ group_name: groupName });
+                if (ok) setEditingGroupName(false);
+              },
+              onCancelEditGroupName: () => setEditingGroupName(false),
+              onGroupNameChange: setGroupName,
+              onAcceptInvite: buddyActions.acceptBuddyRequest,
+              onDeclineInvite: buddyActions.declineBuddyRequest,
+              onSearchChange: (val) => {
+                setBuddiesSearch(val);
+                if (val.trim()) buddyActions.searchUsersInDb(val);
+                else setSearchResults([]);
+              },
+              onSendInvite: buddyActions.sendBuddyRequest,
+              onRemoveBuddy: buddyActions.removeBuddy,
+            }}
+          />
+        )}
       </main>
 
-      <BottomNav activeTab={activeTab} onTabChange={setActiveTab} user={user} />
+      {!firstProgram.show && <BottomNav activeTab={activeTab} onTabChange={setActiveTab} user={user} />}
 
       {/* Coach Board FAB removed 2026-07-22 — triple entry was clutter.
           Primary surfaces only: Header Bot + workout CoachBoardEntry. */}

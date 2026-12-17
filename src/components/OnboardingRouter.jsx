@@ -22,7 +22,7 @@ export default function OnboardingRouter({
     return (
       <SimpleOnboarding
         user={user}
-        onComplete={onComplete}
+        onComplete={() => onComplete('manual')}
         onGenerateWorkout={onGenerateWorkout}
       />
     );
@@ -31,7 +31,7 @@ export default function OnboardingRouter({
   return (
     <AgentOnboarding
       user={user}
-      onComplete={onComplete}
+      onComplete={() => onComplete('agent')}
       onUseFallback={() => setPath('simple')}
       supabase={supabase}
     />

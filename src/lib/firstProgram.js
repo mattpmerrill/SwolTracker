@@ -110,7 +110,7 @@ export function watchForProgram({
     running = true;
     onStatus({ checking: true, failed: false });
     let found = false;
-    let failed = false;
+    let failed;
     try {
       const answer = await check();
       found = answer === true;
