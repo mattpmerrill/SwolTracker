@@ -109,7 +109,7 @@ export default function SwolTracker() {
  */
 function OnboardingGate({ onboardingData, authUser, onComplete }) {
   const [gymId, setGymId] = useState(null);
-  const { handleGenerateOnboardingWorkout } = useOnboardingActions({
+  const { handleSaveOnboardingProfile } = useOnboardingActions({
     authUser,
     gymId,
     setGymId,
@@ -123,7 +123,7 @@ function OnboardingGate({ onboardingData, authUser, onComplete }) {
           <OnboardingRouter
             user={onboardingData}
             onComplete={onComplete}
-            onGenerateWorkout={handleGenerateOnboardingWorkout}
+            onSaveProfile={handleSaveOnboardingProfile}
             supabase={supabase}
           />
         )}
