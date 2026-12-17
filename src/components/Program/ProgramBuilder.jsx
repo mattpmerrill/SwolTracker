@@ -199,7 +199,7 @@ function Flow({ onClose, onOpenProfile, ...props }) {
 
   return (
     <Frame
-      label={setupTitle(state.brief, builder.startChoice)}
+      label={setupTitle(state.brief, builder.startChoice, builder.firstProgram)}
       screenKey={screenKey}
       onEscape={escape}
       onClose={() => requestClose()}

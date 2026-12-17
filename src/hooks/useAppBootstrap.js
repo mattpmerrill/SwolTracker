@@ -204,6 +204,8 @@ async function loadUserBundle(authUser) {
   let missedWorkouts = {};
   let logFromWeek = 1;
   let programGymId = gymId;
+  // true / false / null (could not look, or no gym): "no program" and "unknown" must stay apart.
+  let hasProgramWeeks = null;
   let cyclesResult = resolveProgramCycles(null);
 
   if (gymId) {
@@ -212,9 +214,10 @@ async function loadUserBundle(authUser) {
     }
     logFromWeek = getBootstrapLogFromWeek(currentWeek, BOOTSTRAP_LOG_LOOKBACK_WEEKS);
 
-    const [eq, programs, logs, completions, missedRows, cycleRows] = await Promise.all([
+    const [eq, programs, programWeeksCheck, logs, completions, missedRows, cycleRows] = await Promise.all([
       db.getGymEquipment(gymId),
       db.getAllWorkoutPrograms(programGymId),
+      db.hasProgramWeeks(programGymId).catch(() => null),
       db.getWorkoutLogsInWeekRange(gymId, logFromWeek),
       db.getWorkoutCompletions(gymId),
       db.getMissedDays(gymId),
@@ -222,6 +225,7 @@ async function loadUserBundle(authUser) {
       readProgramCycles(programGymId),
     ]);
     cyclesResult = resolveProgramCycles(cycleRows);
+    hasProgramWeeks = typeof programWeeksCheck === 'boolean' ? programWeeksCheck : null;
 
     if (eq.length > 0) equipment = eq;
     if (Object.keys(programs).length > 0) workoutProgram = programs;
@@ -250,7 +254,11 @@ async function loadUserBundle(authUser) {
     groupMembers,
     leaderGymId,
     gymId,
+    /** The person's role in that gym ("owner" for their own). */
+    gymRole: gyms[0]?.role ?? null,
     equipment,
+    /** Whether the program gym has any program week: true, false, or null when that could not be read. */
+    hasProgramWeeks,
     programStartDate,
     currentWeek,
     workoutProgram,

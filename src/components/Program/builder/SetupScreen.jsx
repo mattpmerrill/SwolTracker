@@ -145,11 +145,16 @@ export default function SetupScreen({ builder, programStartDate, headingRef, onO
   return (
     <div className="space-y-6">
       <div>
-        <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>{setupTitle(brief, startChoice)}</h2>
+        <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>{setupTitle(brief, startChoice, builder.firstProgram)}</h2>
         {follows && (
           <p className="mt-1 text-sm text-zinc-300">
             After <span className="font-semibold text-white">{follows.name}</span>
             {follows.goal ? `, goal: ${follows.goal}` : ''}
+          </p>
+        )}
+        {builder.firstProgram && !follows && (
+          <p className="mt-1 text-sm text-zinc-300">
+            Written from your profile, your equipment and any notes below. You read it before it is saved.
           </p>
         )}
         {retained && (

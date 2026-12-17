@@ -415,12 +415,12 @@ export function describeBriefProblems(brief, previousProgram) {
 /**
  * The title of the setup screen, by the length asked for. A one-week request says which week when the
  * lifter can choose (`startChoice`, from describeStartChoice): "Plan next week" over a selected "This
- * week" would contradict itself.
+ * week" would contradict itself. A whole program opened as the lifter's first says so.
  */
-export function setupTitle(brief, startChoice = null) {
+export function setupTitle(brief, startChoice = null, firstProgram = false) {
   if (brief.weekCount === 1) return startChoice && brief.startWeek === startChoice.options[0].startWeek ? 'Plan this week' : 'Plan next week'
   if (brief.weekCount === 2) return 'Plan the next 2 weeks'
-  return 'Plan your next program'
+  return firstProgram ? 'Plan your first program' : 'Plan your next program'
 }
 
 /** "Nov 30 to Dec 27": the dates a run of program weeks covers, or '' when the start date is unknown. */

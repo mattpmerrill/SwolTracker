@@ -29,6 +29,7 @@ function installDb({ role = 'independent', cycles = [CYCLE] } = {}) {
     hasAgentKey: vi.fn().mockResolvedValue(false),
     getGymEquipment: vi.fn().mockResolvedValue([]),
     getAllWorkoutPrograms: vi.fn().mockResolvedValue({}),
+    hasProgramWeeks: vi.fn().mockResolvedValue(false),
     getWorkoutLogsInWeekRange: vi.fn().mockResolvedValue([]),
     getWorkoutCompletions: vi.fn().mockResolvedValue([]),
     getMissedDays: vi.fn().mockResolvedValue([]),
