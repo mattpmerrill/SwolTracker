@@ -252,7 +252,8 @@ export default function ProgramOverviewSheet({
             when it opens, which would take a button at its top out of sight. */}
         {plan.placement === 'top' && <div className="px-5 py-3 shrink-0 border-b border-line">{planBlock}</div>}
         <ul aria-hidden="true" className="flex flex-wrap gap-x-3 gap-y-1 px-5 py-2 shrink-0 border-b border-line text-xs text-ash">
-          {LEGEND.map(([state, word]) => (
+          {/* "Part done" can only be drawn when the caller can tell it apart. */}
+          {LEGEND.filter(([state]) => state !== 'partial' || isDayPartial).map(([state, word]) => (
             <li key={state} className="flex items-center gap-1.5"><Mark state={state} />{word}</li>
           ))}
           <li className="flex items-center gap-1.5"><span className="w-3.5 h-0.5 rounded-full bg-ember" />Today</li>
