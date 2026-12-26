@@ -48,7 +48,7 @@ export default function LoginPage({ isLoading }) {
             type="button"
             onClick={handleGoogleLogin}
             disabled={isLoading}
-            className={`w-full min-h-13 px-6 rounded-control bg-chalk text-ground font-semibold flex items-center justify-center gap-3 hover:bg-zinc-200 transition-colors disabled:opacity-50 ${FOCUS_RING}`}
+            className={`w-full min-h-13 px-6 rounded-control bg-chalk text-ground font-semibold flex items-center justify-center gap-3 hover:opacity-90 transition-opacity disabled:opacity-50 ${FOCUS_RING}`}
           >
             {isLoading ? <Spinner label="Signing in" className="w-5 h-5" /> : (
               <>
