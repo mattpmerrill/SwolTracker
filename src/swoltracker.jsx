@@ -55,7 +55,7 @@ export default function SwolTracker() {
           <div className="max-w-sm">
             <BarbellMark className="w-14 h-10 mb-5" />
             <h1 className="type-title text-2xl mb-2">Couldn&apos;t load your training data</h1>
-            <p className="text-ash mb-6">
+            <p className="text-ash text-pretty mb-6">
               Check your connection and try again. Your sets are not lost.
             </p>
             <Button variant="primary" onClick={reloadApp} className="w-full">

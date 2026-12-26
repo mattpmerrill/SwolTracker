@@ -168,9 +168,9 @@ function Credits() {
   return (
     <p className="pt-5 text-sm text-ash">
       Exercise figures: TalktoFit 3D Exercises by Mustafa Cihat Aykas
-      {' '}(<a className={link} href="/motion/LICENSE-talktofit.txt" target="_blank" rel="noreferrer">MIT</a>)
+      {'\u00a0'}(<a className={link} href="/motion/LICENSE-talktofit.txt" target="_blank" rel="noreferrer">MIT</a>)
       {' '}and gym3d by devteamdrew
-      {' '}(<a className={link} href="/motion/LICENSE-gym3d.txt" target="_blank" rel="noreferrer">MIT</a>).
+      {'\u00a0'}(<a className={link} href="/motion/LICENSE-gym3d.txt" target="_blank" rel="noreferrer">MIT</a>).
     </p>
   );
 }
@@ -340,7 +340,7 @@ function AgentKeysSection({ supabase }) {
               type="text"
               value={keyName}
               onChange={e => setKeyName(e.target.value)}
-              placeholder="Key name (e.g. My Snappy)"
+              placeholder="Key name"
               aria-label="Key name"
               maxLength={50}
               className={`${FIELD} flex-1 min-w-0`}

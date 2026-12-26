@@ -50,7 +50,7 @@ export default function PwaInstallHint({ completedWorkoutCount = 0 }) {
   }
 
   return (
-    <div className="float-above-tabbar fixed left-4 right-4 z-50 mx-auto max-w-md bg-raise-2 border border-line rounded-sheet pl-4 pr-1 py-2 flex items-start gap-2">
+    <div className="float-above-tabbar fixed left-5 right-5 z-50 mx-auto max-w-md bg-raise-2 border border-line rounded-sheet pl-4 pr-1 py-2 flex items-start gap-2">
       <div className="flex-1 py-1.5 text-sm">
         <p className="font-semibold text-chalk mb-0.5">Add SwolTracker to your Home Screen</p>
         {apple ? (
