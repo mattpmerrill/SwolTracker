@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { db } from '../lib/supabase';
 import { findOrCreatePersonalGym } from '../lib/ensureGym';
 import { logError, ErrorCategory, ErrorSeverity } from '../lib/errorService';

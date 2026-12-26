@@ -375,7 +375,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
         return;
       }
     }
-  }, [currentUser, gymId, completedWorkouts, missedWorkouts, exerciseLog, workoutProgram, getCompletionPercentage, failWrite, toast]);
+  }, [currentUser, gymId, completedWorkouts, missedWorkouts, exerciseLog, workoutProgram, failWrite, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {
     const key = `${currentUser}-${week}-${day}`;
