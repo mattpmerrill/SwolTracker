@@ -8,7 +8,6 @@ export default defineConfig([
   globalIgnores([
     'dist',
     'mcp',
-    'worker',
     'vendor',
     'node_modules',
     '.brv',

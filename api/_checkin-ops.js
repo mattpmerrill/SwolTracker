@@ -1,29 +1,27 @@
-// The Temporal worker's door into the app (ADR-006). POST /api/checkin-worker
-//   Authorization: Bearer ${CHECKIN_WORKER_SECRET}, body { op, userId, instigation, workflowId,
-//   runId, attempt, ...opArgs }. The request and response shape of each op is in
-//   shared/checkin-contract.ts.
+// The weekly check-in operations (ADR-006, ADR-008): plain async functions with no HTTP handler.
+// /api/checkin calls the ones a user triggers (apply, missed_apply, missed_check, notify, expire).
+// review and draft have no caller while check-ins are shelved; the cron pass that ADR-008 describes
+// will call them. The request and result shapes are in shared/checkin-contract.ts.
 //
-// The worker only orchestrates; every database, model and push call happens here, with the Supabase
-// service role bound to the user id in the body through buildToolKit (the same trust model as
-// api/chad.js, except the caller is our own worker, authenticated by the secret, not a browser).
-// Every op is idempotent per check-in or offer, so a retried activity cannot double-charge the
-// model, double-apply a program edit or double-count a run. Status codes: 400 invalid, 403 not
-// eligible, 404 unknown, 409 conflict, 503 upstream. The worker treats 4xx as non-retryable.
+// Every database, model and push call happens here, with the Supabase service role bound to one user
+// id through buildToolKit (the same trust model as api/chad.js: the caller has verified who the user
+// is). Every op is idempotent per check-in or offer, so a retry cannot double-charge the model,
+// double-apply a program edit or double-count a run. A refused or stale request throws an OpError
+// with a 4xx status (400 invalid, 403 not eligible, 404 unknown, 409 conflict); an upstream failure
+// (database, model, push) throws anything else, which callers treat as a temporary 503.
 
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
 import { buildToolKit } from '../mcp/dist/mcp/src/sdk-adapter.js';
 import { calculateCurrentWeek } from '../mcp/dist/shared/week-math.js';
 import { DRAFT_MAX_ATTEMPTS, checkinLink, offerLink } from '../mcp/dist/shared/checkin-contract.js';
-import { captureException, initSentry } from './_sentry.js';
+import { captureException } from './_sentry.js';
 import { configureWebPush, sendToSubscriptions } from './_push.js';
 import { createRunner } from './_chad-agent.js';
 import { resolveChadModel } from './_chad-core.js';
 import { draftCheckin } from './_checkin-agent.js';
 import {
   computeCheckinWindow,
-  computeSchedule,
   costFor,
+  draftInputSchema,
   endOfLocalDay,
   findSlideTarget,
   isRestDay,
@@ -34,7 +32,6 @@ import {
   reviewTargetWeeks,
   storedChangeSchema,
   wasDayMissed,
-  workerRequestSchema,
 } from './_checkin-core.js';
 import {
   DbError,
@@ -50,15 +47,14 @@ import {
   resolveProgramGym,
 } from './_checkin-db.js';
 
-initSentry();
-
-// Below the 120 s maxDuration in vercel.json, so a slow model is cut off by us, not by Vercel.
+// A slow model is cut off by us, not by the platform: this must stay below the maxDuration of the
+// function that runs the draft (the cron pass of ADR-008; /api/checkin does not draft).
 const DRAFT_TIMEOUT_MS = 90_000;
 const APPLY_NOTE = 'Weekly check-in from Chad';
 const MOVE_NOTE = 'Missed workout moved by Chad';
 const REST_DAY = () => ({ focus: 'Rest Day', exercises: [] });
 
-class OpError extends Error {
+export class OpError extends Error {
   constructor(status, message) {
     super(message);
     this.name = 'OpError';
@@ -79,7 +75,7 @@ const INELIGIBLE_COPY = {
 };
 
 // The kit throws AppError for the cases a caller can act on. A refused or stale edit is a 4xx the
-// worker must not retry; anything else is a retryable upstream failure.
+// caller must not retry; anything else is a retryable upstream failure.
 function fromKitError(error) {
   if (error instanceof OpError) return error;
   if (error?.name === 'AppError' && typeof error.code === 'string') {
@@ -87,12 +83,6 @@ function fromKitError(error) {
     if (['invalid_args', 'conflict', 'not_found'].includes(error.code)) return conflict(error.message);
   }
   return error;
-}
-
-function secretMatches(header, secret) {
-  // Hashing first makes both sides the same length, so the compare leaks neither content nor length.
-  const digest = (value) => createHash('sha256').update(String(value ?? '')).digest();
-  return timingSafeEqual(digest(header), digest(`Bearer ${secret}`));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -133,18 +123,6 @@ async function findCheckinByWeek(ctx, targetWeek) {
 
 const nowIso = (ctx) => ctx.now.toISOString();
 const clip = (value, max) => (typeof value === 'string' ? value.slice(0, max) : value);
-
-// ---------------------------------------------------------------------------------------------
-// schedule
-// ---------------------------------------------------------------------------------------------
-
-async function opSchedule(ctx) {
-  const e = await loadEligibility(ctx.supabase, ctx.userId);
-  const reason = !e.enabled ? 'disabled' : e.reason;
-  if (reason) return { stop: true, reason };
-  const clock = await loadClock(ctx.supabase, ctx.userId, ctx.now);
-  return { stop: false, ...computeSchedule({ timeZone: clock.timeZone, now: ctx.now }) };
-}
 
 // ---------------------------------------------------------------------------------------------
 // review
@@ -191,7 +169,9 @@ async function opReview(ctx, body) {
   const started = Date.now();
   const { gymId } = await requireEligible(ctx);
   const clock = await loadClock(ctx.supabase, ctx.userId, ctx.now);
-  const anchor = new Date(body.scheduledFor);
+  // The week that ended is the one containing this instant, so there is no default.
+  const anchor = body.scheduledFor instanceof Date || typeof body.scheduledFor === 'string' ? new Date(body.scheduledFor) : null;
+  if (!anchor || Number.isNaN(anchor.getTime())) throw badRequest('scheduledFor is required.');
   const { reviewWeek, targetWeek } = reviewTargetWeeks({ programStartDate: clock.programStartDate, anchor, timeZone: clock.timeZone });
 
   // One run per week, counted here whatever the outcome below. A retry finds the row and adds nothing.
@@ -242,7 +222,6 @@ async function insertDrafting(ctx, body, gymId) {
       review_week: body.reviewWeek,
       target_week: body.targetWeek,
       status: 'drafting',
-      workflow_id: ctx.workflowId,
     })
     .select()
     .single();
@@ -251,8 +230,12 @@ async function insertDrafting(ctx, body, gymId) {
   return must(result, 'Creating the check-in');
 }
 
-async function opDraft(ctx, body) {
+async function opDraft(ctx, input) {
   const { supabase, kit, userId } = ctx;
+  // The review is bounded and re-parsed before it reaches a prompt, whoever built it.
+  const parsedInput = draftInputSchema.safeParse(input);
+  if (!parsedInput.success) throw badRequest('That draft request looked off.');
+  const body = parsedInput.data;
   const { gymId } = await requireEligible(ctx);
 
   // Idempotent on (user, target week): a pending or decided check-in is returned as it is, so a
@@ -297,7 +280,8 @@ async function opDraft(ctx, body) {
       durationMs: Date.now() - started,
       metadata: { error: String(error?.name || 'Error').slice(0, 60) },
     });
-    // The workflow gives up after the last attempt; leave a record that says so rather than a
+    // The caller gives up after the last attempt (ctx.attempt, 1 unless it counts retries); leave a
+    // record that says so rather than a
     // 'drafting' row nobody will finish.
     if (ctx.attempt >= DRAFT_MAX_ATTEMPTS) {
       await supabase.from('chad_checkins').update({ status: 'failed', updated_at: nowIso(ctx) }).eq('id', row.id).eq('status', 'drafting');
@@ -314,7 +298,6 @@ async function opDraft(ctx, body) {
         changes: drafted.changes,
         reminder_at: window.reminderAt,
         expires_at: window.expiresAt,
-        workflow_id: ctx.workflowId,
         updated_at: nowIso(ctx),
       })
       .eq('id', row.id)
@@ -752,62 +735,76 @@ async function opMissedApply(ctx, body) {
       if (!undone?.success || !(undone.data?.applied ?? []).includes(day)) throw new Error('rollback not applied');
     } catch (error) {
       console.error('missed_apply rollback failed:', error?.name || 'Error');
-      captureException(error, { tags: { endpoint: 'checkin-worker', op: 'missed_apply_rollback' } });
+      captureException(error, { tags: { endpoint: 'checkin-ops', op: 'missed_apply_rollback' } });
     }
   }
   throw await staleOffer(ctx, offer, 'One of those days changed, so nothing was moved.');
 }
 
 // ---------------------------------------------------------------------------------------------
-// Handler
+// Closing everything open (the switch was turned off)
 // ---------------------------------------------------------------------------------------------
 
-const OPS = {
-  schedule: opSchedule,
+async function opExpireOpen(ctx) {
+  const checkins = must(
+    await ctx.supabase.from('chad_checkins').select('id').eq('user_id', ctx.userId).in('status', ['drafting', 'pending']),
+    'Reading open check-ins',
+  );
+  const offers = must(
+    await ctx.supabase.from('chad_missed_offers').select('id').eq('user_id', ctx.userId).eq('status', 'pending'),
+    'Reading open offers',
+  );
+  let expired = 0;
+  for (const row of checkins ?? []) if ((await opExpire(ctx, { checkinId: row.id })).expired) expired += 1;
+  for (const row of offers ?? []) if ((await opExpire(ctx, { offerId: row.id })).expired) expired += 1;
+  return { expired };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Entry points
+// ---------------------------------------------------------------------------------------------
+
+const CHECKIN_OPS = {
   review: opReview,
   draft: opDraft,
   notify: opNotify,
   apply: opApply,
   expire: opExpire,
+  expire_open: opExpireOpen,
   missed_check: opMissedCheck,
   missed_apply: opMissedApply,
 };
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+/**
+ * What every op runs with. `userId` is the only source of identity: the caller has verified it (a
+ * JWT in /api/checkin, a database row in the cron pass). `instigation` is stored on every metering
+ * row. `attempt` is 1 unless the caller counts its own retries of a draft.
+ */
+export function createOpContext({ supabase, userId, instigation = 'user_action', attempt = 1, now = new Date() }) {
+  return {
+    supabase,
+    kit: buildToolKit(supabase, userId),
+    userId,
+    instigation,
+    // No workflow or run any more: chad_events keeps these columns for the rows written before
+    // ADR-008 and leaves them null on new ones.
+    workflowId: null,
+    runId: null,
+    attempt,
+    now,
+  };
+}
 
-  const secret = process.env.CHECKIN_WORKER_SECRET;
-  if (!secret) return res.status(500).json({ error: 'CHECKIN_WORKER_SECRET not configured.' });
-  if (!secretMatches(req.headers.authorization, secret)) return res.status(401).json({ error: 'Unauthorized.' });
-
-  const parsed = workerRequestSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'Invalid request.' });
-  const body = parsed.data;
-
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceKey) return res.status(500).json({ error: 'Server misconfigured.' });
-
+/**
+ * Runs one op and sorts its failure: an OpError (4xx) is a refusal the caller can act on, anything
+ * else is an upstream failure and is thrown as it is (its `cause` carries the original).
+ */
+export async function runOp(name, ctx, input = {}) {
+  const op = CHECKIN_OPS[name];
+  if (!op) throw new Error(`Unknown check-in operation: ${name}`);
   try {
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
-    const ctx = {
-      supabase,
-      // The only source of identity for every call below.
-      kit: buildToolKit(supabase, body.userId),
-      userId: body.userId,
-      instigation: body.instigation,
-      workflowId: body.workflowId,
-      runId: body.runId,
-      attempt: body.attempt,
-      now: new Date(),
-    };
-    return res.status(200).json(await OPS[body.op](ctx, body));
+    return await op(ctx, input);
   } catch (raw) {
-    const error = fromKitError(raw);
-    if (error instanceof OpError && error.status < 500) return res.status(error.status).json({ error: error.message });
-    // Provider and database errors can carry request details, so only the name is logged.
-    console.error('Check-in worker error:', body.op, error?.name || 'Error');
-    captureException(error?.cause ?? error, { tags: { endpoint: 'checkin-worker', op: body.op } });
-    return res.status(503).json({ error: 'Upstream failure. Try again.' });
+    throw fromKitError(raw);
   }
 }

@@ -1,5 +1,5 @@
 import { cycleEndWeek, findOverlappingCycles } from '../../shared/program-cycle'
-import { PROGRAM_DAYS } from '../../shared/checkin-contract'
+import { PROGRAM_DAYS } from '../../shared/program-days'
 import { formatDate, getWeekDates } from '../utils/date'
 import { weekDateRange } from '../utils/programWeekLabel'
 import { PROGRAM_GOAL_MAX, SHORT_PROGRAM_MAX_WEEKS } from './programBrief'
