@@ -1,6 +1,5 @@
 import { DAYS_OF_WEEK } from '../../constants';
-import { getTodayDayName } from '../../utils/date';
-import { dayState } from '../../utils/sessionView';
+import { dayState, dayStatus } from '../../utils/sessionView';
 import { FOCUS_RING } from '../ui/styles';
 
 /** A shape per state, so none of them rests on colour alone. */
@@ -16,6 +15,9 @@ function Marker({ marker, selected }) {
       </span>
     );
   }
+  if (marker === 'unlogged') {
+    return <span className={`w-[7px] h-[7px] rotate-45 border-[1.5px] ${selected ? 'border-ground' : 'border-warn'}`} />;
+  }
   if (marker === 'skipped') {
     return <span className={`text-xs leading-none font-bold ${selected ? 'text-ground' : 'text-warn'}`}>×</span>;
   }
@@ -24,36 +26,43 @@ function Marker({ marker, selected }) {
 
 /**
  * The seven days of the viewed week. The selected day is chalk; today is outlined (and keeps an
- * ember dot when selected), rest days are dim, and done, partial and skipped have their own marks.
+ * ember dot when selected), rest days are dim, and done, partial, not logged and skipped have their
+ * own marks.
  */
 export default function DaySelector({
   currentDay,
   currentWeek,
   actualCurrentWeek,
+  todayDayName,
   weekDates,
   onDayChange,
   isWorkoutComplete,
   isWorkoutPartial,
   isWorkoutMissed,
+  getCompletionPercentage,
   workoutProgram,
   userId,
 }) {
-  const todayDayName = getTodayDayName();
-
   return (
-    <div className="grid grid-cols-7 -mx-2">
+    <div className="grid grid-cols-7 gap-1 -mx-2">
       {DAYS_OF_WEEK.map((day, idx) => {
         const dayDate = new Date(weekDates.start);
         dayDate.setDate(dayDate.getDate() + idx);
         const isToday = currentWeek === actualCurrentWeek && day === todayDayName;
         const isSelected = currentDay === day;
-        const hasWorkout = workoutProgram?.[currentWeek]?.[day]?.exercises?.length > 0;
         const { marker, rest, label } = dayState({
           weekPlanned: workoutProgram?.[currentWeek] !== undefined,
-          hasWorkout,
-          isDone: hasWorkout && isWorkoutComplete?.(currentWeek, day, userId),
-          isPartial: hasWorkout && isWorkoutPartial?.(currentWeek, day, userId),
-          isMissed: hasWorkout && isWorkoutMissed?.(currentWeek, day, userId),
+          status: dayStatus({
+            week: currentWeek,
+            day,
+            actualCurrentWeek,
+            todayDayName,
+            workout: workoutProgram?.[currentWeek]?.[day],
+            isDone: Boolean(isWorkoutComplete?.(currentWeek, day, userId)),
+            isPartial: Boolean(isWorkoutPartial?.(currentWeek, day, userId)),
+            isMissed: Boolean(isWorkoutMissed?.(currentWeek, day, userId)),
+            hasLogs: getCompletionPercentage?.(currentWeek, day, userId) > 0,
+          }),
           isToday,
         });
 

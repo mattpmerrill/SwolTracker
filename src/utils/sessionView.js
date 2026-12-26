@@ -3,6 +3,9 @@
  * day row and the program row. No React; the components only lay these out.
  */
 
+import { DAYS_OF_WEEK } from '../constants';
+import { getTodayDayName, isValidTimeZone } from './date';
+
 const FOCUS_WITH_DETAIL = /^([^()]*[^()\s])\s*\(([^()]+)\)$/;
 
 /** "Upper Body (Pull Focus)" is a title and a detail. Anything less plain is left as written. */
@@ -83,22 +86,51 @@ export function withoutOverride(manual, index) {
   return next;
 }
 
-/** True when the top of the next exercise is above the screen or too low to show a set. */
-export function needsScroll(top, viewportHeight) {
-  return top < 0 || top > viewportHeight * 0.6;
+/**
+ * How far to scroll (px, positive is down) so the next set sits between the header and whatever is
+ * docked at the bottom. 0 when it already does, or while a weight or reps editor is open: a scroll
+ * would pull the field out from under the thumb. `headTop` is the top of a newly opened exercise;
+ * when its name through the set fits, the scroll keeps the name on screen too.
+ */
+export function revealScroll({ top, bottom, headTop = null, viewTop, viewBottom, editorOpen = false }) {
+  if (editorOpen || (top >= viewTop && bottom <= viewBottom)) return 0;
+  const start = headTop !== null && bottom - headTop <= viewBottom - viewTop ? headTop : top;
+  // Below the dock: just enough to clear it, never so far that the row slides under the header.
+  if (bottom > viewBottom) return Math.min(bottom - viewBottom, start - viewTop);
+  return start - viewTop;
 }
 
-/** What the day row says about a day, by word and by marker shape. */
-export function dayState({ weekPlanned, hasWorkout, isDone, isPartial, isMissed, isToday }) {
-  let marker = null;
-  if (hasWorkout && isDone) marker = isPartial ? 'partial' : 'done';
-  else if (hasWorkout && isMissed) marker = 'skipped';
-  const rest = weekPlanned && !hasWorkout;
-  const words = [
-    isToday && 'today',
-    marker === 'partial' ? 'partly done' : marker,
-    rest && 'rest day',
-  ].filter(Boolean);
+/** Today's day name on the lifter's program clock: the profile zone, as the week number uses. */
+export function programDayName(timeZone, now = new Date()) {
+  return getTodayDayName(timeZone && isValidTimeZone(timeZone) ? { timeZone, now } : { now });
+}
+
+/**
+ * What one day of one program week is. Past means before today on the program clock; a past training
+ * day nobody finished or skipped is `unlogged`, never `planned`. A past day with some sets logged but
+ * not finished is `partial`: calling it not logged would be false.
+ */
+export function dayStatus({
+  week, day, actualCurrentWeek, todayDayName, workout,
+  isDone = false, isPartial = false, isMissed = false, hasLogs = false,
+}) {
+  if (!workout?.exercises?.length || workout.focus === 'Rest Day') return 'rest';
+  if (isDone) return isPartial ? 'partial' : 'done';
+  if (isMissed) return 'missed';
+  const past = week < actualCurrentWeek
+    || (week === actualCurrentWeek && DAYS_OF_WEEK.indexOf(day) < DAYS_OF_WEEK.indexOf(todayDayName));
+  if (!past) return 'planned';
+  return hasLogs ? 'partial' : 'unlogged';
+}
+
+const MARKERS = { done: 'done', partial: 'partial', missed: 'skipped', unlogged: 'unlogged' };
+const MARKER_WORDS = { done: 'done', partial: 'partly done', skipped: 'skipped', unlogged: 'not logged' };
+
+/** What the day row says about a day, by word and by marker shape. `status` is from dayStatus. */
+export function dayState({ weekPlanned, status, isToday }) {
+  const marker = MARKERS[status] ?? null;
+  const rest = weekPlanned && status === 'rest';
+  const words = [isToday && 'today', MARKER_WORDS[marker], rest && 'rest day'].filter(Boolean);
   return { marker, rest, label: words.map((word) => `, ${word}`).join('') };
 }
 

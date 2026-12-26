@@ -10,10 +10,10 @@ export default function EstimatedPrBanner({ pr, onSave, onDismiss }) {
 
   return (
     <div
-      className="fixed left-0 right-0 z-[90] pointer-events-none"
+      className="fixed left-(--rail-w) right-0 z-[90] pointer-events-none"
       style={{ bottom: 'calc(var(--tabbar-h, calc(76px + env(safe-area-inset-bottom, 0px))) + var(--rest-h, 0px))' }}
     >
-      <div role="status" className="pointer-events-auto mx-auto max-w-[760px] bg-raise-2 border-t border-edge lg:rounded-t-control px-5 py-3">
+      <div role="status" data-dock className="pointer-events-auto mx-auto max-w-[520px] bg-raise-2 border-t border-edge lg:rounded-t-control px-5 py-3">
         <p className="text-base font-bold text-chalk">Estimated PR</p>
         <p className="text-sm text-ash break-words">
           {pr.exerciseName}, about <span className="type-figure font-semibold text-chalk">{pr.estMax} lb</span>

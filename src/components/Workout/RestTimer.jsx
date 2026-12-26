@@ -53,6 +53,7 @@ export default function RestTimer({ restSeconds = 90, next = '', anchorRef, onDi
   return (
     <div
       data-testid="rest-timer"
+      data-dock
       className="fixed z-50 bg-raise-2"
       style={{
         bottom: 'var(--tabbar-h, calc(76px + env(safe-area-inset-bottom, 0px)))',
@@ -62,7 +63,7 @@ export default function RestTimer({ restSeconds = 90, next = '', anchorRef, onDi
       }}
     >
       <div aria-hidden="true" className="absolute left-0 top-0 h-[3px] bg-ember motion-safe:transition-[width] motion-safe:duration-1000 motion-safe:ease-linear" style={{ width: `${pct}%` }} />
-      <div className="mx-auto max-w-[760px] h-full pl-5 pr-3 flex items-center gap-4">
+      <div className="mx-auto max-w-[520px] h-full pl-5 pr-3 flex items-center gap-4">
         <span role="timer" aria-label="Rest time left" className="shrink-0 type-figure text-[32px] font-bold text-chalk">
           {minutes}:{String(seconds).padStart(2, '0')}
         </span>

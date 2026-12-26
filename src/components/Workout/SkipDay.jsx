@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import { FOCUS_RING } from '../ui/styles';
 
@@ -14,9 +14,16 @@ const SKIP_REASONS = [
  * A quiet "Skip this day" that opens the reasons. It renders the trigger and the panel as siblings,
  * so in a wrapping flex row the trigger can sit beside the title (and vanish after the first logged
  * set without moving the sets) while the panel takes its own line.
+ * `onOpenChange` lets the screen step the workout back while the reasons are open.
  */
-export default function SkipDay({ onMarkMissed, className = '' }) {
+export default function SkipDay({ onMarkMissed, onOpenChange, className = '' }) {
   const [open, setOpen] = useState(false);
+
+  // The cleanup covers the control going away while open (a set logged under it).
+  useEffect(() => {
+    onOpenChange?.(open);
+    return () => onOpenChange?.(false);
+  }, [open, onOpenChange]);
 
   const skip = async (reason) => {
     const ok = await onMarkMissed?.(reason);

@@ -41,6 +41,7 @@ export default function ExerciseCard({
   isOpen = true,
   onToggleOpen,
   isCurrent = false,
+  isSkipped = false,
   onFinished,
   isResting = false,
   onNextLabel,
@@ -156,7 +157,7 @@ export default function ExerciseCard({
 
   if (!isOpen) {
     return (
-      <div ref={nodeRef} className="scroll-mt-20 -mx-5 pl-5 pr-3 border-b border-line">
+      <div ref={nodeRef} className="-mx-5 pl-5 pr-3 border-b border-line">
         <h3>
           <button
             type="button"
@@ -170,7 +171,7 @@ export default function ExerciseCard({
               </span>
             )}
             <span className="min-w-0 flex-1">
-              <span className="block text-base font-semibold text-chalk leading-snug break-words">{exercise.name}</span>
+              <span className={`block text-base font-semibold leading-snug break-words ${isSkipped ? 'text-ash' : 'text-chalk'}`}>{exercise.name}</span>
               <span className="block text-sm text-ash type-figure break-words">{prescription}</span>
             </span>
             {allDone ? (
@@ -205,12 +206,12 @@ export default function ExerciseCard({
   );
 
   return (
-    <div ref={nodeRef} className="scroll-mt-20">
-      <div className={`relative -mx-5 px-5 bg-raise lg:rounded-t-control ${hasFigure ? 'min-h-[232px] flex flex-col pt-5 pb-2' : 'py-4'}`}>
+    <div ref={nodeRef}>
+      <div className={`relative -mx-5 px-5 bg-raise lg:rounded-t-control ${hasFigure ? 'min-h-[188px] sm:min-h-[208px] flex flex-col pt-3 pb-1' : 'py-3'}`}>
         {hasFigure && (
-          <ExerciseFigure name={exercise.name} body={body} className={`absolute right-2 top-2 aspect-square ${longName ? 'w-[40%] max-w-[168px]' : 'w-[52%] max-w-[216px]'}`} />
+          <ExerciseFigure name={exercise.name} body={body} className={`absolute right-1 top-1 aspect-square ${longName ? 'w-[170px]' : 'w-[180px] sm:w-[200px]'} ${isSkipped ? 'opacity-40' : ''}`} />
         )}
-        <div className={hasFigure ? (longName ? 'w-[60%]' : 'w-[46%]') : 'flex items-start gap-2'}>
+        <div className={hasFigure ? (longName ? 'w-[52%]' : 'w-[46%]') : 'flex items-start gap-2'}>
           <h3 className="min-w-0 flex-1">
             <button
               type="button"
@@ -218,9 +219,9 @@ export default function ExerciseCard({
               aria-expanded
               className={`block w-full text-left rounded ${FOCUS_RING}`}
             >
-              <span className={`block type-title text-chalk break-words ${longName ? 'text-xl' : 'text-[25px]'}`}>{exercise.name}</span>
-              <span className="block mt-1.5 text-sm leading-snug">
-                <span className={`font-semibold text-ember ${hasFigure ? 'block' : 'mr-2'}`}>{muscles.primary}</span>
+              <span className={`block type-title break-words ${isSkipped ? 'text-ash' : 'text-chalk'} ${longName ? 'text-xl' : 'text-[25px]'}`}>{exercise.name}</span>
+              <span className="block mt-1 text-sm leading-snug">
+                <span className={`font-semibold ${isSkipped ? 'text-ash' : 'text-ember'} ${hasFigure ? 'block' : 'mr-2'}`}>{muscles.primary}</span>
                 <span className="text-ash">{muscles.secondary}</span>
               </span>
             </button>
@@ -228,7 +229,7 @@ export default function ExerciseCard({
           {!hasFigure && swapButton && <div className="shrink-0 -mr-2.5 -mt-1.5">{swapButton}</div>}
         </div>
         {hasFigure && (
-          <div className="relative mt-auto pt-2 -ml-2 flex items-center gap-1">
+          <div className="relative mt-auto pt-1 -ml-2 flex items-center gap-1">
             <button
               type="button"
               onClick={() => setShowForm(true)}
@@ -264,11 +265,11 @@ export default function ExerciseCard({
       )}
 
       {(exercise.note || coaching) && (
-        <div className="-mx-5 px-5 py-3 space-y-1.5 border-b border-line">
-          {exercise.note && <ClampedNote text={exercise.note} lines={2} />}
+        <div className="-mx-5 px-5 py-2 space-y-1 border-b border-line">
+          {exercise.note && <ClampedNote text={exercise.note} lines={2} className={`text-sm ${isSkipped ? 'text-ash' : 'text-chalk'}`} />}
           {coaching && (
             <p className="text-sm text-ash break-words text-pretty line-clamp-3" title={coaching.full || undefined}>
-              <span className={`font-semibold ${coaching.tone === 'down' ? 'text-warn' : 'text-chalk'}`}>{coaching.instruction}</span>
+              <span className={`font-semibold ${isSkipped ? 'text-ash' : coaching.tone === 'down' ? 'text-warn' : 'text-chalk'}`}>{coaching.instruction}</span>
               {coaching.reason && ` ${coaching.reason}`}
             </p>
           )}
@@ -296,8 +297,10 @@ export default function ExerciseCard({
               repsOverride={set.repsOverride}
               isLogged={set.logged}
               isWorkoutComplete={isWorkoutComplete}
-              isActive={setIdx === activeSet && !isWorkoutComplete}
+              isActive={setIdx === activeSet && !isWorkoutComplete && !isSkipped}
               isNext={isCurrent && setIdx === activeSet && !isWorkoutComplete}
+              isOpenSet={setIdx === activeSet && !isWorkoutComplete}
+              quiet={isSkipped}
               onLogSet={() => handleLogSet(setIdx, {
                 exerciseName: exercise.name,
                 actualWeight: set.actualWeight,
