@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
-import { Loader2 } from 'lucide-react';
 import { supabase, db } from '../lib/supabase';
 import ProgramBuilderHost from './Program/ProgramBuilderHost';
+import Spinner from './ui/Spinner';
 
 // Modals render null while closed, so mount-on-open + lazy keeps them out of
 // the entry chunk without changing close behavior. Each loads once, on demand.
@@ -15,8 +15,8 @@ const AdminArea = lazy(() => import('./admin/AdminArea'));
 
 function OverlayFallback() {
   return (
-    <div className="fixed inset-0 z-50 bg-zinc-950/60 flex items-center justify-center">
-      <Loader2 className="w-8 h-8 animate-spin text-orange-500" />
+    <div className="fixed inset-0 z-50 bg-ground/80 text-ash flex items-center justify-center">
+      <Spinner className="w-8 h-8" />
     </div>
   );
 }

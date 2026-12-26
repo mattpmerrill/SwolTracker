@@ -1,17 +1,19 @@
 import { useState, useRef } from 'react';
-import {
-  ArrowLeft, User, Target, Calendar, LogOut, Camera, X, Check,
-  Dumbbell, Heart, Flame, Scale, Wind, Home, Building2, Clock
-} from 'lucide-react';
+import { ArrowLeft, ChevronRight, X } from 'lucide-react';
 import AvatarDisplay from './AvatarDisplay';
+import Button from '../ui/Button';
+import IconButton from '../ui/IconButton';
+import Sheet from '../ui/Sheet';
+import { FIELD, FOCUS_RING } from '../ui/styles';
 import { parseCalendarDate } from '../../utils/date';
+import { AVATAR_CHOICES, DEFAULT_AVATAR, avatarView } from '../../utils/avatar';
 
 const FITNESS_GOALS = [
-  { id: 'strength', label: 'Strength', icon: Dumbbell, color: 'orange' },
-  { id: 'cardio', label: 'Cardio', icon: Heart, color: 'red' },
-  { id: 'fat_burn', label: 'Fat Burn', icon: Flame, color: 'yellow' },
-  { id: 'weight_loss', label: 'Weight Loss', icon: Scale, color: 'green' },
-  { id: 'flexibility', label: 'Flexibility', icon: Wind, color: 'purple' },
+  { id: 'strength', label: 'Strength' },
+  { id: 'cardio', label: 'Cardio' },
+  { id: 'fat_burn', label: 'Fat burn' },
+  { id: 'weight_loss', label: 'Weight loss' },
+  { id: 'flexibility', label: 'Flexibility' },
 ];
 
 const DAYS_OF_WEEK = [
@@ -24,15 +26,19 @@ const DAYS_OF_WEEK = [
   { id: 'Sunday', label: 'Sun' },
 ];
 
-const DURATIONS = [
-  { id: '15 min', label: '15 min' },
-  { id: '30 min', label: '30 min' },
-  { id: '45 min', label: '45 min' },
-  { id: '1 hour', label: '1 hour' },
-  { id: '1+ hour', label: '1+ hour' },
+const DURATIONS = ['15 min', '30 min', '45 min', '1 hour', '1+ hour'];
+
+const GENDERS = [
+  { id: 'male', label: 'Male' },
+  { id: 'female', label: 'Female' },
 ];
 
-const avatarOptions = ['💪', '🔥', '⚡', '🏋️', '💥', '🦾', '🎯', '🚀', '⭐', '🏆'];
+const LOCATIONS = [
+  { id: 'home', label: 'Home' },
+  { id: 'gym', label: 'Gym' },
+];
+
+const LONG_DATE = { month: 'long', day: 'numeric', year: 'numeric' };
 
 const ProfileArea = ({
   user,
@@ -45,18 +51,11 @@ const ProfileArea = ({
   programStartDate,
   programStatus,
 }) => {
-  const [activeSection, setActiveSection] = useState('info');
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [editingField, setEditingField] = useState(null);
   const [editValue, setEditValue] = useState('');
   const fileInputRef = useRef(null);
-
-  const tabs = [
-    { id: 'info', label: 'Personal', icon: User },
-    { id: 'fitness', label: 'Fitness', icon: Target },
-    { id: 'program', label: 'Program', icon: Calendar },
-  ];
 
   const handleAvatarUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -118,509 +117,248 @@ const ProfileArea = ({
     await onUpdateProfile({ workout_days: newDays });
   };
 
-  const renderPersonalInfo = () => (
-    <div className="space-y-6">
-      {/* Display Name */}
-      <div className="bg-zinc-800/50 rounded-2xl p-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Display Name</p>
-            {editingField === 'display_name' ? (
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={editValue}
-                  onChange={(e) => setEditValue(e.target.value)}
-                  className="bg-zinc-700 px-3 py-2 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-orange-500"
-                  autoFocus
-                />
-                <button
-                  onClick={() => saveField('display_name')}
-                  className="p-2 bg-green-500/20 text-green-400 rounded-lg hover:bg-green-500/30"
-                >
-                  <Check className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setEditingField(null)}
-                  className="p-2 bg-zinc-700 text-zinc-400 rounded-lg hover:bg-zinc-600"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <p className="text-lg font-semibold text-white">{user?.display_name || user?.name || 'Not set'}</p>
-            )}
-          </div>
-          {editingField !== 'display_name' && (
-            <button
-              onClick={() => startEditing('display_name', user?.display_name || user?.name)}
-              className="text-xs text-orange-400 hover:text-orange-300"
-            >
-              Edit
-            </button>
-          )}
-        </div>
-      </div>
+  const view = avatarView(user);
+  const startDate = programStartDate ? parseCalendarDate(programStartDate) : null;
+  const inProgram = programStatus.kind === 'in_program';
+  const daysSelected = user?.workout_days?.length || 0;
 
-      {/* Email (read-only) */}
-      <div className="bg-zinc-800/50 rounded-2xl p-4">
-        <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Email</p>
-        <p className="text-lg font-semibold text-white">{authUser?.email || user?.email || 'Not available'}</p>
-        <p className="text-xs text-zinc-500 mt-1">Email cannot be changed</p>
-      </div>
-
-      {/* Age & Weight Row */}
-      <div className="grid grid-cols-2 gap-4">
-        {/* Age */}
-        <div className="bg-zinc-800/50 rounded-2xl p-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Age</p>
-              {editingField === 'age' ? (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    value={editValue}
-                    onChange={(e) => setEditValue(e.target.value)}
-                    className="bg-zinc-700 px-3 py-2 rounded-lg text-white w-20 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                    autoFocus
-                  />
-                  <button
-                    onClick={() => saveField('age')}
-                    className="p-2 bg-green-500/20 text-green-400 rounded-lg"
-                  >
-                    <Check className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : (
-                <p className="text-lg font-semibold text-white">{user?.age || 'Not set'}</p>
-              )}
-            </div>
-            {editingField !== 'age' && (
-              <button
-                onClick={() => startEditing('age', user?.age)}
-                className="text-xs text-orange-400"
-              >
-                Edit
-              </button>
-            )}
-          </div>
+  // A row is either the value (tap anywhere on it to edit) or the form that edits it.
+  const editableRow = ({ field, label, type = 'text', value, display }) => (
+    editingField === field ? (
+      <form
+        className="py-3"
+        onSubmit={(e) => { e.preventDefault(); saveField(field); }}
+        onKeyDown={(e) => { if (e.key === 'Escape') setEditingField(null); }}
+      >
+        <label htmlFor={`profile-${field}`} className="block text-sm text-ash mb-1">{label}</label>
+        <div className="flex gap-2">
+          <input
+            id={`profile-${field}`}
+            type={type}
+            inputMode={type === 'number' ? 'decimal' : undefined}
+            value={editValue}
+            onChange={(e) => setEditValue(e.target.value)}
+            className={`${FIELD} flex-1 min-w-0`}
+            autoFocus
+          />
+          <Button type="submit">Save</Button>
+          <IconButton label="Cancel" className="self-center" onClick={() => setEditingField(null)}>
+            <X aria-hidden="true" className="w-5 h-5" />
+          </IconButton>
         </div>
-
-        {/* Weight */}
-        <div className="bg-zinc-800/50 rounded-2xl p-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Weight</p>
-              {editingField === 'weight_lbs' ? (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    value={editValue}
-                    onChange={(e) => setEditValue(e.target.value)}
-                    className="bg-zinc-700 px-3 py-2 rounded-lg text-white w-20 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                    autoFocus
-                  />
-                  <button
-                    onClick={() => saveField('weight_lbs')}
-                    className="p-2 bg-green-500/20 text-green-400 rounded-lg"
-                  >
-                    <Check className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : (
-                <p className="text-lg font-semibold text-white">
-                  {user?.weight_lbs ? `${user.weight_lbs} lbs` : 'Not set'}
-                </p>
-              )}
-            </div>
-            {editingField !== 'weight_lbs' && (
-              <button
-                onClick={() => startEditing('weight_lbs', user?.weight_lbs)}
-                className="text-xs text-orange-400"
-              >
-                Edit
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Gender */}
-      <div className="bg-zinc-800/50 rounded-2xl p-4">
-        <p className="text-xs text-zinc-500 uppercase tracking-wider mb-3">Gender</p>
-        <div className="flex gap-3">
-          <button
-            onClick={() => onUpdateProfile({ gender: 'male' })}
-            className={`flex-1 py-3 px-4 rounded-xl font-medium transition-all ${
-              user?.gender === 'male'
-                ? 'bg-blue-500/20 border-2 border-blue-500/50 text-blue-400'
-                : 'bg-zinc-700/50 border-2 border-transparent text-zinc-400 hover:border-zinc-600'
-            }`}
-          >
-            Male
-          </button>
-          <button
-            onClick={() => onUpdateProfile({ gender: 'female' })}
-            className={`flex-1 py-3 px-4 rounded-xl font-medium transition-all ${
-              user?.gender === 'female'
-                ? 'bg-pink-500/20 border-2 border-pink-500/50 text-pink-400'
-                : 'bg-zinc-700/50 border-2 border-transparent text-zinc-400 hover:border-zinc-600'
-            }`}
-          >
-            Female
-          </button>
-        </div>
-      </div>
-    </div>
+      </form>
+    ) : (
+      <button
+        type="button"
+        onClick={() => startEditing(field, value)}
+        className={`w-full min-h-14 py-2 flex items-center gap-4 text-left ${FOCUS_RING}`}
+      >
+        <span className="text-ash shrink-0">{label}</span>
+        <span className="ml-auto min-w-0 truncate font-medium">{display}</span>
+        <ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-ash" />
+        <span className="sr-only">Edit</span>
+      </button>
+    )
   );
-
-  const renderFitnessPreferences = () => (
-    <div className="space-y-6">
-      {/* Fitness Goals */}
-      <div className="bg-zinc-800/50 rounded-2xl p-4">
-        <p className="text-xs text-zinc-500 uppercase tracking-wider mb-3">Fitness Goals</p>
-        <div className="flex flex-wrap gap-2">
-          {FITNESS_GOALS.map(goal => {
-            const Icon = goal.icon;
-            const isSelected = user?.fitness_goals?.includes(goal.id);
-            const colorClasses = {
-              orange: isSelected ? 'bg-orange-500/20 border-orange-500/50 text-orange-400' : '',
-              red: isSelected ? 'bg-red-500/20 border-red-500/50 text-red-400' : '',
-              yellow: isSelected ? 'bg-yellow-500/20 border-yellow-500/50 text-yellow-400' : '',
-              green: isSelected ? 'bg-green-500/20 border-green-500/50 text-green-400' : '',
-              purple: isSelected ? 'bg-purple-500/20 border-purple-500/50 text-purple-400' : '',
-            };
-            return (
-              <button
-                key={goal.id}
-                onClick={() => toggleGoal(goal.id)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl border-2 transition-all ${
-                  isSelected
-                    ? colorClasses[goal.color]
-                    : 'bg-zinc-700/50 border-transparent text-zinc-400 hover:border-zinc-600'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span className="text-sm font-medium">{goal.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Workout Days */}
-      <div className="bg-zinc-800/50 rounded-2xl p-4">
-        <p className="text-xs text-zinc-500 uppercase tracking-wider mb-3">Workout Days</p>
-        <div className="flex flex-wrap gap-2">
-          {DAYS_OF_WEEK.map(day => {
-            const isSelected = user?.workout_days?.includes(day.id);
-            return (
-              <button
-                key={day.id}
-                onClick={() => toggleDay(day.id)}
-                className={`w-12 h-12 rounded-xl font-bold text-sm transition-all ${
-                  isSelected
-                    ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/30'
-                    : 'bg-zinc-700/50 text-zinc-400 hover:bg-zinc-700'
-                }`}
-              >
-                {day.label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="text-xs text-zinc-500 mt-2">
-          {user?.workout_days?.length || 0} days selected
-        </p>
-      </div>
-
-      {/* Workout Duration */}
-      <div className="bg-zinc-800/50 rounded-2xl p-4">
-        <p className="text-xs text-zinc-500 uppercase tracking-wider mb-3">Session Duration</p>
-        <div className="flex flex-wrap gap-2">
-          {DURATIONS.map(dur => {
-            const isSelected = user?.workout_duration === dur.id;
-            return (
-              <button
-                key={dur.id}
-                onClick={() => onUpdateProfile({ workout_duration: dur.id })}
-                className={`px-4 py-2 rounded-xl font-medium text-sm transition-all ${
-                  isSelected
-                    ? 'bg-purple-500/20 border-2 border-purple-500/50 text-purple-400'
-                    : 'bg-zinc-700/50 border-2 border-transparent text-zinc-400 hover:border-zinc-600'
-                }`}
-              >
-                {dur.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Workout Location */}
-      <div className="bg-zinc-800/50 rounded-2xl p-4">
-        <p className="text-xs text-zinc-500 uppercase tracking-wider mb-3">Workout Location</p>
-        <div className="flex gap-3">
-          <button
-            onClick={() => onUpdateProfile({ workout_location: 'home' })}
-            className={`flex-1 py-4 px-4 rounded-xl font-medium transition-all flex flex-col items-center gap-2 ${
-              user?.workout_location === 'home'
-                ? 'bg-green-500/20 border-2 border-green-500/50 text-green-400'
-                : 'bg-zinc-700/50 border-2 border-transparent text-zinc-400 hover:border-zinc-600'
-            }`}
-          >
-            <Home className="w-6 h-6" />
-            <span>Home</span>
-          </button>
-          <button
-            onClick={() => onUpdateProfile({ workout_location: 'gym' })}
-            className={`flex-1 py-4 px-4 rounded-xl font-medium transition-all flex flex-col items-center gap-2 ${
-              user?.workout_location === 'gym'
-                ? 'bg-blue-500/20 border-2 border-blue-500/50 text-blue-400'
-                : 'bg-zinc-700/50 border-2 border-transparent text-zinc-400 hover:border-zinc-600'
-            }`}
-          >
-            <Building2 className="w-6 h-6" />
-            <span>Gym</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Equipment */}
-      {equipment.length > 0 && (
-        <div className="bg-zinc-800/50 rounded-2xl p-4">
-          <p className="text-xs text-zinc-500 uppercase tracking-wider mb-3">Available Equipment</p>
-          <div className="flex flex-wrap gap-2">
-            {equipment.map(item => (
-              <span
-                key={item}
-                className="px-3 py-1.5 bg-zinc-700/50 rounded-lg text-sm text-zinc-300"
-              >
-                {item}
-              </span>
-            ))}
-          </div>
-          <p className="text-xs text-zinc-500 mt-2">
-            Manage equipment in Settings
-          </p>
-        </div>
-      )}
-    </div>
-  );
-
-  const renderProgramInfo = () => {
-    const startDate = programStartDate ? parseCalendarDate(programStartDate) : null;
-
-    return (
-      <div className="space-y-6">
-        {/* Program Start Date */}
-        <div className="bg-zinc-800/50 rounded-2xl p-4">
-          <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Program Start Date</p>
-          <p className="text-lg font-semibold text-white">
-            {startDate
-              ? startDate.toLocaleDateString('en-US', {
-                  weekday: 'long',
-                  month: 'long',
-                  day: 'numeric',
-                  year: 'numeric'
-                })
-              : 'Not set'}
-          </p>
-          <p className="text-xs text-zinc-500 mt-1">
-            Your program start date is set when you join and can't be changed.
-          </p>
-        </div>
-
-        {/* Where the lifter is in their program; the running week number is deliberately not shown. */}
-        <div className="bg-gradient-to-br from-orange-500/10 to-red-500/10 border border-orange-500/20 rounded-2xl p-4">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 shrink-0 rounded-2xl bg-gradient-to-br from-orange-500 to-red-600 flex items-center justify-center">
-              <Calendar aria-hidden="true" className="w-7 h-7 text-white" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Your Program</p>
-              {programStatus.kind === 'in_program' ? (
-                <>
-                  <p className="text-lg font-semibold text-white">{programStatus.headline}</p>
-                  <p className="text-sm text-zinc-300">{programStatus.programName}</p>
-                  {programStatus.programRange && <p className="text-xs text-zinc-400 mt-1">{programStatus.programRange}</p>}
-                </>
-              ) : (
-                <>
-                  <p className="text-lg font-semibold text-white">{programStatus.weekLabel || programStatus.headline}</p>
-                  {programStatus.kind === 'finished' && <p className="text-xs text-zinc-400 mt-1">{programStatus.subline}</p>}
-                  {programStatus.kind === 'none' && <p className="text-xs text-zinc-400 mt-1">No program</p>}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Account Created */}
-        {user?.created_at && (
-          <div className="bg-zinc-800/50 rounded-2xl p-4">
-            <p className="text-xs text-zinc-500 uppercase tracking-wider mb-1">Member Since</p>
-            <p className="text-lg font-semibold text-white">
-              {new Date(user.created_at).toLocaleDateString('en-US', {
-                month: 'long',
-                day: 'numeric',
-                year: 'numeric'
-              })}
-            </p>
-          </div>
-        )}
-      </div>
-    );
-  };
 
   return (
-    <div className="fixed inset-0 z-50 bg-zinc-950 flex flex-col text-white safe-pad-top safe-pad-bottom">
-      {/* Background gradient */}
-      <div className="absolute inset-0 bg-gradient-to-br from-orange-500/5 via-transparent to-purple-500/5 pointer-events-none" />
+    <div role="dialog" aria-modal="true" aria-label="Profile" className="fixed inset-0 z-50 bg-ground flex flex-col text-chalk safe-pad-top">
+      <div className="h-14 shrink-0 w-full max-w-xl mx-auto flex items-center gap-2 px-2">
+        <IconButton label="Back" onClick={onClose}>
+          <ArrowLeft aria-hidden="true" className="w-5 h-5" />
+        </IconButton>
+        <h1 className="type-title text-xl">Profile</h1>
+      </div>
 
-      {/* Header */}
-      <div className="relative z-10 flex items-center justify-between p-4 border-b border-zinc-800/50 bg-zinc-950/80 backdrop-blur-xl">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-zinc-800/50 rounded-xl transition-colors text-zinc-400 hover:text-white"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-gradient-to-br from-orange-500/20 to-red-600/20 rounded-lg">
-              <User className="w-5 h-5 text-orange-500" />
+      <div className="flex-1 overflow-auto">
+        <div className="w-full max-w-xl mx-auto px-5 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] divide-y divide-line">
+          <section className="pb-4">
+            <button
+              type="button"
+              onClick={() => setShowAvatarPicker(true)}
+              className={`w-full py-3 flex items-center gap-4 text-left rounded-control ${FOCUS_RING}`}
+            >
+              <AvatarDisplay user={user} size="lg" />
+              <span className="font-medium">Change photo</span>
+              <ChevronRight aria-hidden="true" className="w-4 h-4 ml-auto text-ash" />
+            </button>
+          </section>
+
+          <section className="divide-y divide-line">
+            {editableRow({
+              field: 'display_name',
+              label: 'Name',
+              value: user?.display_name || user?.name,
+              display: user?.display_name || user?.name || 'Not set',
+            })}
+            <div className="min-h-14 py-2 pr-8 flex items-center gap-4">
+              <span className="text-ash shrink-0">Email</span>
+              <span className="ml-auto min-w-0 break-all text-right">{authUser?.email || user?.email || 'Not available'}</span>
             </div>
-            <h1 className="text-xl font-bold bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">
-              My Profile
-            </h1>
+            {editableRow({ field: 'age', label: 'Age', type: 'number', value: user?.age, display: user?.age || 'Not set' })}
+            {editableRow({
+              field: 'weight_lbs',
+              label: 'Weight',
+              type: 'number',
+              value: user?.weight_lbs,
+              display: user?.weight_lbs ? `${user.weight_lbs} lbs` : 'Not set',
+            })}
+            <Choices label="Gender">
+              {GENDERS.map(g => (
+                <Choice key={g.id} selected={user?.gender === g.id} onClick={() => onUpdateProfile({ gender: g.id })}>
+                  {g.label}
+                </Choice>
+              ))}
+            </Choices>
+          </section>
+
+          <section className="py-5">
+            <h2 className="text-lg font-semibold">Training</h2>
+            <Choices label="Goals">
+              {FITNESS_GOALS.map(goal => (
+                <Choice key={goal.id} selected={Boolean(user?.fitness_goals?.includes(goal.id))} onClick={() => toggleGoal(goal.id)}>
+                  {goal.label}
+                </Choice>
+              ))}
+            </Choices>
+            <Choices label={`Workout days · ${daysSelected} selected`} layout="grid grid-cols-7 gap-1">
+              {DAYS_OF_WEEK.map(day => (
+                <Choice
+                  key={day.id}
+                  selected={Boolean(user?.workout_days?.includes(day.id))}
+                  onClick={() => toggleDay(day.id)}
+                  className="px-0"
+                >
+                  {day.label}
+                </Choice>
+              ))}
+            </Choices>
+            <Choices label="Session length">
+              {DURATIONS.map(dur => (
+                <Choice key={dur} selected={user?.workout_duration === dur} onClick={() => onUpdateProfile({ workout_duration: dur })}>
+                  {dur}
+                </Choice>
+              ))}
+            </Choices>
+            <Choices label="Where you train">
+              {LOCATIONS.map(place => (
+                <Choice key={place.id} selected={user?.workout_location === place.id} onClick={() => onUpdateProfile({ workout_location: place.id })}>
+                  {place.label}
+                </Choice>
+              ))}
+            </Choices>
+            {equipment.length > 0 && (
+              <div className="pt-3">
+                <p className="text-sm text-ash">Equipment (manage in Settings)</p>
+                <p className="mt-1">{equipment.join(', ')}</p>
+              </div>
+            )}
+          </section>
+
+          <section className="py-5">
+            <h2 className="text-lg font-semibold mb-3">Program</h2>
+            {/* Where the lifter is in their program; the running week number is deliberately not shown. */}
+            {inProgram ? (
+              <>
+                <p className="font-semibold">{programStatus.programName}</p>
+                <p className="text-sm type-figure">
+                  {[programStatus.headline, programStatus.programRange].filter(Boolean).join(' \u00b7 ')}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold">{programStatus.weekLabel || programStatus.headline}</p>
+                {programStatus.kind === 'finished' && <p className="text-sm text-ash">{programStatus.subline}</p>}
+                {programStatus.kind === 'none' && <p className="text-sm text-ash">No program</p>}
+              </>
+            )}
+            <p className="mt-3 text-sm text-ash">
+              Started {startDate ? startDate.toLocaleDateString('en-US', { weekday: 'long', ...LONG_DATE }) : 'on a date not set'}.
+              {' '}The start date is set when you join and cannot be changed.
+            </p>
+            {user?.created_at && (
+              <p className="mt-1 text-sm text-ash">
+                Member since {new Date(user.created_at).toLocaleDateString('en-US', LONG_DATE)}.
+              </p>
+            )}
+          </section>
+
+          <div className="pt-4">
+            <Button variant="danger" className="w-full" onClick={onLogout}>Sign out</Button>
           </div>
         </div>
-        <button
-          onClick={onLogout}
-          className="flex items-center gap-2 px-4 py-2 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 hover:bg-red-500/20 transition-colors text-sm font-medium"
-        >
-          <LogOut className="w-4 h-4" />
-          Sign Out
-        </button>
-      </div>
-
-      {/* Avatar Section */}
-      <div className="relative z-10 flex flex-col items-center py-6 border-b border-zinc-800/50">
-        <div className="relative">
-          <AvatarDisplay user={user} size="2xl" />
-          <button
-            onClick={() => setShowAvatarPicker(true)}
-            className="absolute -bottom-1 -right-1 w-10 h-10 bg-zinc-800 border-2 border-zinc-700 rounded-xl flex items-center justify-center hover:bg-zinc-700 transition-colors"
-          >
-            <Camera className="w-5 h-5 text-zinc-300" />
-          </button>
-        </div>
-        <h2 className="mt-4 text-xl font-bold">{user?.display_name || user?.name || 'User'}</h2>
-        <p className="text-sm text-zinc-400">{authUser?.email || user?.email}</p>
-      </div>
-
-      {/* Tab Navigation */}
-      <div className="relative z-10 flex border-b border-zinc-800/50 px-6 gap-6 bg-zinc-900/30 backdrop-blur-md">
-        {tabs.map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveSection(tab.id)}
-            className={`flex items-center gap-2 py-4 text-sm font-medium transition-all relative
-              ${activeSection === tab.id
-                ? 'text-white'
-                : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-          >
-            <tab.icon className={`w-4 h-4 ${activeSection === tab.id ? 'text-orange-500' : 'text-current'}`} />
-            {tab.label}
-            {activeSection === tab.id && (
-              <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-orange-500 to-red-600 rounded-t-full" />
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-auto p-6 relative z-10">
-        {activeSection === 'info' && renderPersonalInfo()}
-        {activeSection === 'fitness' && renderFitnessPreferences()}
-        {activeSection === 'program' && renderProgramInfo()}
       </div>
 
       {/* Avatar Picker Modal */}
       {showAvatarPicker && (
-        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div className="w-full max-w-md bg-zinc-900 rounded-t-3xl sm:rounded-3xl p-6">
-            <div className="w-12 h-1 bg-zinc-700 rounded-full mx-auto mb-6 sm:hidden" />
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold">Choose Avatar</h2>
-              <button onClick={() => setShowAvatarPicker(false)} className="p-2 hover:bg-zinc-800 rounded-lg">
-                <X className="w-5 h-5" />
-              </button>
+        <Sheet title="Your photo" closeLabel="Close photo choices" onClose={() => setShowAvatarPicker(false)}>
+          <div className="pt-5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/jpg"
+              onChange={handleAvatarUpload}
+              className="hidden"
+            />
+            <Button className="w-full" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
+              {uploading ? 'Uploading…' : 'Upload photo'}
+            </Button>
+
+            <p className="mt-5 mb-2 text-sm text-ash">Or pick an emoji</p>
+            <div className="grid grid-cols-5 gap-2">
+              {AVATAR_CHOICES.map(emoji => {
+                const isSelected = view.kind === 'emoji' && view.text === emoji;
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleEmojiSelect(emoji)}
+                    className={`h-14 rounded-control text-3xl flex items-center justify-center transition-colors ${FOCUS_RING} ${
+                      isSelected ? 'bg-raise-2 ring-2 ring-chalk' : 'hover:bg-raise-2'
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Upload Photo Option */}
-            <div className="mb-6">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/jpg"
-                onChange={handleAvatarUpload}
-                className="hidden"
-              />
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
-                className="w-full py-3 px-4 bg-zinc-800 border border-zinc-700 rounded-xl font-medium hover:bg-zinc-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                <Camera className="w-5 h-5" />
-                {uploading ? 'Uploading...' : 'Upload Photo'}
-              </button>
-
-            </div>
-
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-zinc-700"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-4 bg-zinc-900 text-zinc-500">or choose an emoji</span>
-              </div>
-            </div>
-
-            {/* Emoji Options */}
-            <div className="grid grid-cols-5 gap-3">
-              {avatarOptions.map(emoji => (
-                <button
-                  key={emoji}
-                  onClick={() => handleEmojiSelect(emoji)}
-                  className={`w-14 h-14 rounded-xl text-3xl flex items-center justify-center transition-all ${
-                    user?.avatar === emoji && !user?.avatar_url
-                      ? 'bg-orange-500/30 ring-2 ring-orange-500'
-                      : 'bg-zinc-800 hover:bg-zinc-700'
-                  }`}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-
-            {/* Remove Current Photo */}
-            {user?.avatar_url && (
-              <button
-                onClick={() => handleEmojiSelect('💪')}
-                className="w-full mt-4 py-3 px-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 font-medium hover:bg-red-500/20 transition-colors"
-              >
-                Remove Photo
-              </button>
+            {view.kind !== 'initials' && (
+              <Button variant="quiet" className="w-full mt-4" onClick={() => handleEmojiSelect(DEFAULT_AVATAR)}>
+                {view.kind === 'photo' ? 'Remove photo' : 'Use my initials'}
+              </Button>
             )}
           </div>
-        </div>
+        </Sheet>
       )}
     </div>
   );
 };
+
+function Choices({ label, layout = 'flex flex-wrap gap-2', children }) {
+  return (
+    <fieldset className="py-3">
+      <legend className="float-left w-full text-sm text-ash mb-2">{label}</legend>
+      <div className={`clear-left ${layout}`}>{children}</div>
+    </fieldset>
+  );
+}
+
+/** Selected is a chalk fill, as everywhere else: ember is kept for work. */
+function Choice({ selected, onClick, className = 'px-4', children }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={`min-h-11 ${className} rounded-full border text-sm transition-colors ${FOCUS_RING} ${
+        selected ? 'bg-chalk text-ground border-chalk font-semibold' : 'border-line text-chalk hover:bg-raise-2'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
 
 export default ProfileArea;
