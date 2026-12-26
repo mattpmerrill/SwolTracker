@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Minus, Plus, X } from 'lucide-react';
 import { isRepsAdjusted, parseRepsDraft, toActualRepsValue } from '../../utils/workout';
 import { bodyweightRowHint } from '../../utils/bodyweight';
-import { clipReps, showsPercent } from '../../utils/exerciseView';
+import { showsPercent } from '../../utils/exerciseView';
 import IconButton from '../ui/IconButton';
 import { FOCUS_RING } from '../ui/styles';
 
@@ -178,7 +178,6 @@ export default function SetRow({
   const percentText = percentage == null ? '' : `${percentage}% of max`;
   const percentShown = showsPercent({ percentage, isActive, hasWeight });
   const repsText = repsOverride != null ? String(repsOverride) : (reps == null ? '' : String(reps));
-  const shownReps = clipReps(repsText);
   // "× 6" for a count or a range; free text such as "AMRAP" stands alone.
   const isCount = /^\d/.test(repsText);
 
@@ -298,12 +297,13 @@ export default function SetRow({
         type="button"
         onClick={openRepsEditor}
         disabled={!canEditReps}
-        className={`min-h-11 min-w-11 max-w-[9.5rem] justify-self-end flex items-center justify-end gap-1.5 pl-2 pr-1 whitespace-nowrap rounded ${FOCUS_RING}`}
-        title={canEditReps ? 'Tap to log actual reps' : (repsText !== shownReps ? repsText : undefined)}
+        className={`min-h-11 min-w-11 max-w-[9.5rem] justify-self-end flex items-center justify-end gap-1.5 pl-2 pr-1 rounded ${FOCUS_RING}`}
+        title={canEditReps ? 'Tap to log actual reps' : undefined}
       >
-        <span className={`truncate type-figure ${isCount ? 'text-[19px]' : 'text-base'} ${isLogged ? 'text-ash font-medium' : `text-chalk ${repsAdjusted ? 'font-extrabold' : 'font-semibold'}`}`}>
+        {/* Free text such as "AMRAP, two in reserve" wraps to two lines; the clamp stops a polluted string there. */}
+        <span className={`min-w-0 line-clamp-2 break-words text-right leading-tight type-figure ${isCount ? 'text-[19px]' : 'text-base'} ${isLogged ? 'text-ash font-medium' : `text-chalk ${repsAdjusted ? 'font-extrabold' : 'font-semibold'}`}`}>
           {isCount && <span className="mr-1 text-[15px] font-normal text-ash">×</span>}
-          {shownReps}
+          {repsText}
         </span>
         {repsAdjusted && prescribedRepsNumeric != null && <Delta from={prescribedRepsNumeric} to={repsOverride} />}
       </button>
