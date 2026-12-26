@@ -1,8 +1,14 @@
-import { Settings, User, Bot } from 'lucide-react';
+import { MessageSquare, Settings } from 'lucide-react';
 import AvatarDisplay from '../Profile/AvatarDisplay';
+import BarbellMark from '../ui/BarbellMark';
+import IconButton from '../ui/IconButton';
+
+// From 1024px the same element is the left rail: mark on top, these three as labelled rows below.
+const RAIL_ROW = 'lg:w-full lg:justify-start lg:gap-3 lg:px-3';
+const RAIL_LABEL = 'hidden lg:inline text-sm font-medium';
 
 /**
- * Header with app title, coach entry (Phase 3.5), settings, profile.
+ * App frame: mark and wordmark, coach entry, settings, profile.
  */
 export default function Header({
   user,
@@ -13,48 +19,35 @@ export default function Header({
   onCoachClick,
 }) {
   return (
-    <header className="sticky top-0 z-40 safe-pad-top bg-gradient-to-b from-zinc-900 to-zinc-900/95 backdrop-blur-xl border-b border-zinc-800/50">
-      <div className="px-5 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <AvatarDisplay user={user} size="md" />
-            <div>
-              <h1 className="text-lg font-bold tracking-tight">SwolTracker</h1>
-              <p className="text-xs text-zinc-400 font-medium">
-                {user?.name + "'s Training"}
-              </p>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            {showCoach && (
-              <button
-                type="button"
-                onClick={onCoachClick}
-                aria-label={coachUnread ? 'Open Coach Board (unread)' : 'Open Coach Board'}
-                className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/20 to-teal-500/20 border border-cyan-500/30 flex items-center justify-center hover:from-cyan-500/30 hover:to-teal-500/30 transition-colors"
-              >
-                <Bot className="w-5 h-5 text-cyan-300" />
-                {coachUnread && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-zinc-900" />
-                )}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onSettingsClick}
-              className="w-10 h-10 rounded-xl bg-zinc-800/80 flex items-center justify-center hover:bg-zinc-700 transition-colors"
-            >
-              <Settings className="w-5 h-5 text-zinc-300" />
-            </button>
-            <button
-              type="button"
-              onClick={onProfileClick}
-              className="w-10 h-10 rounded-xl bg-zinc-800/80 flex items-center justify-center hover:bg-zinc-700 transition-colors"
-            >
-              <User className="w-5 h-5 text-zinc-300" />
-            </button>
-          </div>
-        </div>
+    <header className="sticky top-0 z-40 safe-pad-top bg-ground lg:fixed lg:inset-y-0 lg:left-0 lg:w-56 lg:border-r lg:border-line">
+      <div className="h-14 pl-5 pr-2 flex items-center lg:h-full lg:flex-col lg:items-stretch lg:px-3 lg:py-3">
+        <h1 className="mr-auto lg:mr-0 lg:mb-auto flex items-center gap-2.5 text-base font-extrabold tracking-tight lg:h-11 lg:px-3">
+          <BarbellMark />
+          <span className="font-stretch-expanded">SwolTracker</span>
+        </h1>
+        {showCoach && (
+          <IconButton
+            label={coachUnread ? 'Open Coach Board (unread)' : 'Open Coach Board'}
+            onClick={onCoachClick}
+            className={RAIL_ROW}
+          >
+            <span className="relative">
+              <MessageSquare aria-hidden="true" className="w-5 h-5" />
+              {coachUnread && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-ember border-2 border-ground" />
+              )}
+            </span>
+            <span aria-hidden="true" className={RAIL_LABEL}>Coach</span>
+          </IconButton>
+        )}
+        <IconButton label="Settings" onClick={onSettingsClick} className={RAIL_ROW}>
+          <Settings aria-hidden="true" className="w-5 h-5" />
+          <span aria-hidden="true" className={RAIL_LABEL}>Settings</span>
+        </IconButton>
+        <IconButton label="Profile" onClick={onProfileClick} className={RAIL_ROW}>
+          <AvatarDisplay user={user} size="sm" className="lg:w-6 lg:h-6" />
+          <span aria-hidden="true" className={RAIL_LABEL}>Profile</span>
+        </IconButton>
       </div>
     </header>
   );

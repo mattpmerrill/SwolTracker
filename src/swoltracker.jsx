@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { supabase } from './lib/supabase';
 import { useSessionContext, ProgramProvider, WorkoutLogProvider } from './contexts';
@@ -9,6 +8,9 @@ import { ROUTES } from './lib/routes';
 import { onboardedViaFor, rememberOnboardedVia } from './lib/firstProgram';
 
 import LoginPage from './components/LoginPage';
+import BarbellMark from './components/ui/BarbellMark';
+import Button from './components/ui/Button';
+import Spinner from './components/ui/Spinner';
 import OnboardingRouter from './components/OnboardingRouter';
 import AuthenticatedShell from './components/AuthenticatedShell';
 
@@ -29,14 +31,7 @@ export default function SwolTracker() {
   }, [authUser, reloadApp]);
 
   if (shouldShowBootstrapLoading({ authLoading, authUser, isLoading, bundle })) {
-    return (
-      <div className="min-h-screen bg-zinc-950 text-white flex items-center justify-center">
-        <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-orange-500 mx-auto mb-4" />
-          <p className="text-zinc-400">Loading your gains...</p>
-        </div>
-      </div>
-    );
+    return <LoadingScreen />;
   }
 
   if (!authUser) {
@@ -56,31 +51,21 @@ export default function SwolTracker() {
   if (!bundle) {
     if (isBootstrapLoadError(loadError, bundle)) {
       return (
-        <div className="min-h-screen bg-zinc-950 text-white flex items-center justify-center px-6">
-          <div className="text-center max-w-sm">
-            <p className="text-lg font-semibold mb-2">Couldn&apos;t load your training data</p>
-            <p className="text-zinc-400 text-sm mb-6">
+        <main className="min-h-screen bg-ground text-chalk flex items-center justify-center px-5">
+          <div className="max-w-sm">
+            <BarbellMark className="w-14 h-10 mb-5" />
+            <h1 className="type-title text-2xl mb-2">Couldn&apos;t load your training data</h1>
+            <p className="text-ash mb-6">
               Check your connection and try again. Your sets are not lost.
             </p>
-            <button
-              type="button"
-              onClick={reloadApp}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold hover:opacity-90"
-            >
+            <Button variant="primary" onClick={reloadApp} className="w-full">
               Try again
-            </button>
+            </Button>
           </div>
-        </div>
+        </main>
       );
     }
-    return (
-      <div className="min-h-screen bg-zinc-950 text-white flex items-center justify-center">
-        <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-orange-500 mx-auto mb-4" />
-          <p className="text-zinc-400">Loading your gains...</p>
-        </div>
-      </div>
-    );
+    return <LoadingScreen />;
   }
 
   return (
@@ -101,6 +86,15 @@ export default function SwolTracker() {
         </Routes>
       </WorkoutLogProvider>
     </ProgramProvider>
+  );
+}
+
+function LoadingScreen() {
+  return (
+    <div className="min-h-screen bg-ground text-ash flex flex-col items-center justify-center gap-5">
+      <BarbellMark className="w-14 h-10" />
+      <Spinner label="Loading your training" />
+    </div>
   );
 }
 

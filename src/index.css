@@ -80,7 +80,24 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/*
+ * The frame's measurements (ADR-009). Anything fixed reads these instead of guessing: the bottom
+ * bar and top header exist below 1024px, the left rail from 1024px. All include the safe area.
+ */
+:root {
+  --header-h: calc(3.5rem + env(safe-area-inset-top, 0px));
+  --tabbar-h: calc(3.75rem + env(safe-area-inset-bottom, 0px));
+  --rail-w: 0px;
+}
+@media (min-width: 64rem) {
+  :root {
+    --header-h: 0px;
+    --tabbar-h: 0px;
+    --rail-w: 14rem;
+  }
+}
+
 /* Sit above BottomNav + iPhone home indicator */
 .float-above-tabbar {
-  bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--tabbar-h) + 0.75rem);
 }

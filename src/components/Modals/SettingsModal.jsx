@@ -1,9 +1,14 @@
 import { useState, useEffect } from 'react';
-import { X, Brain, Zap, Check, Shield, Package, Plus, Bot, Key, Copy, Trash2, Loader2, Activity, AlertCircle, FileText, ClipboardList } from 'lucide-react';
+import { X, Check, Plus, Copy, Trash2, AlertCircle, ChevronDown } from 'lucide-react';
 import { db } from '../../lib/supabase';
 import PushSettings from '../PushSettings';
 import ChadCheckinSettings from '../Chad/ChadCheckinSettings';
 import { parseCalendarDate } from '../../utils/date';
+import Button from '../ui/Button';
+import IconButton from '../ui/IconButton';
+import Sheet from '../ui/Sheet';
+import Spinner from '../ui/Spinner';
+import { FIELD, FOCUS_RING } from '../ui/styles';
 import swoltrackerSkillGuide from '../../../SKILL.md?raw';
 
 /**
@@ -38,64 +43,34 @@ export default function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center">
-      <div className="w-full max-w-lg bg-zinc-900 rounded-t-3xl sm:rounded-3xl p-6 max-h-[80vh] overflow-y-auto">
-        <div className="w-12 h-1 bg-zinc-700 rounded-full mx-auto mb-6 sm:hidden" />
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold">Settings</h2>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-zinc-800 rounded-lg"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* AI Coach Section */}
-        <div className="mb-6 bg-gradient-to-br from-green-500/10 to-emerald-500/10 rounded-2xl border border-green-500/20 p-4">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center">
-              <Brain className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold">AI Coach</h3>
-              <p className="text-xs text-zinc-400">
-                {groupRole === 'member'
-                  ? `Following ${groupLeader?.name}'s workouts`
-                  : 'Built from your maxes and equipment'}
-              </p>
-            </div>
-          </div>
+    <Sheet title="Settings" closeLabel="Close settings" onClose={onClose}>
+      <div className="divide-y divide-line">
+        <Section title="Your program">
+          <YourProgram status={programStatus} />
 
           {groupRole === 'member' ? (
-            <div className="w-full py-3 rounded-xl bg-blue-500/20 border border-blue-500/30 text-center">
-              <p className="text-sm text-blue-400 font-medium">
-                Following {groupLeader?.name}'s Program
-              </p>
-              <p className="text-xs text-zinc-500 mt-1">
-                Leave the group to generate your own workouts
-              </p>
-            </div>
+            <p className="mt-3 text-sm text-ash">
+              Following {groupLeader?.name}&apos;s program. Leave the group to generate your own workouts.
+            </p>
           ) : (
-            <button
-              onClick={() => {
-                const nextWeek = getNextUnprogrammedWeek();
-                // Phase 3.7: default single week for continuity; modal can bump length
-                onOpenProgramBuilder(nextWeek, { weekCount: 1 });
-                onClose();
-              }}
-              disabled={currentUser !== userId}
-              className={`w-full py-3 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 font-semibold hover:opacity-90 transition-opacity flex items-center justify-center gap-2 text-sm ${
-                currentUser !== userId ? 'opacity-50 cursor-not-allowed' : ''
-              }`}
-            >
-              <Zap className="w-4 h-4" />
-              Review + Generate Next Week
-            </button>
+            <>
+              <Button
+                variant="primary"
+                className="w-full mt-4"
+                onClick={() => {
+                  const nextWeek = getNextUnprogrammedWeek();
+                  // Phase 3.7: default single week for continuity; modal can bump length
+                  onOpenProgramBuilder(nextWeek, { weekCount: 1 });
+                  onClose();
+                }}
+                disabled={currentUser !== userId}
+              >
+                Review and generate next week
+              </Button>
+              <p className="mt-2 text-sm text-ash">Built from your maxes and equipment.</p>
+            </>
           )}
-
-          <YourProgram status={programStatus} />
-        </div>
+        </Section>
 
         {/* Workout reminders — standalone, not nested in agent sections */}
         <PushSettings />
@@ -112,61 +87,36 @@ export default function SettingsModal({
         {/* Agent Activity — audit log of recent MCP tool calls */}
         {supabase && <AgentActivitySection supabase={supabase} />}
 
-        {/* Admin Section - Only visible to admins */}
-        {isAdmin && (
-          <div className="mb-6">
-            <button
-              onClick={() => {
-                onClose();
-                onOpenAdmin();
-              }}
-              className="w-full py-3 px-4 bg-gradient-to-r from-purple-500/20 to-pink-500/20 border border-purple-500/30 rounded-xl text-purple-400 font-medium hover:from-purple-500/30 hover:to-pink-500/30 transition-all flex items-center justify-center gap-2"
-            >
-              <Shield className="w-5 h-5" />
-              Open Admin Area
-            </button>
-          </div>
-        )}
-
-        {/* Equipment Section */}
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-semibold flex items-center gap-2">
-              <Package className="w-5 h-5 text-orange-500" />
-              Gym Equipment
-            </h3>
-            <button
+        <Section
+          title="Gym equipment"
+          action={(
+            <IconButton
+              label="Add equipment"
+              className="-mr-3"
               onClick={() => {
                 onClose();
                 onOpenEquipment();
               }}
-              className="p-2 bg-zinc-800 rounded-lg hover:bg-zinc-700"
             >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-2">
+              <Plus aria-hidden="true" className="w-5 h-5" />
+            </IconButton>
+          )}
+        >
+          {equipment.length === 0 && <p className="text-sm text-ash">Nothing listed yet.</p>}
+          <ul className="flex flex-wrap gap-2 mt-1">
             {equipment.map(item => (
-              <div
-                key={item}
-                className="flex items-center gap-1 px-3 py-1.5 bg-zinc-800 rounded-lg text-sm"
-              >
+              <li key={item} className="flex items-center rounded-full border border-line pl-4 text-sm">
                 <span>{item}</span>
-                <button
-                  onClick={() => onRemoveEquipment(item)}
-                  className="text-zinc-500 hover:text-red-400"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
+                <IconButton label={`Remove ${item}`} className="rounded-full" onClick={() => onRemoveEquipment(item)}>
+                  <X aria-hidden="true" className="w-4 h-4" />
+                </IconButton>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </Section>
 
-        {/* Program Info */}
-        <div className="p-4 bg-zinc-800/50 rounded-xl">
-          <h3 className="font-semibold mb-2">Program Started</h3>
-          <p className="text-zinc-400 text-sm">
+        <Section title="Program started">
+          <p className="text-sm text-ash">
             {parseCalendarDate(programStartDate).toLocaleDateString('en-US', {
               weekday: 'long',
               month: 'long',
@@ -175,11 +125,53 @@ export default function SettingsModal({
             })}
           </p>
           {programStatus.weekLabel && (
-            <p className="text-xs text-zinc-500 mt-1">{programStatus.weekLabel}</p>
+            <p className="text-sm text-ash">{programStatus.weekLabel}</p>
           )}
-        </div>
+        </Section>
+
+        {/* Admin Section - Only visible to admins */}
+        {isAdmin && (
+          <div className="py-5">
+            <Button
+              className="w-full"
+              onClick={() => {
+                onClose();
+                onOpenAdmin();
+              }}
+            >
+              Open admin area
+            </Button>
+          </div>
+        )}
+
+        <Credits />
       </div>
-    </div>
+    </Sheet>
+  );
+}
+
+function Section({ title, hint, action, children }) {
+  return (
+    <section className="py-5">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-lg font-semibold">{title}</h3>
+        {action}
+      </div>
+      {hint && <p className="text-sm text-ash">{hint}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+function Credits() {
+  const link = `underline underline-offset-2 hover:text-chalk rounded ${FOCUS_RING}`;
+  return (
+    <p className="pt-5 text-sm text-ash">
+      Exercise figures: TalktoFit 3D Exercises by Mustafa Cihat Aykas
+      {' '}(<a className={link} href="/motion/LICENSE-talktofit.txt" target="_blank" rel="noreferrer">MIT</a>)
+      {' '}and gym3d by devteamdrew
+      {' '}(<a className={link} href="/motion/LICENSE-gym3d.txt" target="_blank" rel="noreferrer">MIT</a>).
+    </p>
   );
 }
 
@@ -190,21 +182,20 @@ export default function SettingsModal({
 function YourProgram({ status }) {
   const inProgram = status.kind === 'in_program';
   return (
-    <div data-testid="settings-program" className="mt-4 rounded-xl bg-zinc-900/60 border border-zinc-700/50 p-3">
-      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Your program</h4>
+    <div data-testid="settings-program">
       {inProgram ? (
         <>
-          <p className="text-sm font-semibold text-white">{status.programName}</p>
-          <p className="text-sm text-zinc-300">
+          <p className="font-semibold">{status.programName}</p>
+          <p className="text-sm text-chalk type-figure">
             {[status.headline, status.programRange].filter(Boolean).join(' \u00b7 ')}
           </p>
-          {status.goal && <p className="text-xs text-zinc-400 mt-1">{status.goal}</p>}
-          <p className="text-xs text-zinc-400 mt-1">{status.sessionsLabel}</p>
+          {status.goal && <p className="text-sm text-ash mt-1">{status.goal}</p>}
+          <p className="text-sm text-ash mt-1">{status.sessionsLabel}</p>
         </>
       ) : (
         <>
-          <p className="text-sm font-semibold text-white">{status.headline}</p>
-          {status.subline && <p className="text-xs text-zinc-400">{status.subline}</p>}
+          <p className="font-semibold">{status.headline}</p>
+          {status.subline && <p className="text-sm text-ash">{status.subline}</p>}
         </>
       )}
     </div>
@@ -288,106 +279,61 @@ function AgentKeysSection({ supabase }) {
     }, null, 2);
 
     return (
-      <div className="mb-6 bg-gradient-to-br from-cyan-500/10 to-blue-500/10 rounded-2xl border border-cyan-500/20 p-4">
-        <div className="flex items-center gap-3 mb-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center">
-            <Key className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="font-bold text-cyan-400">Save Your API Key</h3>
-            <p className="text-xs text-zinc-400">Won't be shown again!</p>
-          </div>
+      <Section title="Save your API key" hint="It will not be shown again.">
+        <div className="flex items-center gap-1 rounded-control bg-ground pl-3 font-mono text-sm break-all">
+          <span className="flex-1 py-3 select-all">{newKey}</span>
+          <CopyButton label="Copy API key" copied={copied === 'key'} onClick={() => copyToClipboard(newKey, 'key')} />
         </div>
 
-        <div className="mb-3">
-          <div className="flex items-center gap-2 bg-zinc-800 rounded-lg p-3 font-mono text-sm break-all">
-            <span className="flex-1 text-cyan-300">{newKey}</span>
-            <button
-              onClick={() => copyToClipboard(newKey, 'key')}
-              className="shrink-0 p-1.5 hover:bg-zinc-700 rounded"
-            >
-              {copied === 'key' ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4 text-zinc-400" />}
-            </button>
-          </div>
+        <p className="text-sm text-ash mt-4 mb-2">Add to your agent&apos;s MCP config:</p>
+        <div className="flex items-start gap-1 rounded-control bg-ground pl-3 font-mono text-xs">
+          <pre className="flex-1 min-w-0 py-3 overflow-x-auto whitespace-pre">{configSnippet}</pre>
+          <CopyButton label="Copy MCP config" copied={copied === 'config'} onClick={() => copyToClipboard(configSnippet, 'config')} />
         </div>
 
-        <p className="text-xs text-zinc-400 mb-2">Add to your agent's MCP config:</p>
-        <div className="flex items-start gap-2 bg-zinc-800 rounded-lg p-3 font-mono text-xs">
-          <pre className="flex-1 text-zinc-300 overflow-x-auto whitespace-pre">{configSnippet}</pre>
-          <button
-            onClick={() => copyToClipboard(configSnippet, 'config')}
-            className="shrink-0 p-1.5 hover:bg-zinc-700 rounded mt-0.5"
-          >
-            {copied === 'config' ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4 text-zinc-400" />}
-          </button>
-        </div>
-
-        <button
-          onClick={() => setNewKey(null)}
-          className="w-full mt-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 font-medium text-sm transition-colors"
-        >
+        <Button className="w-full mt-4" onClick={() => setNewKey(null)}>
           Done
-        </button>
-      </div>
+        </Button>
+      </Section>
     );
   }
 
   // State 1 & 3: No keys / existing keys
   return (
-    <div className="mb-6 bg-gradient-to-br from-cyan-500/10 to-blue-500/10 rounded-2xl border border-cyan-500/20 p-4">
-      <div className="flex items-center gap-3 mb-3">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center">
-          <Bot className="w-5 h-5" />
-        </div>
-        <div>
-          <h3 className="font-bold">
-            {keys.length > 0 ? 'Connected Agents' : 'Connect Your AI Agent'}
-          </h3>
-          <p className="text-xs text-zinc-400">
-            {keys.length > 0
-              ? `${keys.length} active key${keys.length > 1 ? 's' : ''}`
-              : 'Let an AI agent read & log workouts'}
-          </p>
-        </div>
-      </div>
-
+    <Section
+      title={keys.length > 0 ? 'Connected agents' : 'Connect your AI agent'}
+      hint={keys.length > 0
+        ? `${keys.length} active key${keys.length > 1 ? 's' : ''}`
+        : 'Let an AI agent read and log workouts.'}
+    >
       {loading ? (
-        <div className="flex justify-center py-3">
-          <Loader2 className="w-5 h-5 animate-spin text-zinc-500" />
+        <div className="flex justify-center py-3 text-ash">
+          <Spinner label="Loading keys" className="w-5 h-5" />
         </div>
       ) : (
         <>
           {/* Existing keys */}
           {keys.length > 0 && (
-            <div className="space-y-2 mb-3">
+            <ul className="divide-y divide-line border-y border-line mb-3">
               {keys.map(k => (
-                <div key={k.id} className="bg-zinc-800/60 rounded-lg px-3 py-2">
+                <li key={k.id} className="py-1">
                   <div className="flex items-center gap-3">
-                    <code className="text-xs text-cyan-400 font-mono">{k.key_prefix}...</code>
-                    <span className="text-xs text-zinc-300 flex-1 truncate">{k.name}</span>
-                    <span className="text-xs text-zinc-500 shrink-0">{timeAgo(k.last_used_at)}</span>
-                    <button
-                      onClick={() => revokeKey(k.id)}
-                      className="p-1 hover:bg-zinc-700 rounded text-zinc-500 hover:text-red-400"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">{k.name}</p>
+                      <p className="text-sm text-ash truncate">
+                        <code className="font-mono">{k.key_prefix}...</code> · {timeAgo(k.last_used_at)}
+                      </p>
+                    </div>
+                    <IconButton label={`Revoke key ${k.name}`} className="-mr-3 hover:text-stop" onClick={() => revokeKey(k.id)}>
+                      <Trash2 aria-hidden="true" className="w-4 h-4" />
+                    </IconButton>
                   </div>
                   {Array.isArray(k.scopes) && k.scopes.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      {k.scopes.map(s => (
-                        <span
-                          key={s}
-                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20"
-                        >
-                          {s}
-                        </span>
-                      ))}
-                    </div>
+                    <p className="text-xs font-mono text-ash pb-2">{k.scopes.join(' · ')}</p>
                   )}
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
 
           {/* Generate form */}
@@ -397,31 +343,30 @@ function AgentKeysSection({ supabase }) {
               value={keyName}
               onChange={e => setKeyName(e.target.value)}
               placeholder="Key name (e.g. My Snappy)"
+              aria-label="Key name"
               maxLength={50}
-              className="flex-1 px-3 py-2 bg-zinc-800 rounded-lg text-sm placeholder-zinc-500 border border-zinc-700 focus:border-cyan-500/50 focus:outline-none"
+              className={`${FIELD} flex-1 min-w-0`}
             />
-            <button
-              onClick={generateKey}
-              disabled={generating || keys.length >= 5}
-              className="px-4 py-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 font-medium text-sm hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 shrink-0"
-            >
-              {generating ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <>
-                  <Plus className="w-4 h-4" />
-                  {keys.length > 0 ? 'New Key' : 'Generate'}
-                </>
-              )}
-            </button>
+            <Button onClick={generateKey} disabled={generating || keys.length >= 5} className="shrink-0">
+              {generating ? <Spinner label="Creating key" className="w-5 h-5" /> : (keys.length > 0 ? 'New key' : 'Generate')}
+            </Button>
           </div>
           {keys.length >= 5 && (
-            <p className="text-xs text-zinc-500 mt-1">Max 5 keys. Revoke one to create another.</p>
+            <p className="text-sm text-ash mt-2">Max 5 keys. Revoke one to create another.</p>
           )}
         </>
       )}
+    </Section>
+  );
+}
 
-    </div>
+function CopyButton({ label, copied, onClick }) {
+  return (
+    <IconButton label={copied ? 'Copied' : label} onClick={onClick}>
+      {copied
+        ? <Check aria-hidden="true" className="w-4 h-4 text-chalk" />
+        : <Copy aria-hidden="true" className="w-4 h-4" />}
+    </IconButton>
   );
 }
 
@@ -516,47 +461,37 @@ function AgentPromptLibrarySection() {
   }
 
   return (
-    <div className="mb-6 bg-zinc-800/40 rounded-2xl border border-zinc-700/50 p-4">
-      <div className="flex items-center gap-3 mb-3">
-        <div className="w-10 h-10 rounded-xl bg-zinc-700/60 flex items-center justify-center">
-          <ClipboardList className="w-5 h-5 text-cyan-300" />
-        </div>
-        <div>
-          <h3 className="font-bold text-sm">Agent Instructions</h3>
-          <p className="text-xs text-zinc-400">Copyable prompts when your agent needs a reminder</p>
-        </div>
-      </div>
-
-      <div className="space-y-2">
+    <Section title="Agent instructions" hint="Prompts to copy when your agent needs a reminder.">
+      <ul className="divide-y divide-line border-y border-line">
         {prompts.map(prompt => {
           const isExpanded = expanded === prompt.id;
           return (
-            <div key={prompt.id} className="bg-zinc-900/60 rounded-xl border border-zinc-700/40 overflow-hidden">
-              <div className="flex items-center gap-3 p-3">
-                <FileText className="w-4 h-4 text-cyan-300 shrink-0" />
+            <li key={prompt.id}>
+              <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => setExpanded(isExpanded ? null : prompt.id)}
-                  className="min-w-0 flex-1 text-left"
+                  aria-expanded={isExpanded}
+                  className={`min-w-0 flex-1 min-h-14 flex items-center gap-3 py-2 text-left rounded-control ${FOCUS_RING}`}
                 >
-                  <p className="text-sm font-semibold text-zinc-100 truncate">{prompt.title}</p>
-                  <p className="text-xs text-zinc-500 truncate">{prompt.description}</p>
+                  <ChevronDown aria-hidden="true" className={`w-4 h-4 shrink-0 text-ash transition-transform motion-reduce:transition-none ${isExpanded ? '' : '-rotate-90'}`} />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">{prompt.title}</span>
+                    <span className="block text-sm text-ash">{prompt.description}</span>
+                  </span>
                 </button>
-                <button
-                  onClick={() => copyPrompt(prompt)}
-                  className="shrink-0 flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 transition-colors"
-                >
-                  {copied === prompt.id ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5 text-zinc-400" />}
+                <Button variant="quiet" className="shrink-0 -mr-3 px-3 text-sm" aria-label={`Copy ${prompt.title}`} onClick={() => copyPrompt(prompt)}>
                   {copied === prompt.id ? 'Copied' : 'Copy'}
-                </button>
+                </Button>
               </div>
               {isExpanded && (
-                <pre className="text-xs text-zinc-300 bg-zinc-950/60 border-t border-zinc-800 p-3 font-mono whitespace-pre-wrap overflow-y-auto max-h-48 leading-relaxed">{prompt.content}</pre>
+                <pre className="mb-3 rounded-control bg-ground p-3 text-xs font-mono whitespace-pre-wrap overflow-y-auto max-h-48 leading-relaxed">{prompt.content}</pre>
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
-    </div>
+      </ul>
+    </Section>
   );
 }
 
@@ -601,57 +536,40 @@ function AgentActivitySection({ supabase }) {
   const visible = expanded ? rows : rows.slice(0, 10);
 
   return (
-    <div className="mb-6 bg-zinc-800/40 rounded-2xl border border-zinc-700/50 p-4">
-      <div className="flex items-center gap-3 mb-3">
-        <div className="w-10 h-10 rounded-xl bg-zinc-700/60 flex items-center justify-center">
-          <Activity className="w-5 h-5 text-zinc-300" />
-        </div>
-        <div>
-          <h3 className="font-bold text-sm">Agent Activity</h3>
-          <p className="text-xs text-zinc-400">Recent MCP tool calls from your agents</p>
-        </div>
-      </div>
-
+    <Section title="Agent activity" hint="Recent MCP tool calls from your agents.">
       {loading ? (
-        <div className="flex justify-center py-3">
-          <Loader2 className="w-5 h-5 animate-spin text-zinc-500" />
+        <div className="flex justify-center py-3 text-ash">
+          <Spinner label="Loading activity" className="w-5 h-5" />
         </div>
       ) : rows.length === 0 ? (
-        <p className="text-xs text-zinc-500 text-center py-2">No tool calls yet.</p>
+        <p className="text-sm text-ash">No tool calls yet.</p>
       ) : (
         <>
-          <div className="space-y-1.5">
+          <ul className="divide-y divide-line border-y border-line">
             {visible.map(row => (
-              <div
-                key={row.id}
-                className="flex items-center gap-2 bg-zinc-900/60 rounded-lg px-3 py-2 text-xs"
-              >
+              <li key={row.id} className="flex items-center gap-2 py-2.5 text-sm">
                 {row.ok ? (
-                  <Check className="w-3.5 h-3.5 text-green-400 shrink-0" />
+                  <Check aria-label="Succeeded" className="w-4 h-4 text-ash shrink-0" />
                 ) : (
-                  <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                  <AlertCircle aria-label="Failed" className="w-4 h-4 text-stop shrink-0" />
                 )}
-                <code className="font-mono text-zinc-300 truncate flex-1">{row.tool_name}</code>
+                <code className="font-mono text-xs truncate flex-1">{row.tool_name}</code>
                 {!row.ok && row.error_message && (
-                  <span className="text-red-400 truncate max-w-[40%]" title={row.error_message}>
+                  <span className="text-stop truncate max-w-[40%]" title={row.error_message}>
                     {row.error_message}
                   </span>
                 )}
-                <span className="text-zinc-500 shrink-0">{auditTimeAgo(row.created_at)}</span>
-              </div>
+                <span className="text-ash shrink-0 type-figure">{auditTimeAgo(row.created_at)}</span>
+              </li>
             ))}
-          </div>
+          </ul>
           {rows.length > 10 && (
-            <button
-              onClick={() => setExpanded(e => !e)}
-              className="w-full mt-2 py-1.5 text-xs text-zinc-400 hover:text-zinc-200"
-            >
+            <Button variant="quiet" className="w-full mt-1 text-sm" onClick={() => setExpanded(e => !e)}>
               {expanded ? 'Show less' : `Show all ${rows.length}`}
-            </button>
+            </Button>
           )}
         </>
       )}
-
-    </div>
+    </Section>
   );
 }

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import confetti from 'canvas-confetti';
 import { useToast } from './Toast';
 import { useAdmin } from '../hooks/useAdmin';
 import { useProgramBuilderLauncher } from '../hooks/useProgramBuilderLauncher';
@@ -140,12 +139,6 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
       if (isEstimatedPr(est, currentMax, prCeilings.current[ceilingKey])) {
         prCeilings.current[ceilingKey] = rounded;
         setEstimatedPr({ exerciseName: liftKey, estMax: rounded });
-        confetti({
-          particleCount: 70,
-          spread: 60,
-          origin: { y: 0.6 },
-          colors: ['#f97316', '#ef4444', '#a855f7', '#22c55e'],
-        });
       }
     }
     return logSet(exerciseIndex, setIndex, data);
@@ -318,7 +311,6 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
 
   useEffect(() => {
     if (activeTab === 'buddies' && user?.acceptedNotifications?.length > 0) {
-      confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
       setProfiles((prev) => ({
         ...prev,
         [currentUser]: { ...prev[currentUser], acceptedNotifications: [] },
@@ -335,7 +327,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
+    <div className="min-h-screen bg-ground text-chalk pb-[calc(var(--tabbar-h)+1.5rem)] lg:pl-(--rail-w)">
       <Header
         user={user}
         onSettingsClick={openSettings}
@@ -344,10 +336,11 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
         coachUnread={agentChat.hasUnread}
         onCoachClick={agentChat.open}
       />
-      <OfflineSyncBanner pending={pendingSync} online={syncOnline} blocked={syncBlocked} />
       <PwaInstallHint completedWorkoutCount={totalCompletedWorkouts} />
 
-      <main className="px-5 py-6">
+      {/* Screens that need full bleed use -mx-5 against this padding. */}
+      <main className="mx-auto w-full max-w-6xl px-5 pt-3 lg:pt-8">
+        <OfflineSyncBanner pending={pendingSync} online={syncOnline} blocked={syncBlocked} />
         {firstProgram.show ? <FirstProgramScreen firstProgram={firstProgram} /> : (
           <ScreenRouter
             activeTab={activeTab}

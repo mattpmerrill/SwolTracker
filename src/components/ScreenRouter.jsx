@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
-import { Loader2 } from 'lucide-react';
 import WorkoutScreen from '../screens/WorkoutScreen';
+import Spinner from './ui/Spinner';
 
 // Workout is the cold-open screen and stays in the entry chunk; the other
 // tabs load on first visit so the first paint isn't paying for them.
@@ -10,8 +10,8 @@ const BuddiesScreen = lazy(() => import('../screens/BuddiesScreen'));
 
 function ScreenFallback() {
   return (
-    <div className="py-16 flex justify-center">
-      <Loader2 className="w-7 h-7 animate-spin text-orange-500" />
+    <div className="py-16 flex justify-center text-ash">
+      <Spinner className="w-7 h-7" />
     </div>
   );
 }

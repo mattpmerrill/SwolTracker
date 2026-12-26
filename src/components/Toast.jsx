@@ -1,5 +1,6 @@
 import { useState, useEffect, createContext, useContext, useCallback } from 'react';
-import { X, CheckCircle, AlertCircle, AlertTriangle, Info } from 'lucide-react';
+import { X, Check, AlertCircle, AlertTriangle } from 'lucide-react';
+import IconButton from './ui/IconButton';
 
 // Toast Context
 const ToastContext = createContext(null);
@@ -66,13 +67,21 @@ function ToastContainer({ toasts, onDismiss }) {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-20 left-0 right-0 z-[100] flex flex-col items-center gap-2 px-4 pointer-events-none">
+    // High enough to clear the tab bar and the rest timer docked on it.
+    <div className="fixed bottom-[calc(var(--tabbar-h)+5rem)] left-0 right-0 z-[100] flex flex-col items-center gap-2 px-4 pointer-events-none">
       {toasts.map(toast => (
         <ToastItem key={toast.id} toast={toast} onDismiss={() => onDismiss(toast.id)} />
       ))}
     </div>
   );
 }
+
+// An icon only where the message is a state; plain information is just the words.
+const STATES = {
+  success: { icon: Check, color: 'text-chalk' },
+  error: { icon: AlertCircle, color: 'text-stop' },
+  warning: { icon: AlertTriangle, color: 'text-warn' },
+};
 
 /**
  * Individual Toast Item
@@ -92,63 +101,21 @@ function ToastItem({ toast, onDismiss }) {
     setTimeout(onDismiss, 200);
   };
 
-  const config = {
-    success: {
-      icon: CheckCircle,
-      bg: 'bg-emerald-500/10',
-      border: 'border-emerald-500/20',
-      text: 'text-emerald-400',
-      iconColor: 'text-emerald-500',
-      shadow: 'shadow-emerald-500/10'
-    },
-    error: {
-      icon: AlertCircle,
-      bg: 'bg-red-500/10',
-      border: 'border-red-500/20',
-      text: 'text-red-400',
-      iconColor: 'text-red-500',
-      shadow: 'shadow-red-500/10'
-    },
-    warning: {
-      icon: AlertTriangle,
-      bg: 'bg-amber-500/10',
-      border: 'border-amber-500/20',
-      text: 'text-amber-400',
-      iconColor: 'text-amber-500',
-      shadow: 'shadow-amber-500/10'
-    },
-    info: {
-      icon: Info,
-      bg: 'bg-blue-500/10',
-      border: 'border-blue-500/20',
-      text: 'text-blue-400',
-      iconColor: 'text-blue-500',
-      shadow: 'shadow-blue-500/10'
-    }
-  };
-
-  const { icon: Icon, bg, border, text, iconColor, shadow } = config[toast.type] || config.info;
+  const state = STATES[toast.type];
+  const Icon = state?.icon;
 
   return (
     <div
-      className={`
-        pointer-events-auto max-w-md w-full
-        ${bg} ${border} border backdrop-blur-xl
-        rounded-xl shadow-xl ${shadow}
-        p-4 flex items-start gap-3
-        transition-all duration-200 ease-out
-        ${isExiting ? 'opacity-0 translate-y-2 scale-95' : 'opacity-100 translate-y-0 scale-100'}
-        ${isEntering ? 'opacity-0 translate-y-4 scale-95' : ''}
-      `}
+      role={toast.type === 'error' ? 'alert' : 'status'}
+      className={`pointer-events-auto max-w-md w-full bg-raise-2 border border-line rounded-control pl-4 pr-1 py-1 flex items-center gap-3 transition-all duration-200 ease-out motion-reduce:transition-none ${
+        isExiting || isEntering ? 'opacity-0 translate-y-2' : 'opacity-100 translate-y-0'
+      }`}
     >
-      <Icon className={`w-5 h-5 ${iconColor} flex-shrink-0 mt-0.5`} />
-      <p className={`${text} text-sm font-medium flex-1`}>{toast.message}</p>
-      <button
-        onClick={handleDismiss}
-        className="text-zinc-500 hover:text-zinc-300 transition-colors p-1 -m-1 rounded-lg hover:bg-white/5"
-      >
-        <X className="w-4 h-4" />
-      </button>
+      {Icon && <Icon aria-hidden="true" className={`w-5 h-5 shrink-0 ${state.color}`} />}
+      <p className="flex-1 py-2 text-sm font-medium text-chalk">{toast.message}</p>
+      <IconButton label="Dismiss notification" onClick={handleDismiss}>
+        <X aria-hidden="true" className="w-4 h-4" />
+      </IconButton>
     </div>
   );
 }

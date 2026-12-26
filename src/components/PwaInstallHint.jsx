@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Share, X } from 'lucide-react';
 import { getItem, setItem } from '../utils/storage';
 import { shouldShowPwaHint } from '../utils/pwaHint';
+import IconButton from './ui/IconButton';
 
 const DISMISS_KEY = 'swoltracker-pwa-hint-dismissed';
 
@@ -49,30 +50,23 @@ export default function PwaInstallHint({ completedWorkoutCount = 0 }) {
   }
 
   return (
-    <div className="float-above-tabbar fixed left-4 right-4 z-50 px-4 py-3 rounded-2xl bg-zinc-900 border border-orange-500/40 shadow-xl">
-      <div className="flex items-start gap-3">
-        <div className="flex-1 text-sm text-zinc-200">
-          <p className="font-semibold text-white mb-1">Add SwolTracker to your Home Screen</p>
-          {apple ? (
-            <p className="text-zinc-400">
-              Tap <Share className="w-3.5 h-3.5 inline mb-0.5 text-orange-400" /> Share, then
-              <span className="text-orange-300"> Add to Home Screen</span>. Full screen, no Safari chrome.
-            </p>
-          ) : (
-            <p className="text-zinc-400">
-              Use your browser menu → <span className="text-orange-300">Install app</span> / Add to Home Screen.
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={dismiss}
-          className="w-8 h-8 rounded-lg hover:bg-zinc-800 flex items-center justify-center"
-          aria-label="Dismiss"
-        >
-          <X className="w-4 h-4 text-zinc-400" />
-        </button>
+    <div className="float-above-tabbar fixed left-4 right-4 z-50 mx-auto max-w-md bg-raise-2 border border-line rounded-sheet pl-4 pr-1 py-2 flex items-start gap-2">
+      <div className="flex-1 py-1.5 text-sm">
+        <p className="font-semibold text-chalk mb-0.5">Add SwolTracker to your Home Screen</p>
+        {apple ? (
+          <p className="text-ash">
+            Tap <Share aria-hidden="true" className="w-3.5 h-3.5 inline mb-0.5" /> Share, then
+            <span className="text-chalk"> Add to Home Screen</span>. It opens full screen.
+          </p>
+        ) : (
+          <p className="text-ash">
+            In your browser menu, choose <span className="text-chalk">Install app</span> or Add to Home Screen.
+          </p>
+        )}
       </div>
+      <IconButton label="Dismiss" onClick={dismiss}>
+        <X aria-hidden="true" className="w-4 h-4" />
+      </IconButton>
     </div>
   );
 }
