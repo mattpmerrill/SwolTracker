@@ -47,10 +47,18 @@ export default function SettingsModal({
       <div className="divide-y divide-line">
         <Section title="Your program">
           <YourProgram status={programStatus} />
+          <p className="mt-1 text-sm text-ash">
+            Started {parseCalendarDate(programStartDate).toLocaleDateString('en-US', {
+              weekday: 'long',
+              month: 'long',
+              day: 'numeric',
+              year: 'numeric'
+            })}
+          </p>
 
           {groupRole === 'member' ? (
             <p className="mt-3 text-sm text-ash">
-              Following {groupLeader?.name}&apos;s program. Leave the group to generate your own workouts.
+              Following {groupLeader?.name}’s program. Leave the group to generate your own workouts.
             </p>
           ) : (
             <>
@@ -77,15 +85,6 @@ export default function SettingsModal({
 
         {/* Chad's weekly check-in: shown only when the server has it set up */}
         {checkin && <ChadCheckinSettings checkin={checkin} />}
-
-        {/* Connect Agent Section */}
-        {supabase && <AgentKeysSection supabase={supabase} />}
-
-        {/* Agent Prompt Library */}
-        <AgentPromptLibrarySection />
-
-        {/* Agent Activity — audit log of recent MCP tool calls */}
-        {supabase && <AgentActivitySection supabase={supabase} />}
 
         <Section
           title="Gym equipment"
@@ -115,20 +114,6 @@ export default function SettingsModal({
           </ul>
         </Section>
 
-        <Section title="Program started">
-          <p className="text-sm text-ash">
-            {parseCalendarDate(programStartDate).toLocaleDateString('en-US', {
-              weekday: 'long',
-              month: 'long',
-              day: 'numeric',
-              year: 'numeric'
-            })}
-          </p>
-          {programStatus.weekLabel && (
-            <p className="text-sm text-ash">{programStatus.weekLabel}</p>
-          )}
-        </Section>
-
         {/* Admin Section - Only visible to admins */}
         {isAdmin && (
           <div className="py-5">
@@ -143,6 +128,16 @@ export default function SettingsModal({
             </Button>
           </div>
         )}
+
+        {/* Everything about the lifter's own agent comes last: set up once, rarely revisited */}
+        <Section title="Your AI agent" hint="Connect your own agent to read and log workouts.">
+          <div className="space-y-6">
+            {supabase && <AgentKeysSection supabase={supabase} />}
+            <AgentPromptLibrarySection />
+            {/* Audit log of recent MCP tool calls */}
+            {supabase && <AgentActivitySection supabase={supabase} />}
+          </div>
+        </Section>
 
         <Credits />
       </div>
@@ -160,6 +155,16 @@ function Section({ title, hint, action, children }) {
       {hint && <p className="text-sm text-ash">{hint}</p>}
       <div className="mt-3">{children}</div>
     </section>
+  );
+}
+
+function SubSection({ title, hint, children }) {
+  return (
+    <div>
+      <h4 className="font-semibold">{title}</h4>
+      {hint && <p className="text-sm text-ash">{hint}</p>}
+      <div className="mt-2">{children}</div>
+    </div>
   );
 }
 
@@ -279,7 +284,7 @@ function AgentKeysSection({ supabase }) {
     }, null, 2);
 
     return (
-      <Section title="Save your API key" hint="It will not be shown again.">
+      <SubSection title="Save your API key" hint="It will not be shown again.">
         <div className="flex items-center gap-1 rounded-control bg-ground pl-3 font-mono text-sm break-all">
           <span className="flex-1 py-3 select-all">{newKey}</span>
           <CopyButton label="Copy API key" copied={copied === 'key'} onClick={() => copyToClipboard(newKey, 'key')} />
@@ -294,17 +299,15 @@ function AgentKeysSection({ supabase }) {
         <Button className="w-full mt-4" onClick={() => setNewKey(null)}>
           Done
         </Button>
-      </Section>
+      </SubSection>
     );
   }
 
   // State 1 & 3: No keys / existing keys
   return (
-    <Section
-      title={keys.length > 0 ? 'Connected agents' : 'Connect your AI agent'}
-      hint={keys.length > 0
-        ? `${keys.length} active key${keys.length > 1 ? 's' : ''}`
-        : 'Let an AI agent read and log workouts.'}
+    <SubSection
+      title="Keys"
+      hint={keys.length > 0 ? `${keys.length} active key${keys.length > 1 ? 's' : ''}` : 'No key yet. Generate one to connect.'}
     >
       {loading ? (
         <div className="flex justify-center py-3 text-ash">
@@ -354,7 +357,7 @@ function AgentKeysSection({ supabase }) {
           )}
         </>
       )}
-    </Section>
+    </SubSection>
   );
 }
 
@@ -459,7 +462,7 @@ function AgentPromptLibrarySection() {
   }
 
   return (
-    <Section title="Agent instructions" hint="Prompts to copy when your agent needs a reminder.">
+    <SubSection title="Instructions" hint="Prompts to copy when your agent needs a reminder.">
       <ul className="divide-y divide-line border-y border-line">
         {prompts.map(prompt => {
           const isExpanded = expanded === prompt.id;
@@ -489,7 +492,7 @@ function AgentPromptLibrarySection() {
           );
         })}
       </ul>
-    </Section>
+    </SubSection>
   );
 }
 
@@ -534,7 +537,7 @@ function AgentActivitySection({ supabase }) {
   const visible = expanded ? rows : rows.slice(0, 10);
 
   return (
-    <Section title="Agent activity" hint="Recent MCP tool calls from your agents.">
+    <SubSection title="Activity" hint="Recent MCP tool calls from your agents.">
       {loading ? (
         <div className="flex justify-center py-3 text-ash">
           <Spinner label="Loading activity" className="w-5 h-5" />
@@ -568,6 +571,6 @@ function AgentActivitySection({ supabase }) {
           )}
         </>
       )}
-    </Section>
+    </SubSection>
   );
 }

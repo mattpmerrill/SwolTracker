@@ -143,8 +143,11 @@ export function buildProgramStrip({
   };
 }
 
-function describeSessionsSoFar({ planned, done }) {
-  return planned === 0 ? 'No sessions planned yet' : `${done} of ${planned} sessions done so far`;
+// The count stops at the current week, so the weeks are named: beside "Week 4 of 8" a bare
+// "13 of 16" reads as the whole program's sessions.
+function describeSessionsSoFar({ planned, done }, weeks) {
+  if (planned === 0) return 'No sessions planned yet';
+  return `${done} of ${planned} sessions done in ${weeks > 1 ? `weeks 1\u2013${weeks}` : 'week 1'}`;
 }
 
 /**
@@ -169,7 +172,7 @@ function describeSessionsSoFar({ planned, done }) {
  *   programRange: string,       // first Monday to last Sunday of the program; '' outside one
  *   weekLabel: string,          // 'This week: Week 4 of 12' or 'This week: Nov 23 – 29'; '' if unnamed
  *   sessions: { planned: number, done: number } | null, // program weeks up to and including `week`
- *   sessionsLabel: string,      // '9 of 12 sessions done so far'; '' outside a program
+ *   sessionsLabel: string,      // '9 of 12 sessions done in weeks 1\u20133'; '' outside a program
  * }}
  */
 export function buildProgramStatus({
@@ -217,7 +220,7 @@ export function buildProgramStatus({
       goal: cycle.goal || null,
       programRange: weekDateRange(programStartDate, cycle.startWeek, cycleEndWeek(cycle)),
       sessions: totals,
-      sessionsLabel: describeSessionsSoFar(totals),
+      sessionsLabel: describeSessionsSoFar(totals, week - cycle.startWeek + 1),
     };
   }
 
