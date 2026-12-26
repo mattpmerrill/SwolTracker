@@ -161,7 +161,7 @@ const AdminChadUsage = ({ db }) => {
           type="button"
           onClick={load}
           disabled={loading}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm rounded-control bg-raise-2 border border-line text-chalk hover:bg-raise-2 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-chalk"
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm rounded-control bg-raise-2 border border-line text-chalk hover:bg-line disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-chalk"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'motion-safe:animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
           Refresh

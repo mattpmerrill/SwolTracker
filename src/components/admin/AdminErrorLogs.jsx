@@ -196,7 +196,7 @@ const AdminErrorLogs = ({ db }) => {
         <div className="flex gap-2">
           <button
             onClick={handleCleanup}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-ash hover:text-chalk bg-raise-2 hover:bg-raise-2 rounded-control transition-all border border-line hover:border-line"
+            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-control transition-all border border-line hover:border-line"
           >
             <Trash2 className="w-4 h-4" />
             Cleanup
@@ -204,7 +204,7 @@ const AdminErrorLogs = ({ db }) => {
           <button
             onClick={loadData}
             disabled={loading}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-ash hover:text-chalk bg-raise-2 hover:bg-raise-2 rounded-control transition-all border border-line hover:border-line disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-control transition-all border border-line hover:border-line disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'motion-safe:animate-spin' : ''}`} />
             Refresh
@@ -367,7 +367,7 @@ const AdminErrorLogs = ({ db }) => {
                     {!error.resolved ? (
                       <button
                         onClick={(e) => { e.stopPropagation(); handleResolve(error.id); }}
-                        className="opacity-0 group-hover:opacity-100 px-3 py-1.5 text-xs font-medium text-chalk bg-raise-2 rounded-lg hover:bg-raise-2 transition-all border border-line"
+                        className="opacity-0 group-hover:opacity-100 px-3 py-1.5 text-xs font-medium text-chalk bg-raise-2 rounded-lg hover:bg-line transition-all border border-line"
                       >
                         Resolve
                       </button>
@@ -415,7 +415,7 @@ const AdminErrorLogs = ({ db }) => {
                               </div>
                               <button
                                 onClick={() => copyToClipboard(JSON.stringify(error.context, null, 2), `context-${error.id}`)}
-                                className="flex items-center gap-1.5 px-2 py-1 text-xs text-ash hover:text-chalk bg-raise-2 hover:bg-raise-2 rounded-md transition-all border border-line hover:border-line"
+                                className="flex items-center gap-1.5 px-2 py-1 text-xs text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-md transition-all border border-line hover:border-line"
                                 title="Copy to clipboard"
                               >
                                 {copiedId === `context-${error.id}` ? (
@@ -448,7 +448,7 @@ const AdminErrorLogs = ({ db }) => {
                             </div>
                             <button
                               onClick={() => copyToClipboard(error.stack_trace, `stack-${error.id}`)}
-                              className="flex items-center gap-1.5 px-2 py-1 text-xs text-ash hover:text-chalk bg-raise-2 hover:bg-raise-2 rounded-md transition-all border border-line hover:border-line"
+                              className="flex items-center gap-1.5 px-2 py-1 text-xs text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-md transition-all border border-line hover:border-line"
                               title="Copy to clipboard"
                             >
                               {copiedId === `stack-${error.id}` ? (
@@ -500,14 +500,14 @@ const AdminErrorLogs = ({ db }) => {
                 <button
                   onClick={() => setPage(p => Math.max(0, p - 1))}
                   disabled={page === 0}
-                  className="px-3 py-1.5 text-sm text-ash bg-raise-2 rounded-lg hover:bg-raise-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="px-3 py-1.5 text-sm text-ash bg-raise-2 rounded-lg hover:bg-line disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   Previous
                 </button>
                 <button
                   onClick={() => setPage(p => p + 1)}
                   disabled={filteredErrors.length < pageSize}
-                  className="px-3 py-1.5 text-sm text-ash bg-raise-2 rounded-lg hover:bg-raise-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="px-3 py-1.5 text-sm text-ash bg-raise-2 rounded-lg hover:bg-line disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   Next
                 </button>

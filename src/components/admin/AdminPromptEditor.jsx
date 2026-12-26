@@ -149,7 +149,7 @@ const AdminPromptEditor = ({ db }) => {
         {!isCreating && (
           <button
             onClick={() => setIsCreating(true)}
-            className="flex items-center gap-2 px-6 py-2.5 bg-raise-2 hover:bg-raise-2 text-chalk rounded-control text-sm font-bold border border-line hover:border-edge transition-all"
+            className="flex items-center gap-2 px-6 py-2.5 bg-raise-2 hover:bg-line text-chalk rounded-control text-sm font-bold border border-line hover:border-edge transition-all"
           >
             <Plus className="w-4 h-4" />
             New Template
@@ -344,7 +344,7 @@ const AdminPromptEditor = ({ db }) => {
                         <button
                           onClick={handleCancelEdit}
                           disabled={saving}
-                          className="flex-1 py-3 bg-raise-2 text-chalk rounded-control text-sm font-medium hover:bg-raise-2 transition-colors border border-line"
+                          className="flex-1 py-3 bg-raise-2 text-chalk rounded-control text-sm font-medium hover:bg-line transition-colors border border-line"
                         >
                           Cancel
                         </button>

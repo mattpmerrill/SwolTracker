@@ -98,7 +98,7 @@ const AdminDashboard = ({ db }) => {
         <p className="text-stop mb-6">{error}</p>
         <button
           onClick={loadStats}
-          className="px-6 py-2.5 bg-raise-2 text-stop rounded-control hover:bg-raise-2 transition-all font-medium"
+          className="px-6 py-2.5 bg-raise-2 text-stop rounded-control hover:bg-line transition-all font-medium"
         >
           Try Again
         </button>
@@ -136,7 +136,7 @@ const AdminDashboard = ({ db }) => {
         </div>
         <button
           onClick={loadStats}
-          className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-ash hover:text-chalk bg-raise-2 hover:bg-raise-2 rounded-control transition-all border border-line hover:border-line"
+          className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-control transition-all border border-line hover:border-line"
         >
           <RefreshCw className="w-4 h-4" />
           Refresh
