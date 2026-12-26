@@ -6,7 +6,7 @@
 const REPS_VISIBLE_MAX = 16;
 
 /** A reps string is free text from a program or a model, so cap what a row shows. */
-export function clipReps(reps) {
+function clipReps(reps) {
   const text = reps == null ? '' : String(reps);
   return text.length > REPS_VISIBLE_MAX ? `${text.slice(0, REPS_VISIBLE_MAX - 1)}…` : text;
 }
