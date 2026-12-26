@@ -28,7 +28,7 @@ import { needsDiscardConfirm, canClose } from '../lib/programBuilderState'
  * lifter's data as it is now, and clean up when the builder closes. Loaded with the builder's chunk.
  *
  * @param {object} props
- * @param {{ startWeek: number, weekCount?: number, notes?: string, cycle?: object, review?: object }} props.entry
+ * @param {{ startWeek: number, weekCount?: number, notes?: string, cycle?: object, review?: object, firstProgram?: boolean }} props.entry
  * @param {string} props.userId
  * @param {string} props.gymId the gym the program is saved to
  * @param {object} props.profile the lifter's profile row (goals, training days, name)
@@ -160,6 +160,8 @@ export function useProgramBuilder({
 
   return {
     state: current,
+    // Opened for someone with no program yet: the screens use first-program wording.
+    firstProgram: entry.firstProgram === true,
     previousProgram,
     reviewLines,
     startChoice,

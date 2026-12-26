@@ -246,9 +246,11 @@ describe('useProgramBuilder: the goal follows the previous program when the star
     const sent = section('DIRECTION');
     model = scriptedLlm(undefined, { weekCount: 4 });
     await send(first);
-    // Pre-existing: a first program is also sent the BUILD ON line, with the goals of the profile.
+    // A first program is told it is one, with the goals of the profile, and nothing to build on.
     expect(section('DIRECTION')).toBe(sent);
-    expect(sent).toContain('BUILD ON the previous program. Same goal (Strength)');
+    expect(sent).toContain('FIRST PROGRAM.');
+    expect(sent).toContain('Goal: Strength');
+    expect(sent).not.toContain('BUILD ON');
     expect(section('PREVIOUS PROGRAM')).toContain('None.');
   });
 
@@ -258,5 +260,38 @@ describe('useProgramBuilder: the goal follows the previous program when the star
     view.result.current.actions.editBrief({ startWeek: 13 });
     expect(named(view.result.current.previousProgram)).toEqual({ name: 'Your recent training', cycleId: null, weeks: 1 });
     expect(view.result.current.state.brief.goal).toBe('');
+  });
+});
+
+describe('useProgramBuilder: first-program mode', () => {
+  const firstProgramProps = { entry: { startWeek: 3, weekCount: 4, firstProgram: true }, workoutProgram: {}, cycles: [], actualCurrentWeek: 3, todayDayName: 'Monday' };
+
+  it('opens on 4 weeks, with nothing to follow, and says it is a first program', () => {
+    const view = open(firstProgramProps);
+    expect(view.result.current.firstProgram).toBe(true);
+    expect(view.result.current.previousProgram).toBeNull();
+    expect(view.result.current.state.brief).toMatchObject({ weekCount: 4, direction: 'build_on', goal: '' });
+  });
+
+  it('keeps the builder\'s own start rule: this week on a Monday with nothing planned, next week late in the week', () => {
+    expect(open(firstProgramProps).result.current.state.brief.startWeek).toBe(3);
+    expect(open({ ...firstProgramProps, todayDayName: 'Friday' }).result.current.state.brief.startWeek).toBe(4);
+  });
+
+  it('sends the model no BUILD ON text and no previous program, for the outline and for every week', async () => {
+    const view = open(firstProgramProps);
+    model = scriptedLlm(undefined, { weekCount: 4 });
+    await send(view);
+    expect(view.result.current.state.phase).toBe(PHASE.PREVIEW);
+    const prompts = model.calls.map((call) => call.userPrompt);
+    expect(prompts.length).toBeGreaterThanOrEqual(5);
+    for (const prompt of prompts) {
+      expect(prompt).toContain('FIRST PROGRAM.');
+      expect(prompt).not.toContain('BUILD ON');
+    }
+  });
+
+  it('is not first-program mode for any other entry', () => {
+    expect(open().result.current.firstProgram).toBe(false);
   });
 });

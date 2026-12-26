@@ -5,7 +5,6 @@
     "!api/_*.js",
     "public/sw.js",
     "shared/checkin-contract.ts",
-    "mcp/src/server.ts",
     "mcp/src/sdk-adapter.ts"
   ],
   "project": [
@@ -15,5 +14,5 @@
     "shared/**/*.ts",
     "src/**/*.css"
   ],
-  "ignoreDependencies": ["dotenv", "zod-to-json-schema"]
+  "ignoreDependencies": ["zod-to-json-schema"]
 }

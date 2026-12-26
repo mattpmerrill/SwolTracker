@@ -138,35 +138,11 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
   }
 
   // Workout Groups
+  // `roleKnown` is false when the role could not be read (no client, or the RPC failed): the role
+  // then reads as 'independent' for callers that only show a group, but a caller that would act on
+  // "not in a group" (the first-program prompt) must not.
   const getGroupRole = async (userId) => {
-    if (!supabase) {
-      return {
-        role: 'independent',
-        leader_id: null,
-        leader_name: null,
-        leader_avatar: null,
-        leader_avatar_url: null,
-        member_count: 0,
-        group_name: null,
-      }
-    }
-    const { data, error } = await supabase
-      .rpc('get_group_role', { p_user_id: userId })
-
-    if (error) {
-      console.error('Error getting group role:', error.message || error)
-      return {
-        role: 'independent',
-        leader_id: null,
-        leader_name: null,
-        leader_avatar: null,
-        leader_avatar_url: null,
-        member_count: 0,
-        group_name: null,
-      }
-    }
-    const row = Array.isArray(data) ? data[0] : data
-    return row || {
+    const independent = {
       role: 'independent',
       leader_id: null,
       leader_name: null,
@@ -175,6 +151,16 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
       member_count: 0,
       group_name: null,
     }
+    if (!supabase) return { ...independent, roleKnown: false }
+    const { data, error } = await supabase
+      .rpc('get_group_role', { p_user_id: userId })
+
+    if (error) {
+      console.error('Error getting group role:', error.message || error)
+      return { ...independent, roleKnown: false }
+    }
+    const row = Array.isArray(data) ? data[0] : data
+    return { ...(row || independent), roleKnown: true }
   }
 
   const getGroupMembers = async (leaderId) => {

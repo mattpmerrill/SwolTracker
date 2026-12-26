@@ -1,27 +1,24 @@
-import { Dumbbell, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Dumbbell, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { useSimpleOnboarding } from '../../hooks/useSimpleOnboarding';
 import { SCREEN_ORDER } from './validation';
 import BasicsStep from './steps/BasicsStep';
 import TrainingStep from './steps/TrainingStep';
 import EquipmentStep from './steps/EquipmentStep';
 import DatesStep from './steps/DatesStep';
-import GeneratingStep from './steps/GeneratingStep';
 
 const STEP_COMPONENTS = {
   basics: BasicsStep,
   training: TrainingStep,
   equipment: EquipmentStep,
   dates: DatesStep,
-  generating: GeneratingStep,
 };
 
-export default function SimpleOnboarding({ user, onComplete, onGenerateWorkout }) {
-  const onboarding = useSimpleOnboarding({ user, onComplete, onGenerateWorkout });
-  const { screen, screenIndex, totalScreens, canProceed, handleNext, handleBack } = onboarding;
+export default function SimpleOnboarding({ user, onComplete, onSaveProfile }) {
+  const onboarding = useSimpleOnboarding({ user, onComplete, onSaveProfile });
+  const { screen, screenIndex, totalScreens, canProceed, handleNext, handleBack, saving, saveError } = onboarding;
 
   const StepComponent = STEP_COMPONENTS[screen];
   const progress = ((screenIndex + 1) / (totalScreens + 1)) * 100;
-  const showNav = screen !== 'generating';
   const isLastForm = screen === 'dates';
 
   return (
@@ -45,11 +42,9 @@ export default function SimpleOnboarding({ user, onComplete, onGenerateWorkout }
           </div>
           <span className="font-bold text-lg tracking-tight">SwolTracker</span>
         </div>
-        {screen !== 'generating' && (
-          <div className="text-sm font-medium text-zinc-500 bg-zinc-900/50 px-4 py-2 rounded-full backdrop-blur-sm border border-zinc-800">
-            Step {Math.min(screenIndex + 1, SCREEN_ORDER.length)} of {SCREEN_ORDER.length}
-          </div>
-        )}
+        <div className="text-sm font-medium text-zinc-500 bg-zinc-900/50 px-4 py-2 rounded-full backdrop-blur-sm border border-zinc-800">
+          Step {Math.min(screenIndex + 1, SCREEN_ORDER.length)} of {SCREEN_ORDER.length}
+        </div>
       </div>
 
       <div className="flex-1 flex items-center justify-center p-6 relative z-10 my-8">
@@ -61,33 +56,43 @@ export default function SimpleOnboarding({ user, onComplete, onGenerateWorkout }
               <div className="flex-1">
                 {StepComponent && <StepComponent onboarding={onboarding} />}
               </div>
-              {showNav && (
-                <div className="flex justify-between w-full mt-12">
-                  <button
-                    onClick={handleBack}
-                    className={`flex items-center gap-2 px-6 py-4 rounded-2xl font-semibold transition-all ${
-                      screenIndex === 0
-                        ? 'opacity-0 pointer-events-none'
-                        : 'bg-zinc-900/50 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 hover:border-zinc-700'
-                    }`}
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                    <span className="text-lg">Back</span>
-                  </button>
-                  <button
-                    onClick={handleNext}
-                    disabled={!canProceed()}
-                    className={`flex items-center gap-3 px-10 py-4 rounded-2xl font-bold text-lg transition-all shadow-xl ${
-                      canProceed()
-                        ? 'bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 text-white shadow-orange-500/20 hover:shadow-orange-500/40'
-                        : 'bg-zinc-800 text-zinc-600 cursor-not-allowed border border-zinc-800'
-                    }`}
-                  >
-                    {isLastForm ? 'Generate plan' : 'Continue'}
-                    <ChevronRight className="w-6 h-6" />
-                  </button>
-                </div>
+              {saveError && (
+                <p role="alert" className="mt-8 rounded-2xl border border-red-500/40 bg-red-500/10 px-5 py-4 text-base text-red-200">
+                  {saveError}
+                </p>
               )}
+              <div className={`flex justify-between w-full ${saveError ? 'mt-4' : 'mt-12'}`}>
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  disabled={saving}
+                  aria-hidden={screenIndex === 0 ? 'true' : undefined}
+                  tabIndex={screenIndex === 0 ? -1 : undefined}
+                  className={`flex items-center gap-2 px-6 py-4 rounded-2xl font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-50 ${
+                    screenIndex === 0
+                      ? 'opacity-0 pointer-events-none'
+                      : 'bg-zinc-900/50 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 hover:border-zinc-700'
+                  }`}
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                  <span className="text-lg">Back</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  disabled={!canProceed() || saving}
+                  className={`flex items-center gap-3 px-10 py-4 rounded-2xl font-bold text-lg transition-all shadow-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 ${
+                    canProceed() && !saving
+                      ? 'bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 text-white shadow-orange-500/20 hover:shadow-orange-500/40'
+                      : 'bg-zinc-800 text-zinc-600 cursor-not-allowed border border-zinc-800'
+                  }`}
+                >
+                  {saving ? 'Saving...' : isLastForm ? 'Save and continue' : 'Continue'}
+                  {saving
+                    ? <Loader2 aria-hidden="true" className="w-6 h-6 motion-safe:animate-spin" />
+                    : <ChevronRight aria-hidden="true" className="w-6 h-6" />}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -39,7 +39,7 @@ export default function BuddySearch({
           type="text"
           value={searchTerm}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search by name or email..."
+          placeholder="Search by name or full email address..."
           className="w-full bg-zinc-950 border border-zinc-800 rounded-xl py-3 px-10 focus:outline-none focus:border-blue-500 transition-colors"
         />
         <Users className="w-5 h-5 text-zinc-500 absolute left-3 top-3.5" />

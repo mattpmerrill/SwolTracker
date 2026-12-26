@@ -38,30 +38,9 @@ export function createAppSettingsRepo(supabase) {
     return data || []
   }
 
-  const logApiUsage = async (userId, requestType, model, promptTokens, completionTokens, success = true, errorMessage = null) => {
-    if (!supabase) return null
-    const { data, error } = await supabase
-      .rpc('log_api_usage', {
-        p_user_id: userId,
-        p_request_type: requestType,
-        p_model: model,
-        p_prompt_tokens: promptTokens,
-        p_completion_tokens: completionTokens,
-        p_success: success,
-        p_error_message: errorMessage
-      })
-
-    if (error) {
-      console.error('Error logging API usage:', error)
-      return null
-    }
-    return data
-  }
-
   return {
     getLlmProvider,
     saveAppSetting,
     getAllAppSettings,
-    logApiUsage,
   }
 }
