@@ -3,7 +3,6 @@ import {
   checkinRequestSchema,
   cleanText,
   computeCheckinWindow,
-  computeSchedule,
   costFor,
   endOfLocalDay,
   findSlideTarget,
@@ -17,12 +16,11 @@ import {
   seriousRecap,
   wasDayMissed,
   weekReviewSchema,
-  workerRequestSchema,
+  draftInputSchema,
 } from './_checkin-core.js';
 
 const UID = '3f2b7a52-5d0a-4f3e-9c11-0a6f6a0e8a11';
 const CID = '5b8e6f3a-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
-const envelope = { userId: UID, instigation: 'schedule', workflowId: `coach-${UID}`, runId: 'run-1', attempt: 1 };
 
 describe('checkinRequestSchema', () => {
   it('accepts each action', () => {
@@ -61,114 +59,35 @@ describe('checkinRequestSchema', () => {
   });
 });
 
-describe('workerRequestSchema', () => {
+describe('draftInputSchema', () => {
   const review = {
     reviewWeek: 3, scheduledDays: ['Monday'], completedDays: ['Monday'], missedDays: [],
     sessions: [], notes: [], recommendations: [],
   };
+  const input = { reviewWeek: 3, targetWeek: 4, anchor: '2026-03-09T00:00:00.000Z', review };
 
-  it('accepts each op', () => {
+  it('accepts a review of the week that ended and the week after it', () => {
+    const result = draftInputSchema.safeParse(input);
+    expect(result.success, result.error?.message).toBe(true);
+  });
+
+  it('rejects incomplete or inconsistent input', () => {
     for (const body of [
-      { ...envelope, op: 'schedule' },
-      { ...envelope, op: 'review', scheduledFor: '2026-03-09T00:00:00.000Z' },
-      { ...envelope, op: 'draft', reviewWeek: 3, targetWeek: 4, anchor: '2026-03-09T00:00:00.000Z', review },
-      { ...envelope, op: 'notify', kind: 'ready', checkinId: CID },
-      { ...envelope, op: 'notify', kind: 'missed', offerId: CID },
-      { ...envelope, op: 'apply', checkinId: CID, acceptIds: ['c1'] },
-      { ...envelope, op: 'expire', checkinId: CID },
-      { ...envelope, op: 'expire', offerId: CID },
-      { ...envelope, op: 'missed_check' },
-      { ...envelope, op: 'missed_check', week: 3, day: 'Tuesday' },
-      { ...envelope, op: 'missed_apply', offerId: CID, accept: true },
+      {},
+      { ...input, targetWeek: 5 },
+      { ...input, targetWeek: 3 },
+      { ...input, anchor: 'tomorrow' },
+      { ...input, review: undefined },
+      { ...input, reviewWeek: 0, targetWeek: 1 },
     ]) {
-      const result = workerRequestSchema.safeParse(body);
-      expect(result.success, `${body.op}: ${result.error?.message}`).toBe(true);
+      expect(draftInputSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
     }
   });
 
-  it('rejects incomplete or inconsistent requests', () => {
-    for (const body of [
-      { ...envelope, op: 'unknown' },
-      { ...envelope, op: 'review' },
-      { ...envelope, op: 'review', scheduledFor: 'sunday evening' },
-      { ...envelope, op: 'apply', acceptIds: [] },
-      { ...envelope, op: 'apply', checkinId: CID, acceptIds: ['x'] },
-      { ...envelope, op: 'draft', reviewWeek: 3, targetWeek: 5, anchor: '2026-03-09T00:00:00.000Z', review },
-      { ...envelope, op: 'draft', reviewWeek: 3, targetWeek: 4, anchor: 'tomorrow', review },
-      { ...envelope, op: 'notify', kind: 'ready' },
-      { ...envelope, op: 'notify', kind: 'missed', checkinId: CID },
-      { ...envelope, op: 'expire' },
-      { ...envelope, op: 'expire', checkinId: CID, offerId: CID },
-      { ...envelope, op: 'missed_check', week: 3 },
-      { ...envelope, op: 'missed_apply', offerId: CID },
-      { ...envelope, op: 'schedule', userId: 'nope' },
-      { ...envelope, op: 'schedule', attempt: 0 },
-      { ...envelope, op: 'schedule', instigation: 'cron' },
-    ]) {
-      expect(workerRequestSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
-    }
-  });
-
-  it('bounds the review the worker hands back', () => {
+  it('bounds the review before it can reach a prompt', () => {
     const huge = { ...review, notes: [{ day: 'Monday', label: null, text: 'x'.repeat(601) }] };
     expect(weekReviewSchema.safeParse(huge).success).toBe(false);
-  });
-});
-
-describe('computeSchedule', () => {
-  const at = (iso, timeZone) => computeSchedule({ timeZone, now: new Date(iso) });
-
-  it('finds the next Sunday 18:00 and next 09:00 in Denver across the spring-forward', () => {
-    // Sat Mar 7 12:00 MST. Sunday Mar 8 is the day the clocks jump (2 AM), so Sunday is MDT.
-    const s = at('2026-03-07T19:00:00Z', 'America/Denver');
-    expect(s).toEqual({
-      timeZone: 'America/Denver',
-      nextDailyAt: '2026-03-08T15:00:00.000Z', // 09:00 MDT
-      nextCheckinAt: '2026-03-09T00:00:00.000Z', // 18:00 MDT
-    });
-  });
-
-  it('handles the fall-back day', () => {
-    // Sat Oct 31 14:00 MDT. Sunday Nov 1 is MST again.
-    const s = at('2026-10-31T20:00:00Z', 'America/Denver');
-    expect(s.nextDailyAt).toBe('2026-11-01T16:00:00.000Z'); // 09:00 MST
-    expect(s.nextCheckinAt).toBe('2026-11-02T01:00:00.000Z'); // 18:00 MST
-  });
-
-  it('is correct east of UTC, where local Sunday starts on a UTC Saturday', () => {
-    const s = at('2026-01-10T00:00:00Z', 'Pacific/Auckland'); // Sat 13:00 NZDT
-    expect(s.nextDailyAt).toBe('2026-01-10T20:00:00.000Z'); // Sun 09:00 NZDT
-    expect(s.nextCheckinAt).toBe('2026-01-11T05:00:00.000Z'); // Sun 18:00 NZDT
-  });
-
-  it('handles half-hour offsets and British summer time', () => {
-    const india = at('2026-01-10T00:00:00Z', 'Asia/Kolkata'); // Sat 05:30
-    expect(india.nextDailyAt).toBe('2026-01-10T03:30:00.000Z');
-    expect(india.nextCheckinAt).toBe('2026-01-11T12:30:00.000Z');
-
-    const london = at('2026-06-06T12:00:00Z', 'Europe/London'); // Sat 13:00 BST
-    expect(london.nextDailyAt).toBe('2026-06-07T08:00:00.000Z');
-    expect(london.nextCheckinAt).toBe('2026-06-07T17:00:00.000Z');
-  });
-
-  it('is strictly after now: the instant itself counts as passed', () => {
-    expect(at('2026-01-11T17:59:59Z', 'Europe/London').nextCheckinAt).toBe('2026-01-11T18:00:00.000Z');
-    expect(at('2026-01-11T18:00:00Z', 'Europe/London').nextCheckinAt).toBe('2026-01-18T18:00:00.000Z');
-    expect(at('2026-01-12T09:00:00Z', 'Europe/London').nextDailyAt).toBe('2026-01-13T09:00:00.000Z');
-    expect(at('2026-01-12T08:59:59Z', 'Europe/London').nextDailyAt).toBe('2026-01-12T09:00:00.000Z');
-  });
-
-  it('uses a UTC server clock correctly: Sunday evening Denver is still Sunday', () => {
-    // 2026-01-12T01:00Z is Sunday Jan 11 18:00 MST. The next check-in is a week out, not today.
-    const s = at('2026-01-12T01:00:00Z', 'America/Denver');
-    expect(s.nextCheckinAt).toBe('2026-01-19T01:00:00.000Z');
-  });
-
-  it('falls back to Denver for a missing or invalid zone', () => {
-    const denver = at('2026-01-10T00:00:00Z', 'America/Denver');
-    expect(at('2026-01-10T00:00:00Z', null)).toEqual(denver);
-    expect(at('2026-01-10T00:00:00Z', 'Not/AZone')).toEqual(denver);
-    expect(at('2026-01-10T00:00:00Z', ' America/Denver')).toEqual(denver);
+    expect(draftInputSchema.safeParse({ ...input, review: huge }).success).toBe(false);
   });
 });
 
@@ -183,6 +102,33 @@ describe('computeCheckinWindow', () => {
       .toEqual({ reminderAt: '2026-11-02T14:00:00.000Z', expiresAt: '2026-11-03T06:59:59.000Z' });
     expect(computeCheckinWindow({ timeZone: 'Pacific/Auckland', anchor: new Date('2026-01-11T05:00:00Z') }))
       .toEqual({ reminderAt: '2026-01-11T18:00:00.000Z', expiresAt: '2026-01-12T10:59:59.000Z' });
+  });
+
+  it('handles half-hour offsets and British summer time', () => {
+    expect(computeCheckinWindow({ timeZone: 'Asia/Kolkata', anchor: new Date('2026-01-11T12:30:00Z') })) // Sun 18:00 IST
+      .toEqual({ reminderAt: '2026-01-12T01:30:00.000Z', expiresAt: '2026-01-12T18:29:59.000Z' });
+    expect(computeCheckinWindow({ timeZone: 'Europe/London', anchor: new Date('2026-06-07T17:00:00Z') })) // Sun 18:00 BST
+      .toEqual({ reminderAt: '2026-06-08T06:00:00.000Z', expiresAt: '2026-06-08T22:59:59.000Z' });
+  });
+
+  it('is right on the day the clocks change east of UTC', () => {
+    // Auckland leaves summer time on Sunday 5 April 2026 (03:00 to 02:00), so Monday is NZST (+12).
+    expect(computeCheckinWindow({ timeZone: 'Pacific/Auckland', anchor: new Date('2026-04-05T06:00:00Z') })) // Sun 18:00 NZST
+      .toEqual({ reminderAt: '2026-04-05T19:00:00.000Z', expiresAt: '2026-04-06T11:59:59.000Z' });
+  });
+
+  it('reads a UTC anchor in the user zone: Sunday evening Denver is still Sunday', () => {
+    // 2026-01-12T01:00Z is Sunday Jan 11 18:00 MST. The window is the Monday after, not a week out.
+    expect(computeCheckinWindow({ timeZone: 'America/Denver', anchor: new Date('2026-01-12T01:00:00Z') }))
+      .toEqual({ reminderAt: '2026-01-12T14:00:00.000Z', expiresAt: '2026-01-13T06:59:59.000Z' });
+  });
+
+  it('falls back to Denver for a missing or invalid zone', () => {
+    const anchor = new Date('2026-01-12T01:00:00Z');
+    const denver = computeCheckinWindow({ timeZone: 'America/Denver', anchor });
+    expect(computeCheckinWindow({ timeZone: null, anchor })).toEqual(denver);
+    expect(computeCheckinWindow({ timeZone: 'Not/AZone', anchor })).toEqual(denver);
+    expect(computeCheckinWindow({ timeZone: ' America/Denver', anchor })).toEqual(denver);
   });
 
   it('keeps the same Monday when the run wakes late on Monday', () => {

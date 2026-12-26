@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PROGRAM_DAYS } from '../../shared/checkin-contract'
+import { PROGRAM_DAYS } from '../../shared/program-days'
 import {
   BLOCK_ID_RE,
   BLOCK_NOTES_MAX,

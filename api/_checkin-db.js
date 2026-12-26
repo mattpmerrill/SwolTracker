@@ -1,6 +1,6 @@
-// Database helpers shared by /api/checkin (status, settings) and /api/checkin-worker. All of them
-// take a service-role Supabase client plus a kit bound to the verified user id, and scope every
-// query by that id. The pure rules are in api/_checkin-core.js.
+// Database helpers shared by /api/checkin (status, settings), the check-in operations
+// (api/_checkin-ops.js) and Chad's metering (api/chad.js). All of them take a service-role Supabase
+// client and a verified user id, and scope every query by that id. The pure rules are in api/_checkin-core.js.
 
 import { resolveUserClock } from '../mcp/dist/mcp/src/user-clock.js';
 import { isCheckinShelved, parsePrices } from './_checkin-core.js';
@@ -24,7 +24,7 @@ export function must(result, what) {
 /**
  * The gym whose program the user can edit, found the way the kit's getMyGyms does (oldest membership
  * first, gym_id as the tie-break) but with every read checked. The kit's own resolvers swallow a
- * database error and answer "no gym", which would stop a user's workflow for good on a blip; here a
+ * database error and answer "no gym", which would turn a blip into a permanent "not eligible"; here a
  * failed read throws (a retryable 503) instead.
  *   leader: the user follows a group leader's program, which they cannot edit.
  *   gymId:  the gym they own (or lead), or null.
@@ -70,7 +70,7 @@ export async function loadEligibility(supabase, userId) {
     'Reading check-in settings',
   );
   const enabled = settings?.weekly_checkin === true;
-  // Shelved means rolled out to nobody: the worker's schedule op then tells any workflow to stop.
+  // Shelved means rolled out to nobody: every user-facing check-in action then refuses.
   if (isCheckinShelved()) return { enabled, reason: 'rollout', gymId: null };
 
   const rollout = must(await supabase.rpc('get_app_setting', { p_key: 'chad_checkin_rollout' }), 'Reading rollout');
@@ -131,18 +131,18 @@ export async function recordEvent(supabase, ctx, event, fields = {}) {
 }
 
 /**
- * recordEvent, but only once per (run, instigation, event, key). The key is a few metadata fields
- * that name the unit of work (kind, week, day), so an activity retry after a lost response does not
- * count a second run.
+ * recordEvent, but only once per (user, workflow and run when the context has them, instigation,
+ * event, key). The key is a few metadata fields that name the unit of work (kind, week, day), so a
+ * retry after a lost response does not count a second run. Without a workflow and run (every call
+ * since ADR-008) the key alone names the unit, so the dedupe is per user, week and day.
  */
 export async function recordEventOnce(supabase, ctx, event, fields, key) {
   try {
-    const { data, error } = await supabase
-      .from('chad_events')
-      .select('id')
-      .eq('user_id', ctx.userId)
-      .eq('workflow_id', ctx.workflowId)
-      .eq('run_id', ctx.runId)
+    let query = supabase.from('chad_events').select('id').eq('user_id', ctx.userId);
+    // eq(column, null) matches the text "null", not a null column, so a missing id needs is().
+    query = ctx.workflowId == null ? query.is('workflow_id', null) : query.eq('workflow_id', ctx.workflowId);
+    query = ctx.runId == null ? query.is('run_id', null) : query.eq('run_id', ctx.runId);
+    const { data, error } = await query
       .eq('instigation', ctx.instigation)
       .eq('event', event)
       .contains('metadata', key)
@@ -155,7 +155,7 @@ export async function recordEventOnce(supabase, ctx, event, fields, key) {
   return true;
 }
 
-/** What crosses into Temporal: no proposed days, only what the workflow needs to schedule. */
+/** A check-in without its proposed days: what a caller needs to schedule a reminder or an expiry. */
 export function checkinHandle(row) {
   return {
     id: row.id,

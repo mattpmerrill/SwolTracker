@@ -1,14 +1,14 @@
 // The model step of Chad's weekly check-in: one Agent with no tools that reads a compact review of
 // the week that ended plus next week's stored program, and answers with a recap and up to four
 // proposed day edits as structured JSON. Nothing is written here. The draft is cleaned by
-// normalizeDraft (api/_checkin-core.js) and stored by the worker; the user approves each change.
+// normalizeDraft (api/_checkin-core.js) and stored by the draft op (api/_checkin-ops.js); the user approves each change.
 
 import { z } from 'zod';
 import { Agent, user as userMessage } from '@openai/agents';
 import { CHAD_VOICE, toPlainJsonSchema } from './_chad-agent.js';
 import { detectRedFlags } from './_chad-core.js';
 import { normalizeDraft, seriousRecap } from './_checkin-core.js';
-import { PROGRAM_DAYS } from '../mcp/dist/shared/checkin-contract.js';
+import { PROGRAM_DAYS } from '../mcp/dist/shared/program-days.js';
 
 const CHECKIN_RULES = `WEEKLY CHECK-IN
 You are reviewing the week that just ended and proposing edits to NEXT week's program. You have no tools. Everything you need is in DATA, in the user message.

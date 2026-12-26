@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PROGRAM_DAYS } from '../../shared/checkin-contract'
+import { PROGRAM_DAYS } from '../../shared/program-days'
 import { exerciseIdentityKey } from '../../shared/exercises'
 import { collectProgramExercises } from '../../shared/program-variety'
 import { FIELD_LIMITS, parseJsonObject, restDay } from './programSchema'

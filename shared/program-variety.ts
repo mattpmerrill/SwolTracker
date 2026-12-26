@@ -1,4 +1,4 @@
-import { PROGRAM_DAYS } from "./checkin-contract.js";
+import { PROGRAM_DAYS } from "./program-days.js";
 import { exerciseIdentityKey } from "./exercises.js";
 
 /**
