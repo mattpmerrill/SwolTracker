@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Send, Loader2, RotateCcw } from 'lucide-react';
+import { Send, Loader2, RotateCcw, ChevronRight } from 'lucide-react';
 import Button from '../ui/Button';
 import IconButton from '../ui/IconButton';
 import { FIELD, FOCUS_RING } from '../ui/styles';
@@ -62,7 +62,7 @@ export default function ChadPanel({ messages, pending, loading, onClose, onSend,
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={pending ? 'Apply or skip the change above first' : 'Ask Chad'}
+            placeholder={pending ? 'Answer the change above first' : 'Ask Chad'}
             maxLength={2000}
             disabled={inputDisabled}
             aria-label="Message Chad"
@@ -85,9 +85,10 @@ export default function ChadPanel({ messages, pending, loading, onClose, onSend,
                   key={starter}
                   type="button"
                   onClick={() => submit(starter)}
-                  className={`w-full min-h-14 text-left text-base text-chalk border-b border-line hover:bg-raise-2 transition-colors ${FOCUS_RING}`}
+                  className={`w-full min-h-14 flex items-center justify-between gap-3 text-left text-base text-chalk border-b border-line hover:bg-raise-2 transition-colors ${FOCUS_RING}`}
                 >
                   {starter}
+                  <ChevronRight aria-hidden="true" className="w-5 h-5 shrink-0 text-ash" />
                 </button>
               ))}
             </div>

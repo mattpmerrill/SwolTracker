@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { describeNoteDay, describeNoteTime, parseNote, splitBold } from './noteText';
+import { describeNoteDay, describeNoteTime, parseNote, previewNote, splitBold } from './noteText';
 
 describe('parseNote', () => {
   it('keeps paragraphs, single line breaks and simple lists', () => {
@@ -19,6 +19,13 @@ describe('parseNote', () => {
 
   it('does not take a bold line or a number for a list', () => {
     expect(parseNote('**Note**\n185 lb felt fine')).toEqual([{ type: 'paragraph', lines: ['**Note**', '185 lb felt fine'] }]);
+  });
+});
+
+describe('previewNote', () => {
+  it('drops the marks and cuts at a word', () => {
+    expect(previewNote('## Week\n- **Bench** up')).toBe('Week: Bench up');
+    expect(previewNote('alpha bravo charlie', 13)).toBe('alpha bravo...');
   });
 });
 

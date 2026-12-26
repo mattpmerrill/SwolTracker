@@ -8,40 +8,40 @@ const PROVIDERS = [
     id: 'openai',
     name: 'OpenAI',
     icon: Sparkles,
-    color: 'from-emerald-500 to-teal-600',
-    bgColor: 'bg-emerald-500/10',
-    borderColor: 'border-emerald-500/20',
-    textColor: 'text-emerald-400',
+    color: 'bg-raise-2 text-chalk',
+    bgColor: 'bg-raise-2',
+    borderColor: 'border-line',
+    textColor: 'text-chalk',
     models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo']
   },
   {
     id: 'claude',
     name: 'Claude (Anthropic)',
     icon: Bot,
-    color: 'from-orange-500 to-amber-600',
-    bgColor: 'bg-orange-500/10',
-    borderColor: 'border-orange-500/20',
-    textColor: 'text-orange-400',
+    color: 'bg-raise-2 text-chalk',
+    bgColor: 'bg-raise-2',
+    borderColor: 'border-line',
+    textColor: 'text-chalk',
     models: ['claude-3-5-sonnet-latest', 'claude-3-haiku-20240307', 'claude-3-opus-latest']
   },
   {
     id: 'gemini',
     name: 'Gemini (Google)',
     icon: Zap,
-    color: 'from-blue-500 to-indigo-600',
-    bgColor: 'bg-blue-500/10',
-    borderColor: 'border-blue-500/20',
-    textColor: 'text-blue-400',
+    color: 'bg-raise-2 text-chalk',
+    bgColor: 'bg-raise-2',
+    borderColor: 'border-line',
+    textColor: 'text-chalk',
     models: ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-pro']
   },
   {
     id: 'openrouter',
     name: 'OpenRouter',
     icon: Globe,
-    color: 'from-purple-500 to-violet-600',
-    bgColor: 'bg-purple-500/10',
-    borderColor: 'border-purple-500/20',
-    textColor: 'text-purple-400',
+    color: 'bg-raise-2 text-chalk',
+    bgColor: 'bg-raise-2',
+    borderColor: 'border-line',
+    textColor: 'text-chalk',
     models: ['openrouter/auto', 'openrouter/anthropic/claude-3-haiku', 'openrouter/anthropic/claude-3-sonnet', 'openrouter/google/gemini-2.0-flash-exp', 'openrouter/meta-llama/llama-3-8b-instruct']
   }
 ];
@@ -200,7 +200,7 @@ const AdminApiSettings = ({ db }) => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-green-500" />
+        <Loader2 className="w-8 h-8 motion-safe:animate-spin text-chalk" />
       </div>
     );
   }
@@ -210,32 +210,32 @@ const AdminApiSettings = ({ db }) => {
   return (
     <div className="space-y-8 max-w-4xl mx-auto">
       <div>
-        <h2 className="text-2xl font-bold bg-gradient-to-r from-purple-400 to-indigo-400 bg-clip-text text-transparent mb-2">LLM Provider Settings</h2>
-        <p className="text-zinc-500">
+        <h2 className="type-title text-2xl text-chalk mb-2">LLM Provider Settings</h2>
+        <p className="text-ash">
           Choose your AI provider and model for workout generation.
         </p>
       </div>
 
       {/* Message */}
       {message && (
-        <div className={`p-4 rounded-xl flex items-center gap-3 backdrop-blur-md border animate-in slide-in-from-top-2 duration-300 ${message.type === 'success'
-          ? 'bg-emerald-500/10 border-emerald-500/20 shadow-lg shadow-emerald-500/10'
-          : 'bg-red-500/10 border-red-500/20 shadow-lg shadow-red-500/10'
+        <div className={`p-4 rounded-control flex items-center gap-3 border animate-in slide-in-from-top-2 duration-300 ${message.type === 'success'
+          ? 'bg-raise-2 border-line '
+          : 'bg-raise-2 border-stop '
           }`}>
           {message.type === 'success' ? (
-            <CheckCircle className="w-5 h-5 text-emerald-500" />
+            <CheckCircle className="w-5 h-5 text-chalk" />
           ) : (
-            <AlertCircle className="w-5 h-5 text-red-500" />
+            <AlertCircle className="w-5 h-5 text-stop" />
           )}
-          <span className={message.type === 'success' ? 'text-emerald-400' : 'text-red-400 font-medium'}>
+          <span className={message.type === 'success' ? 'text-chalk' : 'text-stop font-medium'}>
             {message.text}
           </span>
         </div>
       )}
 
       {/* Provider Selection */}
-      <div className="bg-zinc-900/50 backdrop-blur-xl rounded-2xl p-8 border border-white/5 shadow-xl shadow-black/20">
-        <h3 className="font-semibold text-white mb-6">Select AI Provider</h3>
+      <div className="bg-raise rounded-control p-8 border border-line">
+        <h3 className="font-semibold text-chalk mb-6">Select AI Provider</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {PROVIDERS.map(provider => {
             const Icon = provider.icon;
@@ -246,10 +246,10 @@ const AdminApiSettings = ({ db }) => {
                 key={provider.id}
                 onClick={() => handleSelectProvider(provider.id)}
                 disabled={saving}
-                className={`relative p-5 rounded-xl border-2 transition-all duration-300 text-left group
+                className={`relative p-5 rounded-control border-2 transition-all duration-300 text-left group
                   ${isSelected
-                    ? `${provider.bgColor} ${provider.borderColor} shadow-lg`
-                    : 'bg-zinc-950/50 border-white/5 hover:border-white/10 hover:bg-zinc-800/50'
+                    ? `${provider.bgColor} ${provider.borderColor} `
+                    : 'bg-ground border-line hover:border-line hover:bg-raise-2'
                   }
                   disabled:opacity-50 disabled:cursor-not-allowed
                 `}
@@ -259,10 +259,10 @@ const AdminApiSettings = ({ db }) => {
                     <CheckCircle className={`w-5 h-5 ${provider.textColor}`} />
                   </div>
                 )}
-                <div className={`p-3 rounded-xl bg-gradient-to-br ${provider.color} w-fit mb-3 shadow-lg`}>
-                  <Icon className="w-6 h-6 text-white" />
+                <div className={`p-3 rounded-control ${provider.color} w-fit mb-3`}>
+                  <Icon className="w-6 h-6 text-chalk" />
                 </div>
-                <h4 className={`font-semibold mb-1 ${isSelected ? 'text-white' : 'text-zinc-300 group-hover:text-white'}`}>
+                <h4 className={`font-semibold mb-1 ${isSelected ? 'text-chalk' : 'text-chalk group-hover:text-chalk'}`}>
                   {provider.name}
                 </h4>
               </button>
@@ -272,20 +272,20 @@ const AdminApiSettings = ({ db }) => {
       </div>
 
       {/* Provider keys are server environment variables, not settings */}
-      <p className="text-sm text-zinc-500 px-1">
+      <p className="text-sm text-ash px-1">
         Provider API keys are set as server environment variables, not here.
       </p>
 
       {/* OpenRouter Model Selector — only shown when OpenRouter is selected */}
       {selectedProvider === 'openrouter' && (
-        <div className="bg-zinc-900/50 backdrop-blur-xl rounded-2xl p-8 border border-purple-500/20 shadow-xl shadow-black/20">
+        <div className="bg-raise rounded-control p-8 border border-line">
           <div className="flex items-center gap-4 mb-6">
-            <div className="p-3 bg-gradient-to-br from-purple-500 to-violet-600 rounded-xl shadow-lg">
-              <Globe className="w-6 h-6 text-white" />
+            <div className="p-3 bg-raise-2 rounded-control">
+              <Globe className="w-6 h-6 text-chalk" />
             </div>
             <div>
-              <h3 className="text-lg font-semibold text-white">OpenRouter Model</h3>
-              <p className="text-sm text-zinc-400">Choose which model powers workout generation</p>
+              <h3 className="text-lg font-semibold text-chalk">OpenRouter Model</h3>
+              <p className="text-sm text-ash">Choose which model powers workout generation</p>
             </div>
           </div>
 
@@ -295,36 +295,36 @@ const AdminApiSettings = ({ db }) => {
                 key={model}
                 onClick={() => handleSaveOpenRouterModel(model)}
                 disabled={savingModel}
-                className={`w-full text-left p-4 rounded-xl border-2 transition-all duration-200 flex items-center justify-between
+                className={`w-full text-left p-4 rounded-control border-2 transition-all duration-200 flex items-center justify-between
                   ${openrouterModel === model
-                    ? 'border-purple-500 bg-purple-500/10'
-                    : 'border-white/5 bg-zinc-950/50 hover:border-purple-500/30'
+                    ? 'border-chalk bg-raise-2'
+                    : 'border-line bg-ground hover:border-line'
                   }
                   disabled:opacity-50 disabled:cursor-not-allowed
-                `}
+`}
               >
                 <div>
-                  <span className="text-sm font-medium text-white">{model}</span>
+                  <span className="text-sm font-medium text-chalk">{model}</span>
                   {model === 'openrouter/auto' && (
-                    <span className="ml-2 text-xs text-zinc-500">(OpenRouter picks best available)</span>
+                    <span className="ml-2 text-xs text-ash">(OpenRouter picks best available)</span>
                   )}
                 </div>
                 {openrouterModel === model && (
-                  <CheckCircle className="w-5 h-5 text-purple-400" />
+                  <CheckCircle className="w-5 h-5 text-chalk" />
                 )}
               </button>
             ))}
 
             {/* Custom model input */}
-            <div className="pt-4 border-t border-white/5">
-              <p className="text-xs text-zinc-500 mb-3">
+            <div className="pt-4 border-t border-line">
+              <p className="text-xs text-ash mb-3">
                 Want a specific model? Enter any OpenRouter model ID directly.
               </p>
               <div className="flex gap-3">
                 <input
                   type="text"
                   placeholder="e.g. openrouter/mistralai/mistral-7b-instruct"
-                  className="flex-1 px-4 py-3 bg-zinc-950/50 rounded-xl border border-white/5 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500/50 transition-all text-sm text-white placeholder:text-zinc-600"
+                  className="flex-1 px-4 py-3 bg-ground rounded-control border border-line focus:outline-none focus:ring-2 focus:ring-chalk focus:border-edge transition-all text-sm text-chalk placeholder:text-ash"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && e.target.value.trim()) {
                       handleSaveOpenRouterModel(e.target.value.trim());
@@ -339,15 +339,15 @@ const AdminApiSettings = ({ db }) => {
                     }
                   }}
                   disabled={savingModel}
-                  className="px-5 py-3 bg-gradient-to-r from-purple-500 to-violet-600 text-white rounded-xl text-sm font-semibold hover:shadow-lg hover:shadow-purple-500/20 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center gap-2"
+                  className="px-5 py-3 bg-chalk text-ground rounded-control text-sm font-semibold transition-all disabled:opacity-50 flex items-center gap-2"
                 >
-                  {savingModel ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  {savingModel ? <Loader2 className="w-4 h-4 motion-safe:animate-spin" /> : <Save className="w-4 h-4" />}
                   Apply
                 </button>
               </div>
-              <p className="text-xs text-zinc-600 mt-2">
+              <p className="text-xs text-ash mt-2">
                 Browse all available models at{' '}
-                <a href="https://openrouter.ai/models" target="_blank" rel="noopener noreferrer" className="text-purple-400 hover:underline">
+                <a href="https://openrouter.ai/models" target="_blank" rel="noopener noreferrer" className="text-chalk hover:underline">
                   openrouter.ai/models
                 </a>
               </p>
@@ -357,9 +357,9 @@ const AdminApiSettings = ({ db }) => {
       )}
 
       {/* Chad model: read by /api/chad, which always routes through OpenRouter */}
-      <div className="bg-zinc-900/50 backdrop-blur-xl rounded-2xl p-8 border border-orange-500/20 shadow-xl shadow-black/20">
-        <h3 className="font-semibold text-white mb-1">Chad model</h3>
-        <p className="text-sm text-zinc-400 mb-4">Any OpenRouter model id with tool support</p>
+      <div className="bg-raise rounded-control p-8 border border-line">
+        <h3 className="font-semibold text-chalk mb-1">Chad model</h3>
+        <p className="text-sm text-ash mb-4">Any OpenRouter model id with tool support</p>
         <div className="flex gap-3">
           <input
             type="text"
@@ -367,27 +367,27 @@ const AdminApiSettings = ({ db }) => {
             onChange={(e) => setChadModel(e.target.value)}
             placeholder="anthropic/claude-sonnet-5.5"
             aria-label="Chad model id"
-            className="flex-1 px-4 py-3 bg-zinc-950/50 rounded-xl border border-white/5 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all text-sm text-white placeholder:text-zinc-600"
+            className="flex-1 px-4 py-3 bg-ground rounded-control border border-line focus:outline-none focus:ring-2 focus:ring-chalk focus:border-edge transition-all text-sm text-chalk placeholder:text-ash"
           />
           <button
             onClick={handleSaveChadModel}
             disabled={savingChadModel}
-            className="px-5 py-3 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-xl text-sm font-semibold hover:shadow-lg hover:shadow-orange-500/20 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center gap-2"
+            className="px-5 py-3 bg-chalk text-ground rounded-control text-sm font-semibold transition-all disabled:opacity-50 flex items-center gap-2"
           >
-            {savingChadModel ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            {savingChadModel ? <Loader2 className="w-4 h-4 motion-safe:animate-spin" /> : <Save className="w-4 h-4" />}
             Save
           </button>
         </div>
-        <p className="text-xs text-zinc-600 mt-2">Leave empty to use the default.</p>
+        <p className="text-xs text-ash mt-2">Leave empty to use the default.</p>
       </div>
 
       {/* Chad prices: the check-in meter multiplies tokens by these to get cost_usd */}
-      <div className="bg-zinc-900/50 backdrop-blur-xl rounded-2xl p-8 border border-orange-500/20 shadow-xl shadow-black/20">
-        <h3 className="font-semibold text-white mb-1">Chad token prices</h3>
-        <p className="text-sm text-zinc-400 mb-4">Dollars per million tokens, saved together. Used for the cost shown in the Chad tab.</p>
+      <div className="bg-raise rounded-control p-8 border border-line">
+        <h3 className="font-semibold text-chalk mb-1">Chad token prices</h3>
+        <p className="text-sm text-ash mb-4">Dollars per million tokens, saved together. Used for the cost shown in the Chad tab.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label htmlFor="chad-price-in" className="block text-xs text-zinc-400 mb-1.5">Chad price, input $/M tokens</label>
+            <label htmlFor="chad-price-in" className="block text-xs text-ash mb-1.5">Chad price, input $/M tokens</label>
             <input
               id="chad-price-in"
               type="number"
@@ -397,11 +397,11 @@ const AdminApiSettings = ({ db }) => {
               value={chadPriceIn}
               onChange={(e) => setChadPriceIn(e.target.value)}
               placeholder="3"
-              className="w-full px-4 py-3 bg-zinc-950/50 rounded-xl border border-white/5 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all text-sm text-white placeholder:text-zinc-600"
+              className="w-full px-4 py-3 bg-ground rounded-control border border-line focus:outline-none focus:ring-2 focus:ring-chalk focus:border-edge transition-all text-sm text-chalk placeholder:text-ash"
             />
           </div>
           <div>
-            <label htmlFor="chad-price-out" className="block text-xs text-zinc-400 mb-1.5">Chad price, output $/M tokens</label>
+            <label htmlFor="chad-price-out" className="block text-xs text-ash mb-1.5">Chad price, output $/M tokens</label>
             <input
               id="chad-price-out"
               type="number"
@@ -411,34 +411,34 @@ const AdminApiSettings = ({ db }) => {
               value={chadPriceOut}
               onChange={(e) => setChadPriceOut(e.target.value)}
               placeholder="15"
-              className="w-full px-4 py-3 bg-zinc-950/50 rounded-xl border border-white/5 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all text-sm text-white placeholder:text-zinc-600"
+              className="w-full px-4 py-3 bg-ground rounded-control border border-line focus:outline-none focus:ring-2 focus:ring-chalk focus:border-edge transition-all text-sm text-chalk placeholder:text-ash"
             />
           </div>
         </div>
         <button
           onClick={handleSaveChadPrice}
           disabled={savingChadPrice}
-          className="mt-4 px-5 py-3 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-xl text-sm font-semibold hover:shadow-lg hover:shadow-orange-500/20 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center gap-2"
+          className="mt-4 px-5 py-3 bg-chalk text-ground rounded-control text-sm font-semibold transition-all disabled:opacity-50 flex items-center gap-2"
         >
-          {savingChadPrice ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {savingChadPrice ? <Loader2 className="w-4 h-4 motion-safe:animate-spin" /> : <Save className="w-4 h-4" />}
           Save prices
         </button>
-        <p className="text-xs text-zinc-600 mt-2">Until both are set, check-in costs are recorded as $0.</p>
+        <p className="text-xs text-ash mt-2">Until both are set, check-in costs are recorded as $0.</p>
       </div>
 
       {/* Rollout: who may turn the weekly check-in on */}
-      <div className="bg-zinc-900/50 backdrop-blur-xl rounded-2xl p-8 border border-orange-500/20 shadow-xl shadow-black/20">
-        <h3 className="font-semibold text-white mb-1">Weekly check-in rollout</h3>
+      <div className="bg-raise rounded-control p-8 border border-line">
+        <h3 className="font-semibold text-chalk mb-1">Weekly check-in rollout</h3>
         {CHECKIN_SHELVED ? (
-          <p className="text-sm text-zinc-400">Weekly check-ins are shelved, so this setting has no effect. See ADR-006 to bring them back.</p>
+          <p className="text-sm text-ash">Weekly check-ins are shelved, so this setting has no effect. See ADR-006 to bring them back.</p>
         ) : (<>
-        <p className="text-sm text-zinc-400 mb-4">Admin only is the default. Switch to everyone once a real week has run cleanly.</p>
+        <p className="text-sm text-ash mb-4">Admin only is the default. Switch to everyone once a real week has run cleanly.</p>
         <div className="flex gap-3">
           <select
             value={chadRollout}
             onChange={(e) => setChadRollout(e.target.value)}
             aria-label="Weekly check-in rollout"
-            className="flex-1 px-4 py-3 bg-zinc-950/50 rounded-xl border border-white/5 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all text-sm text-white"
+            className="flex-1 px-4 py-3 bg-ground rounded-control border border-line focus:outline-none focus:ring-2 focus:ring-chalk focus:border-edge transition-all text-sm text-chalk"
           >
             {ROLLOUT_OPTIONS.map((option) => (
               <option key={option} value={option}>{option === 'all' ? 'Everyone' : 'Admin only'}</option>
@@ -447,9 +447,9 @@ const AdminApiSettings = ({ db }) => {
           <button
             onClick={handleSaveRollout}
             disabled={savingRollout}
-            className="px-5 py-3 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-xl text-sm font-semibold hover:shadow-lg hover:shadow-orange-500/20 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center gap-2"
+            className="px-5 py-3 bg-chalk text-ground rounded-control text-sm font-semibold transition-all disabled:opacity-50 flex items-center gap-2"
           >
-            {savingRollout ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            {savingRollout ? <Loader2 className="w-4 h-4 motion-safe:animate-spin" /> : <Save className="w-4 h-4" />}
             Save
           </button>
         </div>
@@ -457,22 +457,22 @@ const AdminApiSettings = ({ db }) => {
       </div>
 
       {/* Available Models Info */}
-      <div className="bg-zinc-900/50 backdrop-blur-xl rounded-2xl p-8 border border-white/5 shadow-xl shadow-black/20">
-        <h3 className="font-semibold text-white mb-6">Available Models</h3>
+      <div className="bg-raise rounded-control p-8 border border-line">
+        <h3 className="font-semibold text-chalk mb-6">Available Models</h3>
         <div className="space-y-3">
           {currentProvider.models.map((model, idx) => (
             <div
               key={model}
-              className={`flex justify-between items-center p-4 bg-zinc-950/30 rounded-xl border border-white/5 ${idx === 0 ? currentProvider.bgColor + ' ' + currentProvider.borderColor : ''}`}
+              className={`flex justify-between items-center p-4 bg-ground rounded-control border border-line ${idx === 0 ? currentProvider.bgColor + ' ' + currentProvider.borderColor : ''}`}
             >
-              <span className="text-zinc-400 text-sm">{model}</span>
+              <span className="text-ash text-sm">{model}</span>
               {idx === 0 && (
                 <span className={`text-xs ${currentProvider.textColor} font-medium`}>Recommended</span>
               )}
             </div>
           ))}
         </div>
-        <p className="text-xs text-zinc-600 mt-6 text-center">
+        <p className="text-xs text-ash mt-6 text-center">
           Model selection for different generation types can be configured in the prompt templates.
         </p>
       </div>

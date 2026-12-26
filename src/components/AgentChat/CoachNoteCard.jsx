@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import Button from '../ui/Button';
 import IconButton from '../ui/IconButton';
 import { getString, setString } from '../../utils/storage';
-import { describeNoteDay } from '../../utils/noteText';
+import { describeNoteDay, previewNote } from '../../utils/noteText';
 
 const DISMISSED_KEY = 'swoltracker-dismissed-coach-note';
 
@@ -24,12 +24,6 @@ export default function CoachNoteCard({ note, onOpenChat }) {
 
   const label = note.message_type === 'weekly_review' ? 'Weekly review' : 'Program update';
 
-  // Clean up literal \n and markdown for the preview
-  const cleaned = note.content.replace(/\\n/g, ' ').replace(/\*\*/g, '');
-  const truncated = cleaned.length > 120
-    ? cleaned.slice(0, 120).trimEnd() + '...'
-    : cleaned;
-
   return (
     <div className="border-t border-line pt-1 pb-1">
       <div className="flex items-center gap-2">
@@ -41,7 +35,7 @@ export default function CoachNoteCard({ note, onOpenChat }) {
           <X aria-hidden="true" className="w-4 h-4" />
         </IconButton>
       </div>
-      <p className="text-base leading-relaxed text-chalk break-words max-w-[65ch]">{truncated}</p>
+      <p className="text-base leading-relaxed text-chalk break-words max-w-[65ch]">{previewNote(note.content)}</p>
       <Button variant="quiet" onClick={onOpenChat} className="-ml-5">Read more</Button>
     </div>
   );

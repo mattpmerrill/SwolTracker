@@ -55,7 +55,7 @@ export default function BasicsStep({ onboarding }) {
         ))}
       </div>
 
-      <div className="border-t border-line">
+      <div>
         <Stepper
           label="Age"
           value={age}

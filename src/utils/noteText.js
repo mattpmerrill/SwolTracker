@@ -48,6 +48,18 @@ export function splitBold(text) {
       : { bold: false, text: part }));
 }
 
+/** The words of a note on one line, without heading or list marks, cut at a word. For previews. */
+export function previewNote(text, max = 120) {
+  const plain = parseNote(text)
+    .flatMap((block) => (block.type === 'paragraph' ? block.lines : block.type === 'list' ? block.items : [`${block.text}:`]))
+    .map((line) => splitBold(line).map((part) => part.text).join('').trim())
+    .join(' ');
+  if (plain.length <= max) return plain;
+  const cut = plain.slice(0, max + 1);
+  const space = cut.lastIndexOf(' ');
+  return `${cut.slice(0, space > max / 2 ? space : max).trimEnd()}...`;
+}
+
 const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
 /** "Today", "Yesterday", "Tuesday", "Sep 28" or "Sep 28, 2025", in the reader's own time zone. */
