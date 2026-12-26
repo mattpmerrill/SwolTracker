@@ -1,87 +1,76 @@
-import { X, SkipForward } from 'lucide-react';
+import { useLayoutEffect, useState } from 'react';
 import { useRestCountdown } from '../../hooks/useRestCountdown';
+import Button from '../ui/Button';
+
+export const REST_BAR_HEIGHT = 72;
+
+/** The content column around the screen, so the fixed bar docks under it and not under a side rail. */
+function useColumn(anchorRef) {
+  const [column, setColumn] = useState(null);
+  useLayoutEffect(() => {
+    const node = anchorRef?.current?.parentElement;
+    if (!node) return undefined;
+    const measure = () => {
+      const { left, width } = node.getBoundingClientRect();
+      setColumn({ left, width });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(node);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [anchorRef]);
+  return column;
+}
 
 /**
- * Rest timer that appears after logging a set.
- * Auto-dismisses when the countdown hits zero.
- * User can skip early or dismiss.
+ * The rest countdown, docked above the tab bar. Auto-dismisses at zero; Skip ends it early.
  *
  * Props:
- *   exerciseName  — name of the exercise just logged
- *   setIndex      — 0-based set that was just completed
- *   totalSets     — total sets for this exercise
- *   restSeconds   — recommended rest duration (default 90s)
- *   onDismiss     — called when timer is dismissed or completes
+ *   restSeconds — recommended rest duration (default 90s)
+ *   next        — what comes after the rest, in words
+ *   anchorRef   — the screen's root element
+ *   onDismiss   — called when timer is dismissed or completes
  */
-export default function RestTimer({
-  exerciseName,
-  setIndex,
-  totalSets,
-  restSeconds = 90,
-  onDismiss,
-}) {
+export default function RestTimer({ restSeconds = 90, next = '', anchorRef, onDismiss }) {
   const secondsLeft = useRestCountdown(restSeconds, onDismiss);
+  const column = useColumn(anchorRef);
 
-  const dismiss = () => onDismiss?.();
+  // The estimated-PR banner shares this dock and sits above the bar, never on it.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--rest-h', `${REST_BAR_HEIGHT}px`);
+    return () => root.style.removeProperty('--rest-h');
+  }, []);
 
   const minutes = Math.floor(secondsLeft / 60);
   const seconds = secondsLeft % 60;
   const pct = ((restSeconds - secondsLeft) / restSeconds) * 100;
-  const isLastSet = setIndex + 1 >= totalSets;
 
   return (
-    <div className="fixed bottom-28 left-4 right-4 z-50 pointer-events-none flex justify-center">
-      <div className="pointer-events-auto w-full max-w-sm bg-zinc-900 border border-zinc-700/60 rounded-2xl shadow-2xl shadow-black/40 overflow-hidden">
-        {/* Progress bar across the top */}
-        <div className="h-1 bg-zinc-800">
-          <div
-            className="h-full bg-gradient-to-r from-orange-500 to-red-500 transition-all duration-1000 ease-linear"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-
-        <div className="px-4 py-3 flex items-center gap-4">
-          {/* Timer */}
-          <div className="flex-shrink-0 text-center">
-            <div className={`text-3xl font-bold tabular-nums leading-none ${
-              secondsLeft <= 10 ? 'text-orange-400' : 'text-white'
-            }`}>
-              {minutes}:{String(seconds).padStart(2, '0')}
-            </div>
-            <div className="text-xs text-zinc-500 mt-0.5">rest</div>
-          </div>
-
-          {/* Label */}
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-white truncate">
-              {isLastSet ? '🎉 Last set done!' : `Set ${setIndex + 1} done`}
-            </p>
-            <p className="text-xs text-zinc-400 truncate">{exerciseName}</p>
-            {!isLastSet && (
-              <p className="text-xs text-zinc-500 mt-0.5">
-                {totalSets - setIndex - 1} set{totalSets - setIndex - 1 !== 1 ? 's' : ''} remaining
-              </p>
-            )}
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center gap-1 flex-shrink-0">
-            <button
-              onClick={dismiss}
-              className="p-2 rounded-xl bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 transition-colors"
-              title="Skip rest"
-            >
-              <SkipForward className="w-4 h-4" />
-            </button>
-            <button
-              onClick={dismiss}
-              className="p-2 rounded-xl hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 transition-colors"
-              title="Dismiss"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+    <div
+      data-testid="rest-timer"
+      className="fixed z-50 bg-raise-2"
+      style={{
+        bottom: 'var(--tabbar-h, calc(76px + env(safe-area-inset-bottom, 0px)))',
+        height: REST_BAR_HEIGHT,
+        left: column?.left ?? 0,
+        width: column?.width ?? '100%',
+      }}
+    >
+      <div aria-hidden="true" className="absolute left-0 top-0 h-[3px] bg-ember motion-safe:transition-[width] motion-safe:duration-1000 motion-safe:ease-linear" style={{ width: `${pct}%` }} />
+      <div className="mx-auto max-w-[760px] h-full pl-5 pr-3 flex items-center gap-4">
+        <span role="timer" aria-label="Rest time left" className="shrink-0 type-figure text-[32px] font-bold text-chalk">
+          {minutes}:{String(seconds).padStart(2, '0')}
+        </span>
+        <p className="min-w-0 flex-1 text-sm leading-snug" aria-live="polite">
+          <span className="block font-bold text-chalk">Rest</span>
+          <span className="block text-ash line-clamp-2 break-words">{next}</span>
+        </p>
+        <Button variant="quiet" onClick={() => onDismiss?.()} aria-label="Skip rest" className="shrink-0 px-3 text-chalk">Skip</Button>
       </div>
     </div>
   );

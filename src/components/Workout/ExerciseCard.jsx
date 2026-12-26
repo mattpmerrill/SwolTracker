@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Loader2, Check, X } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { RefreshCw, Loader2, Check, ChevronDown, Play } from 'lucide-react';
 import SetRow from './SetRow';
 import ClampedNote from './ClampedNote';
 import { resolveLoggedReps } from '../../utils/workout';
@@ -7,10 +7,19 @@ import { isBodyweightMovement, mergeNewMaxes, resolvePrescribedWeight, setWeight
 import { applyWeightCascade, overrideStorageKey } from '../../utils/weightOverrides';
 import { getRestSeconds } from '../../utils/restCue';
 import { getItem, setItem } from '../../utils/storage';
+import { coachingLine, nextSetLabel, prescriptionLine, splitMuscles } from '../../utils/exerciseView';
+import ExerciseFigure from '../Exercise/ExerciseFigure';
+import { findMotion } from '../../lib/exerciseMotion';
+import Button from '../ui/Button';
+import IconButton from '../ui/IconButton';
+import { FOCUS_RING } from '../ui/styles';
+
+const ExerciseDemoSheet = lazy(() => import('../Exercise/ExerciseDemoSheet'));
 
 /**
- * Exercise card with name, muscle groups, and sets
- * Includes swap functionality for finding alternative exercises
+ * One exercise in the session's accordion. Closed it is a ledger row; open it is the stage (name,
+ * muscles, figure), one coaching line and the set rows. It stays mounted while closed, so weight and
+ * reps overrides and the day's max snapshot survive. Which one is open is decided by the screen.
  */
 export default function ExerciseCard({
   exercise,
@@ -29,12 +38,21 @@ export default function ExerciseCard({
   onAcceptSwap,
   onCancelSwap,
   lastAvgReps = null,
+  isOpen = true,
+  onToggleOpen,
+  isCurrent = false,
+  onFinished,
+  isResting = false,
+  onNextLabel,
+  body = 'male',
+  nodeRef,
 }) {
   const isSwapping = swapState?.loading && swapState?.exerciseIndex === exerciseIndex;
   const hasAlternative = swapState?.exerciseIndex === exerciseIndex && swapState?.alternative;
 
   const storageKey = overrideStorageKey('weightOverrides', currentWeek, currentDay, exercise.name);
   const repsStorageKey = overrideStorageKey('repsOverrides', currentWeek, currentDay, exercise.name);
+  const [showForm, setShowForm] = useState(false);
   const [weightOverrides, setWeightOverrides] = useState(() => getItem(storageKey) || {});
   const [repsOverrides, setRepsOverrides] = useState(() => getItem(repsStorageKey) || {});
 
@@ -62,11 +80,13 @@ export default function ExerciseCard({
     if (!alreadyLogged && !isWorkoutComplete) {
       onRestStart?.({
         exerciseName: exercise.name,
+        exerciseIndex,
         setIndex: setIdx,
         totalSets: exercise.sets,
         restSeconds: getRestSeconds(exercise.reps),
       });
     }
+    if (!alreadyLogged && loggedCount + 1 === totalSets) onFinished?.(exerciseIndex);
   }
 
   const handleWeightChange = useCallback((setIdx, newWeight) => {
@@ -94,187 +114,209 @@ export default function ExerciseCard({
   }, [exerciseIndex, exercise.sets, isSetLogged]);
 
   // Count how many sets are logged for this exercise
-  const loggedCount = Array.from({ length: exercise.sets }).filter((_, si) =>
-    isSetLogged(exerciseIndex, si)
-  ).length;
+  const sets = Array.from({ length: exercise.sets }, (_, setIdx) => {
+    const percentage = exercise.percentages?.[setIdx];
+    const prescribedWeight = resolvePrescribedWeight(exercise, setIdx, sessionMaxes);
+    const override = weightOverrides[setIdx] ?? null;
+    return {
+      percentage,
+      prescribedWeight,
+      override,
+      repsOverride: repsOverrides[setIdx] ?? null,
+      actualWeight: override ?? prescribedWeight,
+      logged: isSetLogged(exerciseIndex, setIdx),
+    };
+  });
+  const loggedCount = sets.filter((set) => set.logged).length;
   const totalSets = exercise.sets;
-  const allDone = loggedCount === totalSets;
-  const inProgress = loggedCount > 0 && !allDone;
-  const pct = totalSets > 0 ? Math.round((loggedCount / totalSets) * 100) : 0;
+  const allDone = totalSets > 0 && loggedCount === totalSets;
   const bodyweight = isBodyweightMovement(exercise);
-  const recommendationTone = overloadRecommendation?.type === 'increase'
-    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
-    : overloadRecommendation?.type === 'deload'
-    ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
-    : 'bg-zinc-800/80 text-zinc-300 border-zinc-700/50';
+  const activeSet = sets.findIndex((set) => !set.logged);
+  const nextLabel = nextSetLabel({
+    index: activeSet,
+    weight: sets[activeSet]?.actualWeight,
+    reps: sets[activeSet]?.repsOverride ?? exercise.reps,
+  });
+
+  // The rest timer lives on the screen; the weight it announces (overrides included) lives here.
+  useEffect(() => {
+    if (isResting) onNextLabel?.(nextLabel);
+  }, [isResting, nextLabel, onNextLabel]);
+
+  const coaching = coachingLine(overloadRecommendation);
+  const muscles = splitMuscles(exercise.muscleGroups);
+  const hasFigure = Boolean(findMotion(exercise.name));
+  const prescription = prescriptionLine({
+    sets: exercise.sets,
+    reps: exercise.reps,
+    weights: sets.map((set) => set.actualWeight),
+  });
+
+  if (!isOpen) {
+    return (
+      <div ref={nodeRef} className="scroll-mt-20 border-b border-line">
+        <h3>
+          <button
+            type="button"
+            onClick={onToggleOpen}
+            aria-expanded={false}
+            className={`w-full min-h-[76px] py-2 flex items-center gap-3.5 text-left ${FOCUS_RING}`}
+          >
+            {hasFigure && (
+              <span className="w-[60px] h-[60px] shrink-0 overflow-hidden rounded-thumb bg-raise">
+                <ExerciseFigure name={exercise.name} body={body} className="w-full h-full" />
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-semibold text-chalk leading-snug break-words">{exercise.name}</span>
+              <span className="block text-sm text-ash type-figure break-words">{prescription}</span>
+            </span>
+            {allDone ? (
+              <span className="shrink-0 w-11 flex justify-center">
+                <Check aria-hidden="true" className="w-5 h-5 text-chalk" />
+                <span className="sr-only">All sets done</span>
+              </span>
+            ) : loggedCount > 0 ? (
+              <span className="shrink-0 text-sm text-ash type-figure">{loggedCount} of {totalSets}</span>
+            ) : (
+              <span className="shrink-0 w-11 flex justify-center">
+                <ChevronDown aria-hidden="true" className="w-5 h-5 text-ash" />
+              </span>
+            )}
+          </button>
+        </h3>
+      </div>
+    );
+  }
+
+  const swapButton = !hasAlternative && !isWorkoutComplete && (
+    <IconButton
+      label="Find alternative exercise"
+      title="Find alternative exercise"
+      onClick={() => onRequestSwap?.(exercise, exerciseIndex)}
+      disabled={isSwapping}
+    >
+      {isSwapping
+        ? <Loader2 aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin" />
+        : <RefreshCw aria-hidden="true" className="w-5 h-5" />}
+    </IconButton>
+  );
 
   return (
-    <div className={`bg-zinc-900/50 rounded-2xl border overflow-hidden transition-colors ${
-      allDone ? 'border-green-500/30' : 'border-zinc-800/50'
-    }`}>
-      <div className="p-5">
-        <div className="flex items-start justify-between mb-1">
-          <div className="flex-1">
-            <h4 className="font-bold text-lg leading-tight">{exercise.name}</h4>
-            <p className="text-sm text-zinc-400 mt-1">{exercise.muscleGroups}</p>
-            {overloadRecommendation && (
-              <div className={`mt-3 inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${recommendationTone}`}>
-                {overloadRecommendation.status_label || overloadRecommendation.type}
-              </div>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            {/* Swap button */}
-            {!hasAlternative && !isWorkoutComplete && (
-              <button
-                onClick={() => onRequestSwap?.(exercise, exerciseIndex)}
-                disabled={isSwapping}
-                className="p-1.5 rounded-lg hover:bg-zinc-800/80 transition-colors disabled:opacity-50"
-                title="Find alternative exercise"
-              >
-                {isSwapping ? (
-                  <Loader2 className="w-4 h-4 text-zinc-400 animate-spin" />
-                ) : (
-                  <RefreshCw className="w-4 h-4 text-zinc-500 hover:text-orange-500" />
-                )}
-              </button>
-            )}
-            <div className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 max-w-[60vw] ${
-              allDone ? 'bg-green-500/20' : 'bg-zinc-800/80'
-            }`}>
-              {allDone && <Check className="w-3.5 h-3.5 text-green-400 flex-shrink-0" />}
-              {(() => {
-                // Defensive: same cap as SetRow so a polluted "reps" string cannot
-                // blow out this header badge. Tooltip exposes the full text.
-                const repsText = exercise.reps == null ? '' : String(exercise.reps);
-                const REPS_VISIBLE_MAX = 16;
-                const truncated = repsText.length > REPS_VISIBLE_MAX
-                  ? `${repsText.slice(0, REPS_VISIBLE_MAX - 1)}…`
-                  : repsText;
-                return (
-                  <span
-                    className={`text-sm font-semibold truncate ${allDone ? 'text-green-400' : ''}`}
-                    title={repsText.length > REPS_VISIBLE_MAX ? repsText : undefined}
-                  >
-                    {exercise.sets}×{truncated}
-                  </span>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
-
-        {/* Set progress indicator */}
-        {(inProgress || allDone) && (
-          <div className="mb-4 mt-2">
-            <div className="flex items-center justify-between mb-1">
-              <span className={`text-xs font-medium ${allDone ? 'text-green-400' : 'text-orange-400'}`}>
-                {allDone ? '✓ All sets done' : `${loggedCount}/${totalSets} sets logged`}
-              </span>
-              <span className="text-xs text-zinc-500">{pct}%</span>
-            </div>
-            <div className="h-1 rounded-full bg-zinc-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  allDone ? 'bg-green-400' : 'bg-gradient-to-r from-orange-500 to-red-500'
-                }`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
+    <div ref={nodeRef} className="scroll-mt-20">
+      <div className={`relative -mx-5 px-5 bg-raise lg:rounded-t-control ${hasFigure ? 'min-h-[232px] flex flex-col pt-5 pb-2' : 'py-4'}`}>
+        {hasFigure && (
+          <ExerciseFigure name={exercise.name} body={body} className="absolute right-2 top-2 w-[52%] max-w-[216px] aspect-square" />
         )}
-
-        {/* Spacer when no progress bar shown */}
-        {!inProgress && !allDone && <div className="mb-4" />}
-
-        {/* Alternative exercise suggestion */}
-        {hasAlternative && (
-          <div className="mb-4 px-3 py-3 bg-orange-500/10 border border-orange-500/30 rounded-xl">
-            <p className="text-sm text-orange-400 font-medium mb-2">
-              Swap with: {swapState.alternative.name}
-            </p>
-            <p className="text-xs text-zinc-400 mb-3">
-              {swapState.alternative.muscleGroups}
-            </p>
-            <div className="flex gap-2">
-              <button
-                onClick={() => onAcceptSwap?.(exerciseIndex, swapState.alternative)}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium rounded-lg transition-colors"
-              >
-                <Check className="w-4 h-4" />
-                Accept
-              </button>
-              <button
-                onClick={() => onCancelSwap?.()}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 bg-zinc-700 hover:bg-zinc-600 text-white text-sm font-medium rounded-lg transition-colors"
-              >
-                <X className="w-4 h-4" />
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-
-        {exercise.note && (
-          <div className="mb-4 px-3 py-2 bg-zinc-800/40 rounded-lg">
-            <ClampedNote text={exercise.note} lines={3} />
-          </div>
-        )}
-
-        {overloadRecommendation?.message && (
-          <div className="mb-4 px-3 py-2 bg-zinc-800/40 rounded-lg">
-            <p
-              className="text-xs text-zinc-300 break-words"
-              style={{ display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+        <div className={hasFigure ? 'w-[46%]' : 'flex items-start gap-2'}>
+          <h3 className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={onToggleOpen}
+              aria-expanded
+              className={`block w-full text-left rounded ${FOCUS_RING}`}
             >
-              {overloadRecommendation.message}
-            </p>
+              <span className="block type-title text-[25px] text-chalk break-words">{exercise.name}</span>
+              <span className="block mt-1.5 text-sm leading-snug">
+                <span className={`font-semibold text-ember ${hasFigure ? 'block' : 'mr-2'}`}>{muscles.primary}</span>
+                <span className="text-ash">{muscles.secondary}</span>
+              </span>
+            </button>
+          </h3>
+          {!hasFigure && swapButton && <div className="shrink-0 -mr-2.5 -mt-1.5">{swapButton}</div>}
+        </div>
+        {hasFigure && (
+          <div className="relative mt-auto pt-2 -ml-2 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setShowForm(true)}
+              aria-haspopup="dialog"
+              className={`min-h-11 px-2 inline-flex items-center gap-2 text-sm font-semibold text-chalk rounded-control hover:bg-raise-2 ${FOCUS_RING}`}
+            >
+              <Play aria-hidden="true" className="w-3.5 h-3.5 fill-current" />
+              See the form
+            </button>
+            {swapButton}
           </div>
         )}
-
-        <div className="space-y-2">
-          {Array.from({ length: exercise.sets }).map((_, setIdx) => {
-            const percentage = exercise.percentages?.[setIdx];
-            const prescribedWeight = resolvePrescribedWeight(exercise, setIdx, sessionMaxes);
-            const weightField = setWeightFieldState({
-              prescribedWeight,
-              weightOverride: weightOverrides[setIdx] ?? null,
-              bodyweight,
-              percentage,
-            });
-            const override = weightOverrides[setIdx] ?? null;
-            const repsOverride = repsOverrides[setIdx] ?? null;
-            const actualWeight = override ?? prescribedWeight;
-            const logged = isSetLogged(exerciseIndex, setIdx);
-
-            return (
-              <SetRow
-                key={setIdx}
-                setIndex={setIdx}
-                percentage={percentage}
-                weightField={weightField}
-                prescribedWeight={prescribedWeight}
-                weightOverride={override}
-                reps={exercise.reps}
-                repsOverride={repsOverride}
-                isLogged={logged}
-                isWorkoutComplete={isWorkoutComplete}
-                onLogSet={() => handleLogSet(setIdx, {
-                  exerciseName: exercise.name,
-                  actualWeight,
-                  prescribedWeight,
-                  actualReps: resolveLoggedReps(exercise.reps, repsOverride),
-                  prescribedReps: exercise.reps,
-                })}
-                onAddMax={() => onAddMax(exercise.name)}
-                onWeightChange={(newWeight) => handleWeightChange(setIdx, newWeight)}
-                onRepsChange={(newReps) => handleRepsChange(setIdx, newReps)}
-                lastAvgReps={lastAvgReps}
-              />
-            );
-          })}
-        </div>
       </div>
+
+      {hasAlternative && (
+        <div className="py-3 border-b border-line">
+          <div className="flex items-center gap-3">
+            {findMotion(swapState.alternative.name) && (
+              <span className="w-24 h-24 shrink-0 overflow-hidden rounded-thumb bg-raise">
+                <ExerciseFigure name={swapState.alternative.name} body={body} className="w-full h-full" />
+              </span>
+            )}
+            <div className="min-w-0">
+              <p className="text-base font-semibold text-chalk break-words">Swap with: {swapState.alternative.name}</p>
+              <p className="text-sm text-ash break-words">{swapState.alternative.muscleGroups}</p>
+            </div>
+          </div>
+          <div className="flex gap-2 mt-3">
+            <Button onClick={() => onAcceptSwap?.(exerciseIndex, swapState.alternative)} className="flex-1">Accept</Button>
+            <Button variant="quiet" onClick={() => onCancelSwap?.()} className="flex-1">Cancel</Button>
+          </div>
+        </div>
+      )}
+
+      {(exercise.note || coaching) && (
+        <div className="py-3 space-y-1.5 border-b border-line">
+          {exercise.note && <ClampedNote text={exercise.note} lines={2} />}
+          {coaching && (
+            <p className="text-sm text-ash break-words line-clamp-3" title={coaching.full || undefined}>
+              <span className={`font-semibold ${coaching.tone === 'down' ? 'text-warn' : 'text-chalk'}`}>{coaching.instruction}</span>
+              {coaching.reason && ` ${coaching.reason}`}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div>
+        {sets.map((set, setIdx) => {
+          const weightField = setWeightFieldState({
+            prescribedWeight: set.prescribedWeight,
+            weightOverride: set.override,
+            bodyweight,
+            percentage: set.percentage,
+          });
+
+          return (
+            <SetRow
+              key={setIdx}
+              setIndex={setIdx}
+              percentage={set.percentage}
+              weightField={weightField}
+              prescribedWeight={set.prescribedWeight}
+              weightOverride={set.override}
+              reps={exercise.reps}
+              repsOverride={set.repsOverride}
+              isLogged={set.logged}
+              isWorkoutComplete={isWorkoutComplete}
+              isActive={setIdx === activeSet && !isWorkoutComplete}
+              isNext={isCurrent && setIdx === activeSet && !isWorkoutComplete}
+              onLogSet={() => handleLogSet(setIdx, {
+                exerciseName: exercise.name,
+                actualWeight: set.actualWeight,
+                prescribedWeight: set.prescribedWeight,
+                actualReps: resolveLoggedReps(exercise.reps, set.repsOverride),
+                prescribedReps: exercise.reps,
+              })}
+              onAddMax={() => onAddMax(exercise.name)}
+              onWeightChange={(newWeight) => handleWeightChange(setIdx, newWeight)}
+              onRepsChange={(newReps) => handleRepsChange(setIdx, newReps)}
+              lastAvgReps={lastAvgReps}
+            />
+          );
+        })}
+      </div>
+
+      {showForm && (
+        <Suspense fallback={null}>
+          <ExerciseDemoSheet name={exercise.name} body={body} onClose={() => setShowForm(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

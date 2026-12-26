@@ -32,7 +32,7 @@ export function noWorkoutView({
   if (groupRole === 'member') {
     return {
       variant: 'member',
-      heading: 'No Workout Planned Yet!',
+      heading: 'No workout planned yet',
       body: `Nothing is planned for ${when} yet. Waiting for ${groupLeaderName} to plan it.`,
       primaryAction: null,
       primaryLabel: null,
@@ -55,7 +55,7 @@ export function noWorkoutView({
 
   return {
     variant: 'plan-week',
-    heading: 'No Workout Planned Yet!',
+    heading: 'No workout planned yet',
     body: `Nothing is planned for ${when} yet.`,
     primaryAction: 'plan-week',
     primaryLabel: 'Plan this week',
