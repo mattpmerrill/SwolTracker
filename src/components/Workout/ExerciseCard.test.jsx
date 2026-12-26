@@ -76,7 +76,7 @@ describe('ExerciseCard bodyweight row can still take a weight', () => {
     stored['weightOverrides-1-Monday-Pull-Ups'] = { 0: 25, 1: 25 };
     try {
       const html = render({ name: 'Pull-Ups' });
-      expect(html).toContain('25 lbs');
+      expect(html).toMatch(/>25<span[^>]*> lb<\/span>/);
       expect(html).not.toContain('+ weight');
       expect(html).not.toContain('s rest');
     } finally {

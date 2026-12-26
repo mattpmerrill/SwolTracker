@@ -1,6 +1,7 @@
 export { default as RestTimer } from './RestTimer';
 export { default as DaySelector } from './DaySelector';
-export { default as WorkoutFocus } from './WorkoutFocus';
+export { default as SessionHeading } from './SessionHeading';
+export { default as SessionFinish } from './SessionFinish';
 export { default as ExerciseCard } from './ExerciseCard';
 export { default as CoachNotesCard } from './CoachNotesCard';
 export { default as WorkoutBlockCard } from './WorkoutBlockCard';

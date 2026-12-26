@@ -1,51 +1,50 @@
 import { lazy, Suspense, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { DaySelector } from '../Workout';
+import IconButton from '../ui/IconButton';
+import { FOCUS_RING } from '../ui/styles';
+import { programRow } from '../../utils/sessionView';
 
 // Opened from a link inside the strip, so it ships as its own chunk and costs nothing until used.
 const ProgramOverviewSheet = lazy(() => import('./ProgramOverviewSheet'));
 
-const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400';
+function Chevron({ expanded }) {
+  return <ChevronDown aria-hidden="true" className={`w-5 h-5 shrink-0 text-ash motion-safe:transition-transform ${expanded ? 'rotate-180' : ''}`} />;
+}
 
 /**
- * One week of the program. Shape, not just color, tells the six states apart:
- *   done      solid green bar        partial   amber bar filled to the share done
- *   missed    thin amber line        current   orange bar filled to the share done
- *   upcoming  empty light track      unplanned dashed outline, no track
- * The track is zinc-700: zinc-800 vanished against the zinc-900 card. The unplanned outline is
- * zinc-500 for the same reason: zinc-600 was nearly invisible on that card.
+ * One week of the program. Shape, not just colour, tells the states apart:
+ *   done      solid chalk bar        partial   chalk bar filled to the share done, amber outline
+ *   missed    thin amber line        current   ember bar filled to the share done
+ *   upcoming  empty track            unplanned dashed outline, no track
  */
 function Segment({ segment }) {
   const { state, fraction, isCurrent, isViewed } = segment;
   const marked = isCurrent
-    ? 'ring-1 ring-orange-400 ring-offset-1 ring-offset-zinc-900'
-    : isViewed ? 'ring-1 ring-zinc-300 ring-offset-1 ring-offset-zinc-900' : '';
+    ? 'ring-1 ring-ember ring-offset-2 ring-offset-ground'
+    : isViewed ? 'ring-1 ring-chalk ring-offset-2 ring-offset-ground' : '';
   if (state === 'missed') {
-    return <span className={`relative flex-1 h-1.5 flex items-center rounded-full ${marked}`}><span className="h-0.5 w-full rounded-full bg-amber-400" /></span>;
+    return <span className={`relative flex-1 h-1.5 flex items-center ${marked}`}><span className="h-0.5 w-full bg-warn" /></span>;
   }
   if (state === 'unplanned') {
-    return <span className={`relative flex-1 h-1.5 rounded-full border border-dashed border-zinc-500 ${marked}`} />;
+    return <span className={`relative flex-1 h-1.5 border border-dashed border-edge ${marked}`} />;
   }
-  const fill = {
-    done: 'bg-green-400',
-    partial: 'bg-amber-400',
-    current: 'bg-gradient-to-r from-orange-500 to-red-500',
-  }[state];
+  const fill = { done: 'bg-chalk', partial: 'bg-chalk', current: 'bg-ember' }[state];
   return (
-    <span className={`relative flex-1 h-1.5 rounded-full overflow-hidden bg-zinc-700 ${marked}`}>
+    <span className={`relative flex-1 h-1.5 rounded-sm bg-raise-2 ${state === 'partial' ? 'outline outline-1 outline-warn' : ''} ${marked}`}>
       {/* min-w-2.5: 1 of 4 sessions on a 12-week program is 6px of a 26px segment, which reads as a
           dot, not as progress. Any done session gets a bar at least this wide. */}
       {fill && fraction > 0 && (
-        <span className={`absolute inset-y-0 left-0 min-w-2.5 rounded-full ${fill}`} style={{ width: `${Math.round(fraction * 100)}%` }} />
+        <span className={`absolute inset-y-0 left-0 min-w-2.5 rounded-sm ${fill}`} style={{ width: `${Math.round(fraction * 100)}%` }} />
       )}
     </span>
   );
 }
 
 /**
- * The program at the top of the workout screen: where the lifter is ("Week 2 of 4"), one segment per
- * week of the program, and, when opened, the week and day controls. Every label and count comes
- * from buildProgramStrip; this only lays them out.
+ * The program at the top of the workout screen: where the lifter is ("Week 2 of 4"), the seven days
+ * under it, and, when opened, the week arrows and the per-week segments. Every label and count
+ * comes from buildProgramStrip; this only lays them out.
  */
 export default function ProgramStrip({
   strip,
@@ -72,7 +71,7 @@ export default function ProgramStrip({
   const panelId = useId();
   const overviewButtonRef = useRef(null);
 
-  const eyebrowTone = strip.kind === 'in_program' ? 'text-orange-400' : 'text-zinc-500';
+  const row = programRow(strip);
 
   const selectWeek = (week) => {
     overview.onSelectWeek(week);
@@ -100,111 +99,96 @@ export default function ProgramStrip({
   };
 
   return (
-    <section data-testid="program-strip" aria-label="Program" className="mb-4 rounded-2xl bg-zinc-900/70 border border-zinc-800">
-      <div className="relative">
-        {/* The chevron is the last thing in the row in every state (its -mr-1 cancels the empty edge of
-            the icon's box, so the drawn arrow lines up with the segments). The Today pill is laid over
-            the row, to the chevron's left, so the text reserves room for it instead of the chevron
-            moving. A strip without segments still keeps a 64px floor so states do not jump in height. */}
+    <section data-testid="program-strip" aria-label="Program" className="mb-6">
+      <div className="flex items-center gap-2 mb-2">
         <button
           type="button"
           data-testid="program-strip-toggle"
           onClick={() => setExpanded((open) => !open)}
           aria-expanded={expanded}
           aria-controls={panelId}
-          className={`w-full flex items-center gap-3 pl-4 pr-4 py-2 text-left rounded-2xl hover:bg-zinc-800/40 transition-colors ${strip.segments.length > 0 ? '' : 'min-h-16'} ${FOCUS_RING}`}
+          className={`min-h-11 min-w-0 flex-1 flex items-center gap-2.5 text-left rounded-control ${FOCUS_RING}`}
         >
-          <span className={`min-w-0 flex-1 block ${isViewingToday ? '' : 'pr-[4.75rem]'}`}>
-            {strip.topLine && (
-              <span className={`block text-[11px] font-semibold uppercase tracking-wide truncate ${eyebrowTone}`}>
-                {strip.topLine}
+          <span className="min-w-0 flex-1">
+            {/* One line that never wraps: a long date range truncates instead of orphaning a word. */}
+            <span className="flex items-baseline gap-2.5 min-w-0 text-sm">
+              <span className="shrink-0 font-semibold text-chalk">{row.title}</span>
+              {row.detail && <span className="min-w-0 truncate text-ash">{row.detail}</span>}
+            </span>
+            {(row.note || strip.planHint) && (
+              <span className="flex items-baseline gap-2.5 min-w-0 text-sm text-ash">
+                {row.note && <span className="min-w-0 truncate">{row.note}</span>}
+                {/* An owner on no program: the same row says a program can be planned (it is in the
+                    sheet this strip opens). */}
+                {strip.planHint && <span data-testid="program-plan-hint" className="shrink-0 text-chalk underline underline-offset-4">{strip.planHint}</span>}
               </span>
             )}
-            {/* One line that never wraps: a long date range truncates instead of orphaning a word. */}
-            <span className="flex items-baseline gap-2 min-w-0">
-              <span className="shrink-0 text-base font-bold text-white leading-snug">{strip.title}</span>
-              {strip.detail && <span className="min-w-0 truncate text-xs text-zinc-400">{strip.detail}</span>}
-              {/* An owner on no program: the same row says a program can be planned (it is in the sheet
-                  this strip opens). It yields first when the row is tight, never the date range. */}
-              {strip.planHint && <span data-testid="program-plan-hint" className="min-w-0 truncate text-xs font-medium text-orange-400">{strip.planHint}</span>}
-            </span>
           </span>
-          <ChevronDown
-            aria-hidden="true"
-            className={`w-5 h-5 shrink-0 -mr-1 text-zinc-500 motion-safe:transition-transform ${expanded ? 'rotate-180' : ''}`}
-          />
+          {isViewingToday && <Chevron expanded={expanded} />}
         </button>
         {!isViewingToday && (
-          <button
-            type="button"
-            data-testid="program-today"
-            onClick={() => {
-              onGoToCurrentWeek();
-              setExpanded(false);
-            }}
-            // The pill looks 32px tall so it does not outweigh the title, but a thumb needs 44px. The
-            // invisible ::before adds 6px above and below (and 4px to the sides). The sides stay
-            // inside the 4.75rem the text reserves and short of the chevron, so it covers no text.
-            className={`absolute right-10 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold before:absolute before:-inset-x-1 before:-inset-y-1.5 ${FOCUS_RING}`}
-          >
-            Today
-          </button>
+          <>
+            <button
+              type="button"
+              data-testid="program-today"
+              onClick={() => {
+                onGoToCurrentWeek();
+                setExpanded(false);
+              }}
+              className={`shrink-0 min-h-11 px-4 rounded-control border border-edge text-sm font-semibold text-chalk hover:bg-raise-2 ${FOCUS_RING}`}
+            >
+              Today
+            </button>
+            {/* The chevron stays last in the row; the toggle beside it is the labelled control. */}
+            <span onClick={() => setExpanded((open) => !open)} aria-hidden="true" className="shrink-0 h-11 flex items-center cursor-pointer">
+              <Chevron expanded={expanded} />
+            </span>
+          </>
         )}
       </div>
 
-      {strip.segments.length > 0 && (
-        <div role="img" aria-label={strip.segmentsLabel} className="flex gap-1 px-4 pb-2.5">
-          {strip.segments.map((segment) => <Segment key={segment.week} segment={segment} />)}
-        </div>
-      )}
+      <DaySelector
+        currentDay={currentDay}
+        currentWeek={currentWeek}
+        actualCurrentWeek={actualCurrentWeek}
+        weekDates={weekDates}
+        onDayChange={onDayChange}
+        isWorkoutComplete={isWorkoutComplete}
+        isWorkoutPartial={isWorkoutPartial}
+        isWorkoutMissed={isWorkoutMissed}
+        workoutProgram={workoutProgram}
+        userId={userId}
+      />
 
       {expanded && (
-        <div id={panelId} className="px-4 pb-3 pt-3 border-t border-zinc-800">
-          <div className="flex items-center justify-between mb-3">
-            <button
-              type="button"
-              data-testid="program-week-prev"
-              onClick={onPreviousWeek}
-              disabled={currentWeek <= minAvailableWeek}
-              aria-label="Previous week"
-              className={`w-10 h-10 rounded-xl bg-zinc-800/80 flex items-center justify-center hover:bg-zinc-700 transition-colors disabled:opacity-30 ${FOCUS_RING}`}
-            >
+        <div id={panelId} className="mt-3 pt-3 pb-1 border-y border-line">
+          <div className="flex items-center justify-between gap-2">
+            <IconButton label="Previous week" data-testid="program-week-prev" onClick={onPreviousWeek} disabled={currentWeek <= minAvailableWeek} className="-ml-2.5">
               <ChevronLeft aria-hidden="true" className="w-5 h-5" />
-            </button>
-            <p className="text-sm text-zinc-300 text-center" aria-live="polite">
+            </IconButton>
+            <p className="min-w-0 text-sm text-chalk text-center" aria-live="polite">
               {strip.dateRange}
-              <span className="block text-xs text-zinc-500">{strip.weekSummaryLabel}</span>
+              <span className="block text-ash">{strip.weekSummaryLabel}</span>
             </p>
-            <button
-              type="button"
-              data-testid="program-week-next"
-              onClick={onNextWeek}
-              disabled={currentWeek >= maxAvailableWeek}
-              aria-label="Next week"
-              className={`w-10 h-10 rounded-xl bg-zinc-800/80 flex items-center justify-center hover:bg-zinc-700 transition-colors disabled:opacity-30 ${FOCUS_RING}`}
-            >
+            <IconButton label="Next week" data-testid="program-week-next" onClick={onNextWeek} disabled={currentWeek >= maxAvailableWeek} className="-mr-2.5">
               <ChevronRight aria-hidden="true" className="w-5 h-5" />
-            </button>
+            </IconButton>
           </div>
-          <DaySelector
-            currentDay={currentDay}
-            currentWeek={currentWeek}
-            actualCurrentWeek={actualCurrentWeek}
-            weekDates={weekDates}
-            onDayChange={onDayChange}
-            isWorkoutComplete={isWorkoutComplete}
-            isWorkoutPartial={isWorkoutPartial}
-            isWorkoutMissed={isWorkoutMissed}
-            workoutProgram={workoutProgram}
-            userId={userId}
-          />
+          {strip.segments.length > 0 && (
+            <>
+              <p className="mt-2 mb-2 text-sm text-ash truncate">{strip.programName}</p>
+              <div role="img" aria-label={strip.segmentsLabel} className="flex gap-1.5">
+                {strip.segments.map((segment) => <Segment key={segment.week} segment={segment} />)}
+              </div>
+            </>
+          )}
           <button
             ref={overviewButtonRef}
             type="button"
             data-testid="program-overview-open"
             onClick={() => setSheetOpen(true)}
             aria-haspopup="dialog"
-            className={`mt-1 py-2 text-sm font-medium text-orange-400 hover:text-orange-300 rounded-lg ${FOCUS_RING}`}
+            className={`mt-1 min-h-11 text-sm font-semibold text-chalk underline underline-offset-4 rounded-control ${FOCUS_RING}`}
           >
             See the whole program
           </button>
@@ -214,8 +198,8 @@ export default function ProgramStrip({
       {sheetOpen && (
         <Suspense
           fallback={(
-            <div className="fixed inset-0 z-50 bg-zinc-950/60 flex items-center justify-center" role="status" aria-label="Loading program">
-              <Loader2 className="w-8 h-8 motion-safe:animate-spin text-orange-500" />
+            <div className="fixed inset-0 z-50 bg-ground/80 flex items-center justify-center" role="status" aria-label="Loading program">
+              <Loader2 className="w-8 h-8 motion-safe:animate-spin text-chalk" />
             </div>
           )}
         >

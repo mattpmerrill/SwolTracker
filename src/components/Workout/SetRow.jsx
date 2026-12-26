@@ -2,13 +2,30 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Minus, Plus, X } from 'lucide-react';
 import { isRepsAdjusted, parseRepsDraft, toActualRepsValue } from '../../utils/workout';
 import { bodyweightRowHint } from '../../utils/bodyweight';
+import { showsPercent } from '../../utils/exerciseView';
+import IconButton from '../ui/IconButton';
+import { FOCUS_RING } from '../ui/styles';
 
 const STEP_LBS = 5;
 const STEP_REPS = 1;
-const REPS_VISIBLE_MAX = 16;
+
+const QUIET_ACTION = `relative text-sm font-semibold text-chalk underline underline-offset-4 rounded before:absolute before:-inset-x-2 before:-inset-y-3 ${FOCUS_RING}`;
+const STEPPER = 'border border-edge';
+const INPUT = `h-11 bg-ground border border-edge rounded-control px-1 type-figure text-[25px] font-bold text-center text-chalk selection:bg-edge selection:text-chalk ${FOCUS_RING}`;
+
+/** How far a value is from what was prescribed: down is amber, up is chalk. */
+function Delta({ from, to, unit = '' }) {
+  const down = to < from;
+  return (
+    <span className={`text-[13px] font-semibold type-figure ${down ? 'text-warn' : 'text-chalk'}`}>
+      {down ? '↓' : '↑'} {Math.abs(to - from)}{unit}
+    </span>
+  );
+}
 
 /**
- * Individual set row with toggle, editable weight/reps, and log-on-tap.
+ * One set in the ledger: number, weight, reps and a round check.
+ * `isActive` is the exercise's next unlogged set; `isNext` is the session's (the ember ring).
  *
  * Interaction surfaces:
  *  - Tap the weight text → inline weight editor (stepper + input + reset).
@@ -34,6 +51,8 @@ export default function SetRow({
   onWeightChange,
   onRepsChange,
   lastAvgReps = null,
+  isActive = false,
+  isNext = false,
 }) {
   const isDisabled = isWorkoutComplete;
   const hasPrescribedWeight = prescribedWeight != null;
@@ -153,242 +172,160 @@ export default function SetRow({
   }
 
   const rowClickable = !isDisabled && !editingField;
+  const canEditWeight = !isDisabled && !isLogged && Boolean(onWeightChange);
+  const canEditReps = !isDisabled && !isLogged && Boolean(onRepsChange);
+  const tone = isLogged ? 'text-ash font-medium' : 'text-chalk font-bold';
+  const percentText = percentage == null ? '' : `${percentage}% of max`;
+  const percentShown = showsPercent({ percentage, isActive, hasWeight });
+  const repsText = repsOverride != null ? String(repsOverride) : (reps == null ? '' : String(reps));
+  // "× 6" for a count or a range; free text such as "AMRAP" stands alone.
+  const isCount = /^\d/.test(repsText);
+
+  if (editingField) {
+    const isWeight = editingField === 'weight';
+    const value = isWeight ? draft : repsDraft;
+    const step = isWeight ? STEP_LBS : STEP_REPS;
+    const stepUnit = isWeight ? 'lbs' : 'rep';
+    const bump = isWeight ? bumpWeight : bumpReps;
+    const commit = isWeight ? commitWeightDraft : commitRepsDraft;
+    const canReset = isWeight ? isAdjusted || (!hasPrescribedWeight && hasLoggedWeight) : repsAdjusted;
+    const resetLabel = isWeight
+      ? (hasPrescribedWeight ? `Reset to ${prescribedWeight}` : 'Clear weight')
+      : (prescribedRepsNumeric != null ? `Reset to ${prescribedRepsNumeric}` : 'Clear reps');
+    return (
+      <div data-set-row className="-mx-5 pl-5 pr-2.5 min-h-[60px] py-2 border-b border-line" onClick={(e) => e.stopPropagation()}
+        // A press on a stepper must not blur the input: the blur commits and closes the editor first.
+        onMouseDown={(e) => { if (e.target.closest('button')) e.preventDefault(); }}
+      >
+        <div className="flex items-center gap-1.5">
+          <span className="w-[20px] shrink-0 text-sm text-ash type-figure">{setIndex + 1}</span>
+          <IconButton label={`Decrease by ${step} ${stepUnit}`} onClick={(e) => bump(-step, e)} className={STEPPER}>
+            <Minus aria-hidden="true" className="w-5 h-5" />
+          </IconButton>
+          <input
+            ref={inputRef}
+            type="number"
+            inputMode="numeric"
+            aria-label={isWeight ? `Weight in lbs, set ${setIndex + 1}` : `Reps, set ${setIndex + 1}`}
+            value={value}
+            onChange={(e) => (isWeight ? setDraft(e.target.value) : setRepsDraft(e.target.value))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); commit(); }
+              if (e.key === 'Escape') { e.preventDefault(); cancelEdit(e); }
+            }}
+            onBlur={commit}
+            className={`w-24 ${INPUT}`}
+          />
+          <IconButton label={`Increase by ${step} ${stepUnit}`} onClick={(e) => bump(step, e)} className={STEPPER}>
+            <Plus aria-hidden="true" className="w-5 h-5" />
+          </IconButton>
+          <span className="text-sm text-ash">{isWeight ? 'lb' : 'reps'}</span>
+          <IconButton label="Close editor" onClick={cancelEdit} className="ml-auto">
+            <X aria-hidden="true" className="w-5 h-5" />
+          </IconButton>
+        </div>
+        {(canReset || (isWeight && percentText)) && (
+          <div className="mt-1 pl-[26px] pr-2.5 flex items-center justify-between gap-3 text-sm text-ash">
+            <span>{isWeight ? percentText : ''}</span>
+            {canReset && (
+              <button
+                type="button"
+                onClick={isWeight ? resetToPrescribed : resetRepsToPrescribed}
+                className={`min-h-11 underline underline-offset-4 text-chalk rounded ${FOCUS_RING}`}
+              >
+                {resetLabel}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
+      data-set-row
       onClick={rowClickable ? onLogSet : undefined}
-      className={`flex items-center gap-3 p-3 rounded-xl transition-all ${
-        isLogged
-          ? 'bg-gradient-to-r from-green-500/20 to-emerald-500/20 border border-green-500/30'
-          : 'bg-zinc-800/40 hover:bg-zinc-800/60'
-      } ${rowClickable ? 'cursor-pointer' : ''} ${isWorkoutComplete ? 'opacity-75' : ''}`}
+      className={`-mx-5 pl-5 pr-1 grid grid-cols-[26px_minmax(0,1fr)_auto_60px] items-center min-h-[60px] border-b border-line ${rowClickable ? 'cursor-pointer' : ''}`}
     >
-      <div
-        className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-          isLogged
-            ? 'bg-green-500 text-white'
-            : isDisabled
-              ? 'bg-zinc-700'
-              : 'bg-zinc-700 hover:bg-zinc-600'
-        }`}
-      >
-        {isLogged ? (
-          <Check className="w-5 h-5" />
+      <span className="text-sm text-ash type-figure">{setIndex + 1}</span>
+
+      <div className="min-w-0 flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap py-1">
+        {(hasWeight || isBlankWeight) ? (
+          <>
+            <button
+              type="button"
+              onClick={openWeightEditor}
+              disabled={!canEditWeight}
+              className={`relative type-figure rounded before:absolute before:-inset-x-2 before:-inset-y-2 ${FOCUS_RING} ${
+                hasWeight ? `text-[25px] leading-tight ${tone}` : 'text-base text-ash'
+              }`}
+              title={canEditWeight ? [isBlankWeight ? 'Tap to record the weight you lifted' : 'Tap to adjust weight', percentText].filter(Boolean).join(', ') : percentText || undefined}
+            >
+              {hasWeight
+                ? <>{displayedWeight}<span className="ml-0.5 text-sm font-normal text-ash"> lb</span></>
+                : <span className={canEditWeight ? 'underline underline-offset-4 text-chalk' : ''}>{isDisabled || isLogged ? 'No weight' : 'Add weight'}</span>}
+            </button>
+            {percentText && (percentShown
+              ? <span className="text-[13px] text-ash">{percentText}</span>
+              : <span className="sr-only">{percentText}</span>)}
+            {weightField.showAddMax && !isDisabled && !isLogged && onAddMax && (
+              <button type="button" onClick={(e) => { e.stopPropagation(); onAddMax(); }} className={QUIET_ACTION}>
+                + Add Max
+              </button>
+            )}
+            {isAdjusted && <Delta from={prescribedWeight} to={weightOverride} unit=" lb" />}
+          </>
         ) : (
-          <span className="text-sm font-bold">{setIndex + 1}</span>
+          <>
+            {bodyweightHint ? <span className="min-w-0 truncate text-[15px] text-ash">{bodyweightHint}</span> : null}
+            {weightField.canAddWeight && canEditWeight && (
+              <button
+                type="button"
+                onClick={openWeightEditor}
+                aria-label={`Add weight to set ${setIndex + 1}`}
+                className={QUIET_ACTION}
+              >
+                + weight
+              </button>
+            )}
+          </>
         )}
       </div>
 
-      <div className="flex-1 min-w-0">
-        {editingField === 'weight' ? (
-          <div
-            className="flex items-center gap-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={(e) => bumpWeight(-STEP_LBS, e)}
-              className="w-8 h-8 rounded-lg bg-zinc-700 hover:bg-zinc-600 flex items-center justify-center"
-              aria-label={`Decrease by ${STEP_LBS} lbs`}
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-            <input
-              ref={inputRef}
-              type="number"
-              inputMode="numeric"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); commitWeightDraft(); }
-                if (e.key === 'Escape') { e.preventDefault(); cancelEdit(e); }
-              }}
-              onBlur={commitWeightDraft}
-              className="w-20 bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-lg font-bold text-center focus:outline-none focus:border-orange-500"
-            />
-            <button
-              type="button"
-              onClick={(e) => bumpWeight(STEP_LBS, e)}
-              className="w-8 h-8 rounded-lg bg-zinc-700 hover:bg-zinc-600 flex items-center justify-center"
-              aria-label={`Increase by ${STEP_LBS} lbs`}
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-            <span className="text-xs text-zinc-400">lbs</span>
-            {(isAdjusted || (!hasPrescribedWeight && hasLoggedWeight)) && (
-              <button
-                type="button"
-                onClick={resetToPrescribed}
-                className="ml-1 text-xs text-zinc-400 hover:text-orange-400 underline underline-offset-2"
-              >
-                {hasPrescribedWeight ? `Reset to ${prescribedWeight}` : 'Clear weight'}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={cancelEdit}
-              className="ml-auto w-7 h-7 rounded-lg hover:bg-zinc-700 flex items-center justify-center"
-              aria-label="Close editor"
-            >
-              <X className="w-4 h-4 text-zinc-400" />
-            </button>
-          </div>
-        ) : editingField === 'reps' ? (
-          <div
-            className="flex items-center gap-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={(e) => bumpReps(-STEP_REPS, e)}
-              className="w-8 h-8 rounded-lg bg-zinc-700 hover:bg-zinc-600 flex items-center justify-center"
-              aria-label={`Decrease by ${STEP_REPS} rep`}
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-            <input
-              ref={inputRef}
-              type="number"
-              inputMode="numeric"
-              value={repsDraft}
-              onChange={(e) => setRepsDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); commitRepsDraft(); }
-                if (e.key === 'Escape') { e.preventDefault(); cancelEdit(e); }
-              }}
-              onBlur={commitRepsDraft}
-              className="w-16 bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-lg font-bold text-center focus:outline-none focus:border-orange-500"
-            />
-            <button
-              type="button"
-              onClick={(e) => bumpReps(STEP_REPS, e)}
-              className="w-8 h-8 rounded-lg bg-zinc-700 hover:bg-zinc-600 flex items-center justify-center"
-              aria-label={`Increase by ${STEP_REPS} rep`}
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-            <span className="text-xs text-zinc-400">reps</span>
-            {repsAdjusted && (
-              <button
-                type="button"
-                onClick={resetRepsToPrescribed}
-                className="ml-1 text-xs text-zinc-400 hover:text-orange-400 underline underline-offset-2"
-              >
-                {prescribedRepsNumeric != null ? `Reset to ${prescribedRepsNumeric}` : 'Clear reps'}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={cancelEdit}
-              className="ml-auto w-7 h-7 rounded-lg hover:bg-zinc-700 flex items-center justify-center"
-              aria-label="Close editor"
-            >
-              <X className="w-4 h-4 text-zinc-400" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-baseline gap-2 flex-wrap">
-            {(hasWeight || isBlankWeight) ? (
-              <>
-                <button
-                  type="button"
-                  onClick={openWeightEditor}
-                  disabled={isDisabled || isLogged || !onWeightChange}
-                  className={`text-lg font-bold ${
-                    isBlankWeight ? 'text-zinc-400' : ''
-                  } ${
-                    !isDisabled && !isLogged && onWeightChange
-                      ? 'hover:text-orange-400 transition-colors underline decoration-dotted decoration-zinc-600 underline-offset-4'
-                      : ''
-                  }`}
-                  title={!isLogged && onWeightChange ? (isBlankWeight ? 'Tap to record the weight you lifted' : 'Tap to adjust weight') : undefined}
-                >
-                  {hasWeight ? `${displayedWeight} lbs` : (isDisabled || isLogged ? 'No weight' : 'Add weight')}
-                </button>
-                {percentage != null && (
-                  <span className="text-xs text-zinc-400">{hasWeight ? `@ ${percentage}% 1RM` : `${percentage}% of 1RM`}</span>
-                )}
-                {weightField.showAddMax && !isDisabled && !isLogged && onAddMax && (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onAddMax(); }}
-                    className="text-xs text-orange-500 hover:text-orange-400 font-medium transition-colors"
-                  >
-                    + Add Max
-                  </button>
-                )}
-                {isAdjusted && (
-                  <span
-                    className={`text-xs font-medium px-1.5 py-0.5 rounded-md ${
-                      weightOverride < prescribedWeight
-                        ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                        : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                    }`}
-                  >
-                    {weightOverride < prescribedWeight ? '↓' : '↑'}{' '}
-                    {Math.abs(weightOverride - prescribedWeight)} lbs
-                  </span>
-                )}
-              </>
-            ) : (
-              <>
-                {bodyweightHint ? (
-                  <span className="text-sm text-zinc-400 truncate">
-                    {bodyweightHint}
-                  </span>
-                ) : null}
-                {weightField.canAddWeight && !isDisabled && !isLogged && onWeightChange && (
-                  <button
-                    type="button"
-                    onClick={openWeightEditor}
-                    aria-label={`Add weight to set ${setIndex + 1}`}
-                    className="text-xs text-orange-500 hover:text-orange-400 font-medium transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
-                  >
-                    + weight
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
-      {editingField !== 'reps' && (() => {
-        const repsText = repsOverride != null
-          ? String(repsOverride)
-          : (reps == null ? '' : String(reps));
-        const truncated = repsText.length > REPS_VISIBLE_MAX
-          ? `${repsText.slice(0, REPS_VISIBLE_MAX - 1)}…`
-          : repsText;
-        return (
-          <button
-            type="button"
-            onClick={openRepsEditor}
-            disabled={isDisabled || isLogged || !onRepsChange}
-            className={`flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${
-              !isDisabled && !isLogged && onRepsChange
-                ? 'hover:text-orange-400 transition-colors'
-                : 'text-zinc-400'
-            }`}
-            title={!isLogged && onRepsChange ? 'Tap to log actual reps' : (repsText.length > REPS_VISIBLE_MAX ? repsText : undefined)}
-          >
-            <span className={repsAdjusted ? 'font-bold text-white' : 'text-zinc-400'}>
-              {truncated}
-            </span>
-            {repsAdjusted && prescribedRepsNumeric != null && (
-              <span
-                className={`text-xs font-medium px-1.5 py-0.5 rounded-md ${
-                  repsOverride < prescribedRepsNumeric
-                    ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                    : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                }`}
-              >
-                {repsOverride < prescribedRepsNumeric ? '↓' : '↑'}{' '}
-                {Math.abs(repsOverride - prescribedRepsNumeric)}
-              </span>
-            )}
-          </button>
-        );
-      })()}
+      <button
+        type="button"
+        onClick={openRepsEditor}
+        disabled={!canEditReps}
+        className={`min-h-11 min-w-11 max-w-[9.5rem] justify-self-end flex items-center justify-end gap-1.5 pl-2 pr-1 rounded ${FOCUS_RING}`}
+        title={canEditReps ? 'Tap to log actual reps' : undefined}
+      >
+        {/* Free text such as "AMRAP, two in reserve" wraps to two lines; the clamp stops a polluted string there. */}
+        <span className={`min-w-0 line-clamp-2 break-words text-right leading-tight type-figure ${isCount ? 'text-[19px]' : 'text-base'} ${isLogged ? 'text-ash font-medium' : `text-chalk ${repsAdjusted ? 'font-extrabold' : 'font-semibold'}`}`}>
+          {isCount && <span className="mr-1 text-[15px] font-normal text-ash">×</span>}
+          {repsText}
+        </span>
+        {repsAdjusted && prescribedRepsNumeric != null && <Delta from={prescribedRepsNumeric} to={repsOverride} />}
+      </button>
+
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onLogSet(); }}
+        disabled={isDisabled}
+        aria-pressed={isLogged}
+        aria-label={`Log set ${setIndex + 1}`}
+        className={`group h-[60px] w-[60px] flex items-center justify-center rounded ${FOCUS_RING}`}
+      >
+        <span
+          className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+            isLogged
+              ? 'bg-chalk text-ground'
+              : isNext ? 'border-[2.5px] border-ember' : 'border-[1.75px] border-edge group-hover:border-chalk'
+          }`}
+        >
+          {isLogged && <Check aria-hidden="true" className="w-[18px] h-[18px]" strokeWidth={3} />}
+        </span>
+      </button>
     </div>
   );
 }
