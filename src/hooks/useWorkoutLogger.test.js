@@ -113,6 +113,37 @@ describe('useWorkoutLogger.logSet failure handling', () => {
   });
 });
 
+describe('useWorkoutLogger.logSet without a gym', () => {
+  const noGym = { ...props, gymId: null };
+
+  it('rolls the tick back, tells the lifter and logs why, instead of returning silently', async () => {
+    const view = renderHook(() => useWorkoutLogger(noGym));
+
+    await view.result.current.logSet(0, 0, tap);
+
+    expect(key in view.result.current.exerciseLog).toBe(false);
+    expect(db.logSet).not.toHaveBeenCalled();
+    expect(enqueueWrite).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('Could not save that set yet. Reload the app and try again.');
+    const [category, message, , userId, component, operation, , context] = db.logError.mock.calls[0];
+    expect([category, message, userId, component, operation]).toEqual([
+      'database', 'logSet not saved: no gym is loaded', 'u1', 'useWorkoutLogger.js', 'logSet',
+    ]);
+    expect(context).toMatchObject({ reason: 'no_gym', week: 2, day: 'Monday', exerciseIndex: 0, setIndex: 0 });
+  });
+
+  it('restores the previous entry when the set was already logged', async () => {
+    const view = renderHook(() => useWorkoutLogger(noGym));
+    const previous = { completed: true, actualWeight: 135, actualReps: 5 };
+    view.result.current.setExerciseLog({ [key]: previous });
+
+    await view.result.current.logSet(0, 0, tap);
+
+    expect(view.result.current.exerciseLog[key]).toEqual(previous);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('useWorkoutLogger skip handling', () => {
   it('queues a skip that failed on the network and still reports success', async () => {
     db.logMissedDay.mockRejectedValue(writeError('network', 'Failed to fetch'));

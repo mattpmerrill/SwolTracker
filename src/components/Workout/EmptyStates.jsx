@@ -1,15 +1,17 @@
 import { Brain, Clock } from 'lucide-react';
 
 /**
- * No workout programmed state
+ * No workout programmed state. The words and which buttons show come from `view`
+ * (noWorkoutView in utils/workoutEmptyState.js); this component only draws them.
  */
 export function NoWorkoutState({
-  weekRange,
-  groupRole,
-  groupLeader,
-  onGenerateWorkout,
+  view,
+  groupLeaderName,
+  onPlanProgram,
+  onPlanWeek,
   onGoToCurrentWeek,
 }) {
+  const onPrimary = view.primaryAction === 'plan-program' ? onPlanProgram : onPlanWeek;
   return (
     <div className="mt-8 text-center py-12">
       <div className="relative w-32 h-32 mx-auto mb-6">
@@ -40,63 +42,43 @@ export function NoWorkoutState({
       </div>
 
       <h3 className="text-2xl font-bold mb-3 bg-gradient-to-r from-orange-400 to-purple-400 bg-clip-text text-transparent">
-        No Workout Planned Yet!
+        {view.heading}
       </h3>
 
-      {groupRole === 'member' ? (
-        <>
-          <p className="text-zinc-400 max-w-sm mx-auto mb-6 leading-relaxed">
-            Nothing is planned for {weekRange || 'this week'} yet. Waiting for{' '}
-            {groupLeader?.name} to plan it.
-          </p>
-          <div className="flex flex-col gap-3 max-w-xs mx-auto">
-            <div className="py-4 px-6 rounded-xl bg-blue-500/20 border border-blue-500/30 text-center">
-              <p className="text-sm text-blue-400 font-medium">
-                Following {groupLeader?.name}'s Program
-              </p>
-              <p className="text-xs text-zinc-500 mt-1">
-                Check back later or ask them to generate this week
-              </p>
-            </div>
-            <button
-              onClick={onGoToCurrentWeek}
-              className="py-3 px-6 rounded-xl bg-zinc-800 font-medium hover:bg-zinc-700 transition-colors text-zinc-300"
-            >
-              ← Back to Current Week
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-zinc-400 max-w-sm mx-auto mb-6 leading-relaxed">
-            Nothing is planned for {weekRange || 'this week'} yet. Use the AI Coach to
-            generate a program for it.
-          </p>
-          <div className="flex flex-col gap-3 max-w-xs mx-auto">
-            <button
-              onClick={onGenerateWorkout}
-              className="py-4 px-6 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 font-semibold hover:opacity-90 transition-all flex items-center justify-center gap-2 shadow-lg shadow-green-500/25"
-            >
-              <Brain className="w-5 h-5" />
-              Review + Generate
-            </button>
-            <button
-              onClick={onGoToCurrentWeek}
-              className="py-3 px-6 rounded-xl bg-zinc-800 font-medium hover:bg-zinc-700 transition-colors text-zinc-300"
-            >
-              ← Back to Current Week
-            </button>
-          </div>
-          <div className="mt-8 p-4 bg-zinc-900/50 rounded-2xl border border-zinc-800/50 max-w-sm mx-auto">
-            <p className="text-xs text-zinc-500 uppercase tracking-wider mb-2">
-              Pro Tip
+      <p className="text-zinc-400 max-w-sm mx-auto mb-6 leading-relaxed">
+        {view.body}
+      </p>
+      <div className="flex flex-col gap-3 max-w-xs mx-auto">
+        {view.variant === 'member' && (
+          <div className="py-4 px-6 rounded-xl bg-blue-500/20 border border-blue-500/30 text-center">
+            <p className="text-sm text-blue-400 font-medium">
+              Following {groupLeaderName}'s Program
             </p>
-            <p className="text-sm text-zinc-400">
-              🎯 Keep the momentum going by planning ahead. Great progress so far!
+            <p className="text-xs text-zinc-500 mt-1">
+              Check back later or ask them to generate this week
             </p>
           </div>
-        </>
-      )}
+        )}
+        {view.primaryAction && (
+          <button
+            type="button"
+            onClick={onPrimary}
+            className="py-4 px-6 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 font-semibold hover:opacity-90 transition-all flex items-center justify-center gap-2 shadow-lg shadow-green-500/25"
+          >
+            <Brain className="w-5 h-5" />
+            {view.primaryLabel}
+          </button>
+        )}
+        {view.showBackToCurrent && (
+          <button
+            type="button"
+            onClick={onGoToCurrentWeek}
+            className="py-3 px-6 rounded-xl bg-zinc-800 font-medium hover:bg-zinc-700 transition-colors text-zinc-300"
+          >
+            ← Back to Current Week
+          </button>
+        )}
+      </div>
     </div>
   );
 }

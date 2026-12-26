@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createProgramsRepo } from './programs';
 import { createMockSupabase } from '../../test/mockSupabase';
 
@@ -35,5 +35,31 @@ describe('programsRepo', () => {
     const saved = await repo.saveWorkoutProgram('g1', 1, { days: [] }, 'u1', true, 'notes');
     expect(saved?.id).toBe('p1');
     expect(saved?.ai_generated).toBe(true);
+  });
+
+  it('saveWorkoutProgram upserts on (gym_id, week_number), which needs the owner UPDATE policy (047)', async () => {
+    const sb = createMockSupabase();
+    sb.respond('workout_programs', 'single', { data: { id: 'p1' }, error: null });
+    await createProgramsRepo(sb).saveWorkoutProgram('g1', 3, { Monday: {} }, 'u1');
+    const upsert = sb.calls.find(([table, name]) => table === 'workout_programs' && name === 'upsert');
+    expect(upsert[2][1]).toEqual({ onConflict: 'gym_id,week_number' });
+    expect(upsert[2][0]).toMatchObject({ gym_id: 'g1', week_number: 3, created_by: 'u1', ai_generated: false });
+  });
+
+  it('saveWorkoutProgram returns null and logs when the database refuses the write', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sb = createMockSupabase();
+    sb.respond('workout_programs', 'single', {
+      data: null,
+      error: { code: '42501', message: 'new row violates row-level security policy' },
+    });
+    const saved = await createProgramsRepo(sb).saveWorkoutProgram('g1', 1, {}, 'u1');
+    expect(saved).toBeNull();
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('saveWorkoutProgram returns null without a client', async () => {
+    expect(await createProgramsRepo(null).saveWorkoutProgram('g1', 1, {}, 'u1')).toBeNull();
   });
 });
