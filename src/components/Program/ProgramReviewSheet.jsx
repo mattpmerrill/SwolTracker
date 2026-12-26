@@ -1,15 +1,17 @@
 import { useEffect, useId, useRef } from 'react';
-import { ArrowDown, ArrowUp, Loader2, RefreshCw, X } from 'lucide-react';
+import { Loader2, RefreshCw, X } from 'lucide-react';
 import { useProgram } from '../../contexts';
+import { describeChange } from '../../lib/liftBoard';
 import { REVIEW_STATUS, useProgramReviewData } from '../../hooks/useProgramReviewData';
+import Button from '../ui/Button';
+import { FOCUS_RING } from '../ui/styles';
 
-const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400';
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function Section({ title, children }) {
   return (
-    <section className="rounded-2xl bg-zinc-950/60 border border-zinc-800 p-4">
-      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-zinc-400">{title}</h3>
+    <section className="border-t border-line px-5 py-4">
+      <h3 className="mb-3 text-[17px] font-semibold">{title}</h3>
       {children}
     </section>
   );
@@ -19,9 +21,9 @@ function Section({ title, children }) {
 // screen, so a screen reader hears "Done, 7" while the eye reads "7, Done".
 function Stat({ label, value }) {
   return (
-    <div className="flex flex-col-reverse rounded-xl bg-zinc-800/60 border border-zinc-700/40 px-2 py-2 text-center">
-      <dt className="text-[11px] uppercase tracking-wide text-zinc-400">{label}</dt>
-      <dd className="text-lg font-bold text-white">{value}</dd>
+    <div className="flex flex-col-reverse justify-end">
+      <dt className="text-sm text-ash">{label}</dt>
+      <dd className="type-figure text-[32px] leading-none font-bold mb-1">{value}</dd>
     </div>
   );
 }
@@ -35,19 +37,12 @@ function To() {
   );
 }
 
-// "+15 lb" / "-10 lb" / "no change": the sign is in the text and an arrow sits beside it, so color is
-// never the only signal. A drop is amber, not red: a lower estimate is information (a lighter block, a
-// deload), not an error.
+// "+15 lb" / "-10 lb" / "no change": the sign is in the text, so color is never the only signal. A drop
+// is warn, not stop: a lower estimate is information (a lighter block, a deload), not an error.
 function Change({ change }) {
-  if (change === 0) return <span className="ml-2 font-semibold text-zinc-300">No change</span>;
-  const up = change > 0;
-  const Arrow = up ? ArrowUp : ArrowDown;
-  return (
-    <span className={`ml-2 inline-flex items-center gap-0.5 font-semibold ${up ? 'text-green-400' : 'text-amber-300'}`}>
-      <Arrow aria-hidden="true" className="w-3.5 h-3.5" />
-      {up ? `+${change} lb` : `\u2212${-change} lb`}
-    </span>
-  );
+  const described = describeChange(change);
+  const tone = { up: 'text-chalk', down: 'text-warn', flat: 'text-ash' }[described.direction];
+  return <span className={`inline-block min-w-18 text-right font-semibold ${tone}`}>{described.text}</span>;
 }
 
 function Sessions({ review }) {
@@ -56,7 +51,7 @@ function Sessions({ review }) {
     <Section title="Sessions">
       {/* Two by two on a phone: "Not logged" does not fit a quarter of the width, and a label that
           wraps in one tile pushes its number out of line with the others. */}
-      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-4">
         <Stat label="Done" value={sessions.done} />
         <Stat label="Skipped" value={sessions.skipped} />
         <Stat label={review.unaccountedLabel} value={sessions.unaccounted} />
@@ -68,18 +63,21 @@ function Sessions({ review }) {
             <li key={week.week}>
               <div className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0">
-                  <span className="text-sm font-semibold text-white">{week.label}</span>
-                  {week.dateRange && <span className="ml-2 text-xs text-zinc-400">{week.dateRange}</span>}
+                  <span className="text-sm font-semibold">{week.label}</span>
+                  {week.dateRange && <span className="ml-2 text-sm text-ash">{week.dateRange}</span>}
                 </span>
-                <span className="shrink-0 text-xs text-zinc-300">
+                <span className="shrink-0 type-figure text-sm text-ash">
                   {week.planned === 0
                     ? 'Nothing planned'
                     : `${week.done} of ${week.planned} done${week.skipped > 0 ? `, ${week.skipped} skipped` : ''}`}
                 </span>
               </div>
+              {/* One segment per planned session, so a full week does not read as a divider. */}
               {week.planned > 0 && (
-                <div aria-hidden="true" className="mt-1.5 h-1.5 rounded-full bg-zinc-700 overflow-hidden">
-                  <div className="h-full rounded-full bg-green-400" style={{ width: `${Math.round(week.fraction * 100)}%` }} />
+                <div aria-hidden="true" className="mt-1.5 flex gap-0.5">
+                  {Array.from({ length: week.planned }, (_, i) => (
+                    <span key={i} className={`h-1.5 flex-1 rounded-[1px] ${i < week.done ? 'bg-chalk' : 'bg-line'}`} />
+                  ))}
                 </div>
               )}
             </li>
@@ -96,24 +94,24 @@ function Lifts({ review }) {
     <Section title="Main lifts, estimated 1RM">
       {review.lifts.length > 0 ? (
         <>
-          <p className="-mt-1 mb-3 text-xs text-zinc-400">{review.liftsExplanation}</p>
+          <p className="-mt-2 mb-3 text-sm text-ash">{review.liftsExplanation}</p>
           <ul className="space-y-3">
             {review.lifts.map((lift) => (
               <li key={lift.lift}>
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate text-sm font-semibold text-white">{lift.lift}</span>
-                  <span className="shrink-0 text-sm text-zinc-200">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="min-w-0 break-words font-semibold">{lift.lift}</span>
+                  <span className="shrink-0 type-figure text-sm">
                     {lift.firstE1rm}<To />{lift.lastE1rm} lb
                     <Change change={lift.change} />
                   </span>
                 </div>
-                <p className="text-xs text-zinc-400">{lift.firstLabel} to {lift.lastLabel}</p>
+                <p className="text-sm text-ash">{lift.firstLabel} to {lift.lastLabel}</p>
               </li>
             ))}
           </ul>
         </>
       ) : (
-        <p className="text-sm text-zinc-400">{review.liftsNote}</p>
+        <p className="text-sm text-ash">{review.liftsNote}</p>
       )}
     </Section>
   );
@@ -126,8 +124,8 @@ function MaxChanges({ review }) {
       <ul className="space-y-2">
         {review.maxChanges.map((max) => (
           <li key={max.lift} className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate font-semibold text-white">{max.lift}</span>
-            <span className="shrink-0 text-zinc-200">
+            <span className="min-w-0 break-words font-semibold">{max.lift}</span>
+            <span className="shrink-0 type-figure">
               {max.from === null ? `Set at ${max.to} lb` : <>{max.from}<To />{max.to} lb</>}
             </span>
           </li>
@@ -145,13 +143,13 @@ function BlockScores({ review }) {
         {review.blockScores.map((block) => (
           <li key={block.key} className="flex items-baseline justify-between gap-3 text-sm">
             <span className="min-w-0">
-              <span className="font-semibold text-white">{block.label}</span>
-              <span className="ml-2 text-xs text-zinc-400">{block.type}</span>
-              <span className="block text-xs text-zinc-400">
+              <span className="font-semibold">{block.label}</span>
+              <span className="ml-2 text-sm text-ash">{block.type}</span>
+              <span className="block text-sm text-ash">
                 {block.weekLabel}{block.attempts > 1 ? `, best of ${block.attempts}` : ''}
               </span>
             </span>
-            <span className="shrink-0 text-zinc-200">{block.score}</span>
+            <span className="shrink-0 type-figure text-xl font-semibold">{block.score}</span>
           </li>
         ))}
       </ul>
@@ -163,8 +161,8 @@ function SkippedDay({ review }) {
   if (!review.skippedDay) return null;
   return (
     <Section title="What got skipped">
-      <p className="text-sm text-zinc-200">{review.skippedDay.text}</p>
-      {review.skippedDay.reasonText && <p className="mt-1 text-sm text-zinc-400">{review.skippedDay.reasonText}</p>}
+      <p className="text-sm">{review.skippedDay.text}</p>
+      {review.skippedDay.reasonText && <p className="mt-1 text-sm text-ash">{review.skippedDay.reasonText}</p>}
     </Section>
   );
 }
@@ -229,21 +227,21 @@ export default function ProgramReviewSheet({ cycle, userId, isOwner, onPlanNext,
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => onClose()} aria-hidden="true" />
+      <div className="absolute inset-0 bg-ground/80" onClick={() => onClose()} aria-hidden="true" />
       <div
         ref={dialogRef}
         data-testid="program-review-sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative flex flex-col w-full max-w-lg max-h-[92dvh] bg-zinc-900 rounded-t-3xl sm:rounded-3xl border border-zinc-700/50 shadow-2xl"
+        className="relative flex flex-col w-full max-w-lg max-h-[92dvh] overflow-hidden bg-raise border border-line rounded-t-sheet sm:rounded-sheet"
       >
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-zinc-800 shrink-0">
+        <div className="flex items-start justify-between gap-3 pl-5 pr-3 py-3 border-b border-line shrink-0">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-lg font-bold text-white">{header.title}</h2>
-            <p className="truncate text-sm font-semibold text-orange-400">{header.programName}</p>
-            {header.goal && <p className="text-xs text-zinc-300">{header.goal}</p>}
-            <p className="text-xs text-zinc-400">
+            <h2 id={titleId} className="type-title text-xl">{header.title}</h2>
+            <p className="mt-1 font-semibold break-words">{header.programName}</p>
+            {header.goal && <p className="text-sm">{header.goal}</p>}
+            <p className="text-sm text-ash">
               {[header.dateRange, header.scopeLabel].filter(Boolean).join(' \u00b7 ')}
             </p>
           </div>
@@ -252,63 +250,55 @@ export default function ProgramReviewSheet({ cycle, userId, isOwner, onPlanNext,
             type="button"
             onClick={() => onClose()}
             aria-label="Close"
-            className={`shrink-0 flex items-center justify-center w-11 h-11 -mr-2 -mt-1 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors ${FOCUS_RING}`}
+            className={`shrink-0 flex items-center justify-center w-11 h-11 rounded-control text-ash hover:text-chalk hover:bg-raise-2 ${FOCUS_RING}`}
           >
             <X aria-hidden="true" className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-4 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto">
           {status === REVIEW_STATUS.LOADING && (
-            <div role="status" className="flex items-center justify-center gap-3 py-12 text-sm text-zinc-300">
-              <Loader2 aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin text-orange-500" />
+            <div role="status" className="flex items-center justify-center gap-3 py-12 text-sm text-ash">
+              <Loader2 aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin" />
               Reading your training...
             </div>
           )}
 
           {status === REVIEW_STATUS.ERROR && (
-            <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-center">
-              <p className="text-sm font-semibold text-white">The review could not be loaded</p>
-              <p className="mt-1 text-sm text-zinc-300 text-balance">Check your connection and try again. Nothing was changed.</p>
-              <button
-                type="button"
-                onClick={retry}
-                className={`mt-3 inline-flex items-center justify-center gap-2 min-h-11 px-5 rounded-xl bg-zinc-800 text-sm font-semibold text-white hover:bg-zinc-700 ${FOCUS_RING}`}
-              >
+            <div role="alert" className="px-5 py-10 text-center">
+              <p className="text-xl font-semibold">The review could not be loaded</p>
+              <p className="mt-1 text-sm text-ash text-balance">Check your connection and try again. Nothing was changed.</p>
+              <Button onClick={retry} className="mt-4">
                 <RefreshCw aria-hidden="true" className="w-4 h-4" />
                 Try again
-              </button>
+              </Button>
             </div>
           )}
 
           {status === REVIEW_STATUS.READY && review && (
             <>
-              <div className="px-1">
-                <p className="text-xl font-bold text-white">{review.headline}</p>
-                {review.lines.map((line) => <p key={line} className="mt-1 text-sm text-zinc-300">{line}</p>)}
+              <div className="px-5 py-4">
+                <p className="type-title text-[25px]">{review.headline}</p>
+                {review.lines.map((line) => <p key={line} className="mt-2 text-sm text-ash">{line}</p>)}
               </div>
               <Sessions review={review} />
               <Lifts review={review} />
               <MaxChanges review={review} />
               <BlockScores review={review} />
               <SkippedDay review={review} />
-              {review.notes.map((note) => <p key={note} className="px-1 text-xs text-zinc-400">{note}</p>)}
+              {review.notes.map((note) => <p key={note} className="px-5 py-2 text-sm text-ash">{note}</p>)}
             </>
           )}
         </div>
 
         {showFooter && (
-          <div className="shrink-0 border-t border-zinc-800 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+          <div className="shrink-0 border-t border-line px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
             {actions.planNext ? (
-              <button
-                type="button"
-                onClick={() => onPlanNext({ cycle, review })}
-                className={`w-full min-h-12 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 text-base font-semibold text-white hover:opacity-90 transition-opacity ${FOCUS_RING}`}
-              >
+              <Button variant="primary" onClick={() => onPlanNext({ cycle, review })} className="w-full">
                 Plan your next program
-              </button>
+              </Button>
             ) : (
-              <p className="text-sm text-zinc-300">{actions.memberNote}</p>
+              <p className="text-sm text-ash">{actions.memberNote}</p>
             )}
           </div>
         )}

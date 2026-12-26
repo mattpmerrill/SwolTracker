@@ -1,66 +1,72 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, X } from 'lucide-react';
-import { buildProgramOverview, describePlanProgramAction } from '../../lib/programOverviewSheet';
+import { ChevronDown, X } from 'lucide-react';
+import { BUTTON, FOCUS_RING } from '../ui/styles';
+import { DAYS_OF_WEEK } from '../../constants';
+import { buildProgramOverview, describePlanProgramAction, describeWeekRow } from '../../lib/programOverviewSheet';
 
-const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400';
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-// Text, not just color, carries the state of a day.
-const DAY_STATE = {
-  done: { word: 'Done', className: 'text-green-400' },
-  missed: { word: 'Skipped', className: 'text-amber-300' },
-  planned: { word: '', className: 'text-zinc-400' },
-  rest: { word: '', className: 'text-zinc-500' },
-};
+// Shape tells the states apart; color only repeats it.
+function Mark({ state }) {
+  if (state === 'rest') return <span className="w-1 h-1 rounded-full bg-edge" />;
+  return (
+    <svg viewBox="0 0 16 16" className="w-4 h-4">
+      {state === 'done' && <circle cx="8" cy="8" r="7" className="fill-chalk" />}
+      {state === 'partial' && (
+        <>
+          <circle cx="8" cy="8" r="6.25" className="fill-none stroke-chalk" strokeWidth="1.5" />
+          <path d="M1.75 8a6.25 6.25 0 0 0 12.5 0Z" className="fill-chalk" />
+        </>
+      )}
+      {state === 'missed' && <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" className="stroke-warn" strokeWidth="2.25" strokeLinecap="round" />}
+      {state === 'planned' && <circle cx="8" cy="8" r="6.25" className="fill-none stroke-edge" strokeWidth="1.5" />}
+    </svg>
+  );
+}
+
+const LEGEND = [['done', 'Done'], ['partial', 'Part done'], ['missed', 'Skipped'], ['planned', 'Planned'], ['rest', 'Rest']];
+const COLUMNS = 'grid grid-cols-[5.25rem_repeat(7,minmax(0,1fr))] items-center';
 
 function WeekRow({ week, onSelect }) {
-  const restDays = week.days.filter((day) => day.state === 'rest');
+  const training = week.days.filter((day) => day.state !== 'rest');
+  // "Week 2 of 4" repeats the program's length on every row; the group header already says it.
+  const shortLabel = week.label.replace(/ of \d+$/, '');
   return (
-    <li
-      data-current-week={week.isCurrent || undefined}
-      className={`py-3 border-t border-zinc-800/70 first:border-t-0 ${week.isCurrent ? 'bg-orange-500/10 rounded-lg px-2 -mx-2 border-transparent' : ''}`}
-    >
+    <li data-current-week={week.isCurrent || undefined} className="border-b border-line">
       <button
         type="button"
         onClick={() => onSelect(week.week)}
-        className={`w-full flex items-center justify-between gap-2 text-left rounded-lg ${FOCUS_RING}`}
+        aria-label={describeWeekRow(week)}
+        className={`w-full text-left px-5 py-2 -outline-offset-2 hover:bg-raise-2 ${week.isCurrent ? 'bg-raise-2' : ''} ${FOCUS_RING}`}
       >
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold text-white">
-            {week.label}
-            {week.isCurrent && <span className="ml-2 text-[11px] font-medium text-orange-300">This week</span>}
+        <span className={`${COLUMNS} min-h-10`}>
+          <span className="min-w-0">
+            <span className={`block text-sm leading-tight ${week.isCurrent ? 'font-bold' : 'font-semibold'}`}>{shortLabel}</span>
+            {week.dateRange && week.dateRange !== week.label && (
+              <span className="block text-xs leading-tight text-ash">{week.dateRange}</span>
+            )}
+            {week.isCurrent && <span className="block text-xs leading-tight text-ash">This week</span>}
           </span>
-          {week.dateRange && week.dateRange !== week.label && (
-            <span className="block text-xs text-zinc-400">{week.dateRange}</span>
-          )}
-        </span>
-        <span className="shrink-0 flex items-center gap-1 text-xs text-zinc-400">
-          {/* A program whose weeks are not written yet would repeat "Not planned" down the sheet;
-              a quiet dash says the same without the wall of text. */}
           {week.hasProgram
-            ? `${week.done}/${week.planned} done`
-            : <span role="img" aria-label="Not planned yet" className="text-zinc-600">{'\u2014'}</span>}
-          <ChevronRight aria-hidden="true" className="w-4 h-4 text-zinc-500" />
+            ? week.days.map((day) => (
+              <span key={day.day} className="relative h-9 flex items-center justify-center">
+                <Mark state={day.state} />
+                {day.isToday && <span className="absolute bottom-0 w-3.5 h-0.5 rounded-full bg-ember" />}
+              </span>
+            ))
+            : <span className="col-span-7 text-sm text-ash text-center">Not planned</span>}
         </span>
+        {week.isCurrent && training.length > 0 && (
+          <span className="mt-1 block text-sm text-ash">
+            {training.map((day) => (
+              <span key={day.day} className="flex">
+                <span className={`w-13 shrink-0 ${day.isToday ? 'text-ember font-semibold' : 'text-chalk'}`}>{day.isToday ? 'Today' : day.day.slice(0, 3)}</span>
+                <span className="min-w-0 truncate">{day.focus}</span>
+              </span>
+            ))}
+          </span>
+        )}
       </button>
-      {week.hasProgram && (
-        <ul className="mt-2 space-y-1">
-          {week.days.filter((day) => day.state !== 'rest').map((day) => {
-            const tone = DAY_STATE[day.state];
-            return (
-              <li key={day.day} className="flex items-baseline justify-between gap-3 text-xs min-w-0">
-                <span className="truncate text-zinc-300">
-                  <span className="font-semibold text-zinc-400">{day.day.slice(0, 3)}</span> {day.focus}
-                </span>
-                {tone.word && <span className={`shrink-0 ${tone.className}`}>{tone.word}</span>}
-              </li>
-            );
-          })}
-          {restDays.length > 0 && (
-            <li className="text-xs text-zinc-500">Rest: {restDays.map((day) => day.day.slice(0, 3)).join(', ')}</li>
-          )}
-        </ul>
-      )}
     </li>
   );
 }
@@ -68,15 +74,12 @@ function WeekRow({ week, onSelect }) {
 // The whole-program builder's front door. Loud when the lifter is on no program (it is why they came),
 // quiet inside one.
 function PlanProgramButton({ action, onClick }) {
-  const look = action.prominent
-    ? 'min-h-12 text-base bg-gradient-to-r from-orange-700 to-red-700 text-white hover:opacity-90 transition-opacity'
-    : 'min-h-11 text-sm border border-zinc-700 bg-zinc-800/60 text-orange-300 hover:bg-zinc-800 hover:text-orange-200';
   return (
     <button
       type="button"
       data-testid="program-plan-open"
       onClick={onClick}
-      className={`w-full rounded-xl px-4 font-semibold ${look} ${FOCUS_RING}`}
+      className={`w-full ${BUTTON[action.prominent ? 'primary' : 'secondary']}`}
     >
       {action.label}
     </button>
@@ -87,46 +90,53 @@ function Group({ group, open, onToggle, onSelectWeek, onReviewProgram }) {
   const bodyId = useId();
   const sessions = group.sessionsPlanned > 0 ? `${group.sessionsDone} of ${group.sessionsPlanned} sessions done` : 'No sessions planned';
   return (
-    <section className="rounded-2xl bg-zinc-950/60 border border-zinc-800">
+    <section>
       <h3>
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
           aria-controls={bodyId}
-          className={`w-full flex items-center gap-3 px-4 py-3 text-left rounded-2xl hover:bg-zinc-800/40 ${FOCUS_RING}`}
+          className={`w-full flex items-center gap-3 px-5 py-4 text-left -outline-offset-2 ${FOCUS_RING}`}
         >
           <span className="min-w-0 flex-1 block">
-            <span className="block text-base font-bold text-white truncate">{group.title}</span>
-            <span className="block text-xs text-zinc-400">
+            <span className="block text-xl font-bold leading-tight break-words">{group.title}</span>
+            <span className="block mt-1 text-sm text-ash">
               {[group.progressLabel, group.dateRange].filter(Boolean).join(' \u00b7 ')}
             </span>
-            {group.cycle?.goal && <span className="block text-xs text-zinc-400">{group.cycle.goal}</span>}
-            <span className="block text-xs text-zinc-400">
+            {group.cycle?.goal && <span className="block text-sm text-ash">{group.cycle.goal}</span>}
+            <span className="block text-sm text-ash">
               {group.hasWorkouts ? sessions : 'No workouts are planned for these weeks yet.'}
             </span>
           </span>
-          <ChevronDown aria-hidden="true" className={`w-5 h-5 shrink-0 text-zinc-500 ${open ? 'rotate-180' : ''}`} />
+          <ChevronDown aria-hidden="true" className={`w-5 h-5 shrink-0 text-ash ${open ? 'rotate-180' : ''}`} />
         </button>
       </h3>
       {group.canReview && (
-        <div className="px-4 pb-3">
+        <div className="px-5 pb-3">
           <button
             type="button"
             data-testid="program-review-open"
             onClick={() => onReviewProgram(group.cycle)}
             aria-label={`Review ${group.title}`}
-            className={`min-h-11 px-4 rounded-xl border border-zinc-700 bg-zinc-800/60 text-sm font-semibold text-orange-300 hover:bg-zinc-800 hover:text-orange-200 ${FOCUS_RING}`}
+            className={`min-h-11 px-5 rounded-control border border-edge text-sm font-semibold hover:bg-raise-2 ${FOCUS_RING}`}
           >
             Review
           </button>
         </div>
       )}
       {open && (
-        <ul id={bodyId} className="px-4 pb-2">
-          {group.weeks.map((week) => <WeekRow key={week.week} week={week} onSelect={onSelectWeek} />)}
-        </ul>
+        <div id={bodyId}>
+          <div aria-hidden="true" className={`${COLUMNS} px-5 pb-1 text-xs text-ash border-b border-line`}>
+            <span />
+            {DAYS_OF_WEEK.map((day) => <span key={day} className="text-center">{day.slice(0, 3)}</span>)}
+          </div>
+          <ul>
+            {group.weeks.map((week) => <WeekRow key={week.week} week={week} onSelect={onSelectWeek} />)}
+          </ul>
+        </div>
       )}
+      {!open && <div className="border-b border-line" />}
     </section>
   );
 }
@@ -144,6 +154,8 @@ export default function ProgramOverviewSheet({
   programStartDate,
   isDayDone,
   isDayMissed,
+  isDayPartial,
+  todayDayName,
   isOwner,
   onSelectWeek,
   onReviewProgram,
@@ -158,8 +170,8 @@ export default function ProgramOverviewSheet({
   const [openOverrides, setOpenOverrides] = useState({});
 
   const groups = useMemo(
-    () => buildProgramOverview({ workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed }),
-    [workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed],
+    () => buildProgramOverview({ workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, todayDayName }),
+    [workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, todayDayName],
   );
 
   useEffect(() => {
@@ -207,7 +219,7 @@ export default function ProgramOverviewSheet({
   const plan = describePlanProgramAction({ isOwner, cycles, cyclesLoaded, actualCurrentWeek });
   const planBlock = plan.action
     ? <PlanProgramButton action={plan.action} onClick={onPlanProgram} />
-    : <p className="text-sm text-zinc-400">{plan.note}</p>;
+    : <p className="text-sm text-ash">{plan.note}</p>;
 
   const emptyNote = cyclesLoaded
     ? 'You are not on a program yet. A program names a block of weeks, like "Week 2 of 4", so you can see where you are in it.'
@@ -215,34 +227,41 @@ export default function ProgramOverviewSheet({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 bg-ground/80" onClick={onClose} aria-hidden="true" />
       <div
         ref={dialogRef}
         data-testid="program-overview-sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative flex flex-col w-full max-w-lg max-h-[92dvh] bg-zinc-900 rounded-t-3xl sm:rounded-3xl border border-zinc-700/50 shadow-2xl"
+        className="relative flex flex-col w-full max-w-lg max-h-[92dvh] overflow-hidden bg-raise border border-line rounded-t-sheet sm:rounded-sheet"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800 shrink-0">
-          <h2 id={titleId} className="text-lg font-bold text-white">Your program</h2>
+        <div className="flex items-center justify-between pl-5 pr-3 py-2 border-b border-line shrink-0">
+          <h2 id={titleId} className="type-title text-xl">Your program</h2>
           <button
             ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className={`p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors ${FOCUS_RING}`}
+            className={`w-11 h-11 flex items-center justify-center rounded-control text-ash hover:text-chalk hover:bg-raise-2 ${FOCUS_RING}`}
           >
             <X aria-hidden="true" className="w-5 h-5" />
           </button>
         </div>
         {/* The loud action stays under the header instead of in the list: the list scrolls to this week
             when it opens, which would take a button at its top out of sight. */}
-        {plan.placement === 'top' && <div className="px-4 py-3 shrink-0 border-b border-zinc-800">{planBlock}</div>}
+        {plan.placement === 'top' && <div className="px-5 py-3 shrink-0 border-b border-line">{planBlock}</div>}
+        <ul aria-hidden="true" className="flex flex-wrap gap-x-3 gap-y-1 px-5 py-2 shrink-0 border-b border-line text-xs text-ash">
+          {/* "Part done" can only be drawn when the caller can tell it apart. */}
+          {LEGEND.filter(([state]) => state !== 'partial' || isDayPartial).map(([state, word]) => (
+            <li key={state} className="flex items-center gap-1.5"><Mark state={state} />{word}</li>
+          ))}
+          <li className="flex items-center gap-1.5"><span className="w-3.5 h-0.5 rounded-full bg-ember" />Today</li>
+        </ul>
         {/* The bottom padding adds the home-indicator inset, so the last row can scroll clear of the screen edge. */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3">
-          {!cycles?.length && <p className="text-sm text-zinc-400">{emptyNote}</p>}
-          {groups.length === 0 && <p className="text-sm text-zinc-500">No weeks have been planned yet.</p>}
+        <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+          {!cycles?.length && <p className="px-5 pt-4 text-sm text-ash">{emptyNote}</p>}
+          {groups.length === 0 && <p className="px-5 pt-3 text-sm text-ash">No weeks have been planned yet.</p>}
           {groups.map((group) => (
             <Group
               key={group.key}
@@ -253,7 +272,7 @@ export default function ProgramOverviewSheet({
               onReviewProgram={onReviewProgram}
             />
           ))}
-          {plan.placement === 'bottom' && planBlock}
+          {plan.placement === 'bottom' && <div className="px-5 pt-4">{planBlock}</div>}
         </div>
       </div>
     </div>
