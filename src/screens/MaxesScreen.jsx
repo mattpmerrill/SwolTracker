@@ -32,10 +32,10 @@ export default function MaxesScreen({
 
   return (
     <div className="@container">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
         <h2 className="type-title text-[32px]">Maxes</h2>
         {rows.length > 0 && (
-          <Button onClick={onOpenAddLift}>
+          <Button onClick={onOpenAddLift} className="!min-h-11 !px-4 -mt-1.5">
             <Plus aria-hidden="true" className="w-4 h-4" />
             Add a lift
           </Button>
@@ -52,7 +52,7 @@ export default function MaxesScreen({
         </div>
       ) : (
         <>
-          <p className="mt-2 max-w-prose text-sm text-ash">
+          <p className="mt-2 max-w-prose text-sm text-ash text-pretty">
             Your recorded one-rep maxes. Sets given as a percentage are worked out from them.
           </p>
           <ul className="mt-4 -mx-5 grid border-t border-line @3xl:grid-cols-2 @3xl:gap-x-6 items-start">

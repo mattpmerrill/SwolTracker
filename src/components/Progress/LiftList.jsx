@@ -65,10 +65,10 @@ export default function LiftList({ rows, body }) {
         <h3 id="lifts-heading" className="text-[17px] font-semibold">{weeks ? 'Estimated max' : 'Recorded max'}</h3>
         {weeks > 0 && <span className="text-sm text-ash">last {weeks} weeks</span>}
       </div>
-      <p className="mt-1 mb-3 max-w-prose text-sm text-ash">
+      <p className="mt-1 mb-3 max-w-prose text-sm text-ash text-pretty">
         {weeks > 0
-          ? 'Large figures are estimated from your best set each week. Your recorded max, under Maxes, sets the weights of percentage sets.'
-          : 'Your recorded max sets the weights of percentage sets. An estimate and trend appear after two weeks of logged sets.'}
+          ? 'Large figures are estimated from your best set each week. Your recorded max, under Maxes, decides the weight when your program gives a percentage.'
+          : 'Your recorded max decides the weight when your program gives a percentage. An estimate and trend appear after two weeks of logged sets.'}
       </p>
       <ul className="-mx-5 grid border-t border-line @3xl:grid-cols-2 @3xl:gap-x-6">
         {rows.map((row) => <LiftRow key={row.lift} row={row} body={body} showThumb={showThumb} />)}

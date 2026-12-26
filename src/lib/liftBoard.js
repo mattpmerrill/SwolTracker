@@ -104,7 +104,7 @@ export function percentTable(max) {
 export function describePosition(programStatus) {
   const { headline = '', subline = '' } = programStatus || {};
   const match = /^Week (\d+) of (\d+)$/.exec(headline);
-  if (match) return { figure: match[1], total: `of ${match[2]}`, caption: 'weeks in', detail: subline };
+  if (match) return { figure: match[1], total: `of ${match[2]}`, caption: 'program week', detail: subline };
   return { figure: null, total: '', caption: headline ? subline : '', detail: '', phrase: headline || subline };
 }
 

@@ -6,7 +6,7 @@
  */
 
 export const GROUP_VISIBILITY =
-  'Members follow the leader\u2019s program and log their own sets; only the leader changes the program. Leader and members can see each other\u2019s name, picture and e-mail address.';
+  'Members follow the leader\u2019s program and log their own sets; only the leader changes the program. You can see each other\u2019s name, picture and e-mail.';
 
 export function groupTitle({ groupRole, groupLeader, groupName }) {
   if (groupRole === 'member') {

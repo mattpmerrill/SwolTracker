@@ -59,8 +59,9 @@ function WeekRow({ week, onSelect }) {
         {week.isCurrent && training.length > 0 && (
           <span className="mt-1 block text-sm text-ash">
             {training.map((day) => (
-              <span key={day.day} className="block truncate">
-                <span className={day.isToday ? 'text-ember font-semibold' : 'text-chalk'}>{day.isToday ? 'Today' : day.day.slice(0, 3)}</span> {day.focus}
+              <span key={day.day} className="flex">
+                <span className={`w-13 shrink-0 ${day.isToday ? 'text-ember font-semibold' : 'text-chalk'}`}>{day.isToday ? 'Today' : day.day.slice(0, 3)}</span>
+                <span className="min-w-0 truncate">{day.focus}</span>
               </span>
             ))}
           </span>
@@ -112,7 +113,7 @@ function Group({ group, open, onToggle, onSelectWeek, onReviewProgram }) {
         </button>
       </h3>
       {group.canReview && (
-        <div className="px-5 pb-3 -mt-1">
+        <div className="px-5 pb-3">
           <button
             type="button"
             data-testid="program-review-open"
@@ -250,7 +251,7 @@ export default function ProgramOverviewSheet({
         {/* The loud action stays under the header instead of in the list: the list scrolls to this week
             when it opens, which would take a button at its top out of sight. */}
         {plan.placement === 'top' && <div className="px-5 py-3 shrink-0 border-b border-line">{planBlock}</div>}
-        <ul aria-hidden="true" className="flex flex-wrap gap-x-4 gap-y-1 px-5 py-2 shrink-0 border-b border-line text-xs text-ash">
+        <ul aria-hidden="true" className="flex flex-wrap gap-x-3 gap-y-1 px-5 py-2 shrink-0 border-b border-line text-xs text-ash">
           {LEGEND.map(([state, word]) => (
             <li key={state} className="flex items-center gap-1.5"><Mark state={state} />{word}</li>
           ))}

@@ -24,6 +24,7 @@ export default function BuddiesList({
           return (
             <PersonRow key={buddyId} avatarUser={buddy} name={buddy.name} detail={buddy.email || 'Gym buddy'}>
               <IconButton
+                className="-mr-3"
                 label={`Remove ${buddy.name}`}
                 onClick={() => {
                   if (confirm('Remove buddy?')) onRemove(buddyId);

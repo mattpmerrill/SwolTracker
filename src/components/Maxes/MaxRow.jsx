@@ -57,7 +57,8 @@ export default function MaxRow({
 
       {isOpen && (
         <div id={detailId} className="px-5 pb-4">
-          <dl aria-label={`Percentages of ${lift}`} className="grid grid-cols-6 border-y border-line py-3">
+          <p className="border-t border-line pt-3 text-sm text-ash">Percent of your max, in lb</p>
+          <dl aria-label={`Percentages of ${lift}`} className="grid grid-cols-6 border-b border-line pt-1 pb-3">
             {percentTable(weight).map((row) => (
               <div key={row.percent} className="flex flex-col-reverse items-center">
                 <dt className="text-xs text-ash">{row.percent}%</dt>
@@ -101,6 +102,7 @@ export default function MaxRow({
                 variant="quiet"
                 onClick={() => { if (confirm(`Delete your ${lift} max?`)) onDelete(); }}
                 aria-label={`Delete ${lift}`}
+                className="-mr-5"
               >
                 <Trash2 aria-hidden="true" className="w-4 h-4" />
                 Delete

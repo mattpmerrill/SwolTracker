@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
-import { ArrowDown, ArrowUp, Loader2, RefreshCw, X } from 'lucide-react';
+import { Loader2, RefreshCw, X } from 'lucide-react';
 import { useProgram } from '../../contexts';
+import { describeChange } from '../../lib/liftBoard';
 import { REVIEW_STATUS, useProgramReviewData } from '../../hooks/useProgramReviewData';
 import Button from '../ui/Button';
 import { FOCUS_RING } from '../ui/styles';
@@ -36,19 +37,12 @@ function To() {
   );
 }
 
-// "+15 lb" / "-10 lb" / "no change": the sign is in the text and an arrow sits beside it, so color is
-// never the only signal. A drop is amber, not red: a lower estimate is information (a lighter block, a
-// deload), not an error.
+// "+15 lb" / "-10 lb" / "no change": the sign is in the text, so color is never the only signal. A drop
+// is warn, not stop: a lower estimate is information (a lighter block, a deload), not an error.
 function Change({ change }) {
-  if (change === 0) return <span className="ml-2 font-semibold text-ash">No change</span>;
-  const up = change > 0;
-  const Arrow = up ? ArrowUp : ArrowDown;
-  return (
-    <span className={`ml-2 inline-flex items-center gap-0.5 font-semibold ${up ? 'text-chalk' : 'text-warn'}`}>
-      <Arrow aria-hidden="true" className="w-3.5 h-3.5" />
-      {up ? `+${change} lb` : `\u2212${-change} lb`}
-    </span>
-  );
+  const described = describeChange(change);
+  const tone = { up: 'text-chalk', down: 'text-warn', flat: 'text-ash' }[described.direction];
+  return <span className={`inline-block min-w-18 text-right font-semibold ${tone}`}>{described.text}</span>;
 }
 
 function Sessions({ review }) {
@@ -78,9 +72,12 @@ function Sessions({ review }) {
                     : `${week.done} of ${week.planned} done${week.skipped > 0 ? `, ${week.skipped} skipped` : ''}`}
                 </span>
               </div>
+              {/* One segment per planned session, so a full week does not read as a divider. */}
               {week.planned > 0 && (
-                <div aria-hidden="true" className="mt-1.5 h-1 bg-line overflow-hidden">
-                  <div className="h-full bg-chalk" style={{ width: `${Math.round(week.fraction * 100)}%` }} />
+                <div aria-hidden="true" className="mt-1.5 flex gap-0.5">
+                  {Array.from({ length: week.planned }, (_, i) => (
+                    <span key={i} className={`h-1.5 flex-1 rounded-[1px] ${i < week.done ? 'bg-chalk' : 'bg-line'}`} />
+                  ))}
                 </div>
               )}
             </li>

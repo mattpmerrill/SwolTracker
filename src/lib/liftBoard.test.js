@@ -65,7 +65,7 @@ describe('words', () => {
 
   it('splits a program position into figure and total, and leaves other states as phrases', () => {
     expect(describePosition({ headline: 'Week 4 of 8', subline: 'Base' }))
-      .toEqual({ figure: '4', total: 'of 8', caption: 'weeks in', detail: 'Base' });
+      .toEqual({ figure: '4', total: 'of 8', caption: 'program week', detail: 'Base' });
     expect(describePosition({ headline: 'Finished', subline: 'Last program: Base' }))
       .toMatchObject({ figure: null, phrase: 'Finished', caption: 'Last program: Base' });
     expect(describePosition({ headline: '', subline: 'This week' }))

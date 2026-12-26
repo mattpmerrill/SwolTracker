@@ -31,7 +31,7 @@ export default function GroupInvites({
                 <AvatarDisplay user={requester} size="md" className="shrink-0" />
                 <p className="min-w-0 font-semibold break-words">{requesterName} invited you to their group</p>
               </div>
-              <p className="mt-2 max-w-prose text-sm">
+              <p className="mt-2 max-w-prose text-sm text-pretty">
                 Accepting replaces your workouts with {requesterName}&rsquo;s program. You cannot plan your own
                 until you leave the group.
               </p>
