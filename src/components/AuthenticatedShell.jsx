@@ -237,7 +237,6 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
     setNewLiftName,
     setNewLiftWeight,
     setShowAddLift,
-    setActiveTab,
   });
 
   const handleSaveEstimatedPr = () => {
@@ -346,7 +345,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
         onCoachClick={agentChat.open}
       />
       <OfflineSyncBanner pending={pendingSync} online={syncOnline} blocked={syncBlocked} />
-      <PwaInstallHint />
+      <PwaInstallHint completedWorkoutCount={totalCompletedWorkouts} />
 
       <main className="px-5 py-6">
         {firstProgram.show ? <FirstProgramScreen firstProgram={firstProgram} /> : (

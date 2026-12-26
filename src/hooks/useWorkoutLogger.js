@@ -105,7 +105,33 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       [key]: nextEntry,
     }));
 
-    if (!gymId) return;
+    const rollBack = () => setExerciseLog(prev => {
+      const next = { ...prev };
+      if (previous === undefined) {
+        delete next[key];
+      } else {
+        next[key] = previous;
+      }
+      return next;
+    });
+
+    // No gym yet (the profile or gym load failed or is still running): nothing can be saved or queued,
+    // because a queued write needs the gym. Say so instead of leaving a tick that was never stored.
+    if (!gymId) {
+      rollBack();
+      await reportWriteFailure({
+        db,
+        toast,
+        userId: currentUser,
+        component: 'useWorkoutLogger.js',
+        operation: 'logSet',
+        message: 'logSet not saved: no gym is loaded',
+        userMessage: 'Could not save that set yet. Reload the app and try again.',
+        category: ErrorCategory.DATABASE,
+        context: { reason: 'no_gym', week: currentWeek, day: currentDay, exerciseIndex, setIndex },
+      });
+      return;
+    }
 
     const payload = {
       userId: currentUser,
@@ -146,15 +172,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     }
     if (outcome === 'ack' || outcome === 'queue') return;
 
-    setExerciseLog(prev => {
-      const next = { ...prev };
-      if (previous === undefined) {
-        delete next[key];
-      } else {
-        next[key] = previous;
-      }
-      return next;
-    });
+    rollBack();
     await failWrite(
       'logSet',
       failure,

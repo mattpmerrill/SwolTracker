@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   VERIFIED_ID: 'user-verified-123',
   calls: [], // every request the fake model received
   script: null, // (request, callIndex) => output items
-  rpcState: { blocked: new Set(), setting: null },
+  rpcState: { blocked: new Set(), setting: null, limiter: null }, // limiter: null | 'error' | 'throws' | 'no-data'
   rpcCalls: [], // [name, args] for every rpc
   kit: null,
   buildToolKit: null,
@@ -27,7 +27,12 @@ vi.mock('@supabase/supabase-js', () => ({
     },
     rpc: async (name, args) => {
       h.rpcCalls.push([name, args]);
-      if (name === 'check_rate_limit') return { data: !h.rpcState.blocked.has(args.p_operation), error: null };
+      if (name === 'check_rate_limit') {
+        if (h.rpcState.limiter === 'throws') throw new Error('connect ETIMEDOUT db.internal:5432 for user-verified-123');
+        if (h.rpcState.limiter === 'error') return { data: null, error: { code: '57014', message: 'canceling statement for user-verified-123' } };
+        if (h.rpcState.limiter === 'no-data') return { data: null, error: null };
+        return { data: !h.rpcState.blocked.has(args.p_operation), error: null };
+      }
       if (name === 'get_app_setting') return { data: h.rpcState.setting, error: null };
       return { data: null, error: null };
     },
@@ -119,6 +124,7 @@ beforeEach(() => {
   h.calls.length = 0;
   h.script = standardScript;
   h.rpcState.blocked.clear();
+  h.rpcState.limiter = null;
   h.rpcCalls.length = 0;
   h.rpcState.setting = null;
   h.kit = makeKit();
@@ -436,6 +442,40 @@ describe('POST /api/chad: gates', () => {
     const limitCalls = h.rpcCalls.filter(([name]) => name === 'check_rate_limit');
     expect(limitCalls.map(([, args]) => args.p_operation)).toEqual(['chad_decision']);
     expect(limitCalls[0][1]).toMatchObject({ p_user_id: h.VERIFIED_ID, p_max_requests: 30, p_window_minutes: 1440 });
+  });
+
+  describe.each(['error', 'throws', 'no-data'])('when the limiter fails (%s)', (mode) => {
+    it.each(['message', 'decision'])('503 on a %s, before any model call, with nothing logged as usage', async (type) => {
+      let body = message('swap bench');
+      if (type === 'decision') {
+        const first = await call(message('swap bench'));
+        body = { type: 'decision', approve: true, state: first.body.pending.state };
+      }
+      h.calls.length = 0;
+      h.rpcCalls.length = 0;
+      h.kit.actions.update_program_day.mockClear();
+      h.buildToolKit.mockClear();
+      h.rpcState.limiter = mode;
+      console.error.mockClear();
+      const res = await call(body);
+      expect(res.statusCode).toBe(503);
+      // Nothing was spent, so no usage or event row was attempted either (an event write would log here).
+      expect(JSON.stringify(console.error.mock.calls)).not.toMatch(/chad_events/);
+      expect(res.body).toEqual({ error: 'Could not check your usage limit. Try again in a minute.' });
+      expect(h.calls).toHaveLength(0);
+      expect(h.buildToolKit).not.toHaveBeenCalled();
+      expect(h.kit.actions.update_program_day).not.toHaveBeenCalled();
+      expect(h.rpcCalls.map(([name]) => name)).toEqual(['check_rate_limit']);
+    });
+
+    it('logs without the user id or the database message', async () => {
+      h.rpcState.limiter = mode;
+      console.error.mockClear();
+      await call(message('hi'));
+      const logged = JSON.stringify(console.error.mock.calls);
+      expect(logged).toMatch(/check_rate_limit/);
+      expect(logged).not.toMatch(/user-verified-123|ETIMEDOUT|canceling statement/);
+    });
   });
 
   it('(g) 503 when the OpenRouter key is not configured', async () => {
