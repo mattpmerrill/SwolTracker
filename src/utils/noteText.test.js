@@ -1,0 +1,46 @@
+import { describe, it, expect } from 'vitest';
+import { describeNoteDay, describeNoteTime, parseNote, splitBold } from './noteText';
+
+describe('parseNote', () => {
+  it('keeps paragraphs, single line breaks and simple lists', () => {
+    expect(parseNote('Good week.\\nBench moved.\n\n- Squat\n- Press\n  slowly\n\n2) Row\n3) Curl')).toEqual([
+      { type: 'paragraph', lines: ['Good week.', 'Bench moved.'] },
+      { type: 'list', ordered: false, start: 1, items: ['Squat', 'Press slowly'] },
+      { type: 'list', ordered: true, start: 2, items: ['Row', 'Curl'] },
+    ]);
+  });
+
+  it('reads a markdown heading and leaves markup as text', () => {
+    expect(parseNote('## Wins\n<img src=x onerror=alert(1)>')).toEqual([
+      { type: 'heading', text: 'Wins' },
+      { type: 'paragraph', lines: ['<img src=x onerror=alert(1)>'] },
+    ]);
+  });
+
+  it('does not take a bold line or a number for a list', () => {
+    expect(parseNote('**Note**\n185 lb felt fine')).toEqual([{ type: 'paragraph', lines: ['**Note**', '185 lb felt fine'] }]);
+  });
+});
+
+describe('splitBold', () => {
+  it('marks only closed bold runs', () => {
+    expect(splitBold('a **b** **c')).toEqual([
+      { bold: false, text: 'a ' }, { bold: true, text: 'b' }, { bold: false, text: ' **c' },
+    ]);
+  });
+});
+
+describe('describeNoteDay', () => {
+  const now = new Date(2026, 9, 1, 12, 0);
+  it('says the day in words', () => {
+    expect(describeNoteDay(new Date(2026, 9, 1, 1, 0), now)).toBe('Today');
+    expect(describeNoteDay(new Date(2026, 8, 30, 23, 0), now)).toBe('Yesterday');
+    expect(describeNoteDay(new Date(2026, 8, 28, 9, 0), now)).toBe('Monday');
+    expect(describeNoteDay(new Date(2026, 8, 1, 9, 0), now)).toBe('Sep 1');
+    expect(describeNoteDay(new Date(2025, 8, 1, 9, 0), now)).toBe('Sep 1, 2025');
+    expect(describeNoteDay('not a date', now)).toBe('');
+  });
+  it('adds the time', () => {
+    expect(describeNoteTime(new Date(2026, 9, 1, 17, 30), now)).toBe('Today at 5:30 PM');
+  });
+});

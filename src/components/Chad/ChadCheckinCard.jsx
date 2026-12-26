@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Dumbbell, Check, X, Loader2, ChevronDown, Clock, MessageCircle, AlertTriangle } from 'lucide-react';
+import { Check, X, Loader2, ChevronDown, MessageCircle, AlertTriangle } from 'lucide-react';
+import Button from '../ui/Button';
+import IconButton from '../ui/IconButton';
+import { FOCUS_RING } from '../ui/styles';
 import DayDiff from './DayDiff';
 import {
   applyButtonLabel,
@@ -8,31 +11,22 @@ import {
   toggleSelected,
 } from '../../utils/checkinView';
 
-const PRIMARY_BUTTON =
-  'inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold hover:from-orange-400 hover:to-red-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400';
-const SECONDARY_BUTTON =
-  'inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-200 text-sm font-medium hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500';
-
 function prefersReducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 }
 
 function Spinner() {
-  return <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />;
+  return <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin" />;
 }
 
-function BulletList({ title, items, tone }) {
+function BulletList({ title, items }) {
   if (items.length === 0) return null;
-  const marker = tone === 'win' ? 'bg-emerald-400' : 'bg-amber-400';
   return (
-    <div className="mt-3">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">{title}</p>
-      <ul className="space-y-1">
+    <div className="mt-4">
+      <p className="text-sm font-semibold text-chalk mb-1">{title}</p>
+      <ul className="list-disc pl-5 space-y-1 marker:text-ash">
         {items.map((item, i) => (
-          <li key={`${item}-${i}`} className="flex gap-2 text-sm text-zinc-300 leading-snug">
-            <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${marker}`} aria-hidden="true" />
-            <span className="min-w-0 break-words">{item}</span>
-          </li>
+          <li key={`${item}-${i}`} className="text-base text-chalk leading-snug break-words">{item}</li>
         ))}
       </ul>
     </div>
@@ -42,7 +36,7 @@ function BulletList({ title, items, tone }) {
 function ChangeRow({ change, checked, expanded, disabled, onToggle, onExpand }) {
   const detailsId = `checkin-change-${change.id}`;
   return (
-    <li className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-3">
+    <li className="border-b border-line py-3">
       <div className="flex items-start gap-3">
         <input
           id={`${detailsId}-box`}
@@ -50,28 +44,28 @@ function ChangeRow({ change, checked, expanded, disabled, onToggle, onExpand }) 
           checked={checked}
           disabled={disabled}
           onChange={onToggle}
-          className="mt-1 h-4 w-4 shrink-0 rounded accent-orange-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+          className={`mt-0.5 h-5 w-5 shrink-0 accent-chalk ${FOCUS_RING}`}
         />
         <div className="min-w-0 flex-1">
           <label htmlFor={`${detailsId}-box`} className="block cursor-pointer">
-            <span className="text-xs font-semibold uppercase tracking-wider text-orange-400">{change.day}</span>
-            <span className="block text-sm text-zinc-100 mt-0.5 leading-snug break-words">{change.summary}</span>
+            <span className="block text-sm font-semibold text-ash">{change.day}</span>
+            <span className="block text-base text-chalk leading-snug break-words">{change.summary}</span>
           </label>
-          {change.reason && <p className="text-xs text-zinc-500 mt-1 leading-snug break-words">{change.reason}</p>}
+          {change.reason && <p className="text-sm text-ash mt-1 leading-snug break-words">{change.reason}</p>}
           <button
             type="button"
             onClick={onExpand}
             aria-expanded={expanded}
             aria-controls={detailsId}
-            className="mt-2 inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded"
+            className={`min-h-11 inline-flex items-center gap-1 text-sm font-semibold text-chalk rounded-control ${FOCUS_RING}`}
           >
             {expanded ? 'Hide' : 'Show'} before and after
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
+            <ChevronDown aria-hidden="true" className={`w-4 h-4 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
           </button>
         </div>
       </div>
       {expanded && (
-        <div id={detailsId} className="mt-3">
+        <div id={detailsId} className="mt-2 pl-8">
           <DayDiff before={change.before} after={change.after} />
         </div>
       )}
@@ -121,45 +115,30 @@ export default function ChadCheckinCard({ view, busy, error, focused, onDecide, 
       id={`checkin-${view.id}`}
       tabIndex={-1}
       aria-label={`Chad's Week ${view.reviewWeek} check-in`}
-      className="scroll-mt-20 rounded-2xl border border-orange-500/30 bg-gradient-to-br from-orange-500/10 to-red-500/5 p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+      className={`scroll-mt-20 border-y border-line py-4 ${FOCUS_RING}`}
     >
-      <div className="flex items-start gap-3">
-        <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center shrink-0 shadow-lg shadow-orange-500/20">
-          <Dumbbell className="w-5 h-5 text-white" />
-        </div>
+      <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-orange-400">
-            Week {view.reviewWeek} check-in
-          </p>
-          <h3 className="font-semibold text-white leading-snug break-words">{view.headline}</h3>
-          {view.open && view.expiryLabel && (
-            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-orange-500/30 bg-orange-500/10 px-2 py-0.5 text-[11px] font-medium text-orange-300">
-              <Clock className="w-3 h-3" aria-hidden="true" />
-              {view.expiryLabel}
-            </span>
-          )}
+          <p className="text-sm text-ash">Chad, week {view.reviewWeek} check-in</p>
+          <h3 className="mt-0.5 text-xl font-semibold text-chalk leading-snug break-words">{view.headline}</h3>
+          {view.open && view.expiryLabel && <p className="mt-1 text-sm text-ash">{view.expiryLabel}</p>}
         </div>
         {!view.open && (
-          <button
-            type="button"
-            onClick={onDismiss}
-            aria-label="Dismiss check-in"
-            className="shrink-0 p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-zinc-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <IconButton label="Dismiss check-in" onClick={onDismiss} className="-mr-2">
+            <X aria-hidden="true" className="w-4 h-4" />
+          </IconButton>
         )}
       </div>
 
-      <BulletList title="Wins" items={view.wins} tone="win" />
-      <BulletList title="Keep an eye on" items={view.watch} tone="watch" />
+      <BulletList title="Wins" items={view.wins} />
+      <BulletList title="Keep an eye on" items={view.watch} />
 
       {view.open && view.changes.length > 0 && (
-        <div className="mt-4">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
-            Proposed for Week {view.targetWeek}
+        <div className="mt-5">
+          <p className="pb-2 border-b border-line text-sm font-semibold text-chalk">
+            Proposed for week {view.targetWeek}
           </p>
-          <ul className="space-y-2">
+          <ul>
             {view.changes.map((change) => (
               <ChangeRow
                 key={change.id}
@@ -176,7 +155,7 @@ export default function ChadCheckinCard({ view, busy, error, focused, onDecide, 
       )}
 
       {cardError && (
-        <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+        <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-warn">
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
           <span>{cardError}</span>
         </p>
@@ -185,47 +164,32 @@ export default function ChadCheckinCard({ view, busy, error, focused, onDecide, 
       {view.open ? (
         <div className="mt-4 flex flex-wrap gap-2">
           {view.ackOnly ? (
-            <button
-              type="button"
-              onClick={() => run('ack', [])}
-              disabled={working}
-              className={PRIMARY_BUTTON}
-            >
-              {working && activeAction === 'ack' ? <Spinner /> : <Check className="w-4 h-4" />}
+            <Button variant="primary" onClick={() => run('ack', [])} disabled={working}>
+              {working && activeAction === 'ack' ? <Spinner /> : <Check aria-hidden="true" className="w-4 h-4" />}
               Got it
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              onClick={() => run('apply', selectedIds)}
-              disabled={working || selectedIds.length === 0}
-              className={PRIMARY_BUTTON}
-            >
-              {working && activeAction === 'apply' ? <Spinner /> : <Check className="w-4 h-4" />}
+            <Button variant="primary" onClick={() => run('apply', selectedIds)} disabled={working || selectedIds.length === 0}>
+              {working && activeAction === 'apply' ? <Spinner /> : <Check aria-hidden="true" className="w-4 h-4" />}
               {applyButtonLabel(selectedIds.length)}
-            </button>
+            </Button>
           )}
-          <button type="button" onClick={onTalk} disabled={working} className={SECONDARY_BUTTON}>
-            <MessageCircle className="w-4 h-4" />
+          <Button onClick={onTalk} disabled={working}>
+            <MessageCircle aria-hidden="true" className="w-4 h-4" />
             Talk to Chad about it
-          </button>
+          </Button>
           {!view.ackOnly && (
-            <button
-              type="button"
-              onClick={() => run('skip', [])}
-              disabled={working}
-              className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-zinc-400 text-sm font-medium hover:text-white hover:bg-zinc-800/60 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
-            >
+            <Button variant="quiet" onClick={() => run('skip', [])} disabled={working}>
               {working && activeAction === 'skip' ? <Spinner /> : null}
               Skip this week
-            </button>
+            </Button>
           )}
         </div>
       ) : (
-        <p role="status" className="mt-4 flex items-start gap-2 rounded-xl bg-zinc-950/50 border border-zinc-800 px-3 py-2.5 text-sm text-zinc-200">
+        <p role="status" className="mt-4 flex items-start gap-2 text-base text-chalk">
           {view.status === 'failed' || view.status === 'expired'
-            ? <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
-            : <Check className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" aria-hidden="true" />}
+            ? <AlertTriangle className="w-4 h-4 mt-1 shrink-0 text-warn" aria-hidden="true" />
+            : <Check className="w-4 h-4 mt-1 shrink-0 text-chalk" aria-hidden="true" />}
           <span>{view.resultSummary}</span>
         </p>
       )}

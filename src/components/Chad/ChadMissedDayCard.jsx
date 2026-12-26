@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { CalendarClock, Check, Loader2, AlertTriangle } from 'lucide-react';
+import { Check, Loader2, AlertTriangle } from 'lucide-react';
+import Button from '../ui/Button';
+import { FOCUS_RING } from '../ui/styles';
 
 function prefersReducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
@@ -34,48 +36,31 @@ export default function ChadMissedDayCard({ view, busy, error, focused, onAnswer
       id={`offer-${view.id}`}
       tabIndex={-1}
       aria-label={view.title}
-      className="scroll-mt-20 rounded-2xl border border-orange-500/30 bg-gradient-to-br from-orange-500/10 to-red-500/5 p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+      className={`scroll-mt-20 border-y border-line py-4 ${FOCUS_RING}`}
     >
-      <div className="flex items-start gap-3">
-        <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center shrink-0 shadow-lg shadow-orange-500/20">
-          <CalendarClock className="w-5 h-5 text-white" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h3 className="font-semibold text-white leading-snug">{view.title}</h3>
-          <p className="text-sm text-zinc-400 mt-0.5">
-            Want me to move it to {view.toDay} so you don't lose the week's work?
-          </p>
-        </div>
-      </div>
+      <h3 className="text-xl font-semibold text-chalk leading-snug">{view.title}</h3>
+      <p className="text-base text-ash mt-1">
+        Want me to move it to {view.toDay} so you don't lose the week's work?
+      </p>
 
       {cardError && (
-        <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+        <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-warn">
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
           <span>{cardError}</span>
         </p>
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => run('accept', true)}
-          disabled={working}
-          className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-white text-sm font-semibold hover:from-orange-400 hover:to-red-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-        >
+        <Button variant="primary" onClick={() => run('accept', true)} disabled={working}>
           {working && activeAction === 'accept'
-            ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
-            : <Check className="w-4 h-4" />}
+            ? <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin" />
+            : <Check aria-hidden="true" className="w-4 h-4" />}
           {view.acceptLabel}
-        </button>
-        <button
-          type="button"
-          onClick={() => run('decline', false)}
-          disabled={working}
-          className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-200 text-sm font-medium hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
-        >
-          {working && activeAction === 'decline' ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" /> : null}
+        </Button>
+        <Button onClick={() => run('decline', false)} disabled={working}>
+          {working && activeAction === 'decline' ? <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin" /> : null}
           {view.declineLabel}
-        </button>
+        </Button>
       </div>
     </section>
   );
