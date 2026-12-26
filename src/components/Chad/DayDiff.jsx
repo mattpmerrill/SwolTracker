@@ -1,25 +1,37 @@
 import { diffDayExercises } from '../../utils/chadProposal';
+import { markChangedRows } from '../../utils/dayDiffView';
 
-const STATUS_STYLES = {
-  added: 'text-emerald-400',
-  removed: 'text-red-400 line-through decoration-red-400/50',
-  same: 'text-zinc-200',
+// Each kind of change has a sign, a word and a weight, so none of them depends on colour.
+const STATUS = {
+  added: { sign: '+', word: 'Added', name: 'font-semibold text-chalk' },
+  removed: { sign: '−', word: 'Removed', name: 'text-ash line-through' },
+  changed: { sign: '~', word: 'Changed', name: 'font-semibold text-chalk' },
+  same: { sign: '', word: '', name: 'text-ash' },
 };
 
-function ExerciseList({ title, rows, emptyText }) {
+function ExerciseList({ title, rows, emptyText, after }) {
   return (
     <div className="min-w-0">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">{title}</p>
+      <p className="pb-1 mb-1 border-b border-line text-sm font-semibold text-chalk">{title}</p>
       {rows.length === 0 ? (
-        <p className="text-xs text-zinc-600 italic">{emptyText}</p>
+        <p className="text-sm text-ash">{emptyText}</p>
       ) : (
-        <ul className="space-y-1.5">
-          {rows.map((row, i) => (
-            <li key={`${row.name}-${i}`} className="text-xs leading-snug">
-              <span className={`font-medium break-words ${STATUS_STYLES[row.status]}`}>{row.name}</span>
-              {row.detail && <span className="block text-zinc-500">{row.detail}</span>}
-            </li>
-          ))}
+        <ul className="space-y-2">
+          {rows.map((row, i) => {
+            const status = STATUS[row.status];
+            return (
+              <li key={`${row.name}-${i}`} className="flex gap-1.5 text-sm leading-snug">
+                <span aria-hidden="true" className="w-3 shrink-0 font-semibold text-chalk">{status.sign}</span>
+                <span className="min-w-0">
+                  {status.word && <span className="sr-only">{status.word}: </span>}
+                  <span className={`break-words ${status.name}`}>{row.name}</span>
+                  {row.detail && (
+                    <span className={`block type-figure ${after && row.status !== 'same' ? 'text-chalk' : 'text-ash'}`}>{row.detail}</span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -31,11 +43,11 @@ function ExerciseList({ title, rows, emptyText }) {
  * so a change reads the same wherever Chad proposes it.
  */
 export default function DayDiff({ before, after }) {
-  const diff = diffDayExercises(before, after);
+  const diff = markChangedRows(diffDayExercises(before, after));
   return (
-    <div className="grid grid-cols-2 gap-3 rounded-xl bg-zinc-950/60 border border-zinc-800 p-3">
+    <div className="grid grid-cols-2 gap-4">
       <ExerciseList title="Before" rows={diff.before} emptyText="Rest day" />
-      <ExerciseList title="After" rows={diff.after} emptyText="Empty" />
+      <ExerciseList title="After" rows={diff.after} emptyText="Empty" after />
     </div>
   );
 }

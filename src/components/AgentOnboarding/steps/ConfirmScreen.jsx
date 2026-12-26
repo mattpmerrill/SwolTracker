@@ -1,4 +1,5 @@
-import { Check, Loader2, Sparkles, ChevronLeft } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
+import Button from '../../ui/Button';
 import { REQUIRED_FIELDS, FIELD_LABELS } from '../status';
 
 function formatValue(key, value) {
@@ -13,150 +14,55 @@ export default function ConfirmScreen({ agentOnboarding }) {
 
   if (done) {
     return (
-      <div className="text-center animate-in fade-in zoom-in duration-500">
-        <div className="w-24 h-24 bg-gradient-to-br from-cyan-500 to-teal-600 rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-2xl shadow-cyan-500/30">
-          <Sparkles className="w-12 h-12 text-white" />
-        </div>
-        <h2 className="text-4xl font-black mb-4 tracking-tight bg-gradient-to-r from-cyan-400 via-teal-400 to-green-400 bg-clip-text text-transparent">
-          You're all set!
-        </h2>
-        <p className="text-xl text-zinc-300 mb-8 max-w-sm mx-auto">
-          Your agent finished onboarding. Time to start training.
-        </p>
-        <button
-          onClick={onComplete}
-          className="px-10 py-4 rounded-2xl font-bold text-lg bg-gradient-to-r from-cyan-500 to-teal-600 hover:from-cyan-400 hover:to-teal-500 text-white shadow-xl shadow-cyan-500/20 hover:shadow-cyan-500/40 transition-all"
-        >
-          Start your journey
-        </button>
+      <div>
+        <h2 className="type-title text-3xl text-chalk">You’re set up</h2>
+        <p className="mt-3 text-base text-ash">Your agent finished onboarding.</p>
+        <Button variant="primary" onClick={onComplete} className="w-full mt-8">Start training</Button>
       </div>
     );
   }
 
   const progressCount = REQUIRED_FIELDS.length - missingFields.length;
   const total = REQUIRED_FIELDS.length;
+  const rows = [
+    ...REQUIRED_FIELDS.map((field) => ({ key: field, label: FIELD_LABELS[field], value: formatValue(field, profile ? profile[field] : null) })),
+    { key: 'equipment', label: 'Equipment', value: equipment.length > 0 ? equipment.join(', ') : null },
+  ];
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-700">
-      <div className="text-center mb-8">
-        <div className="w-20 h-20 bg-gradient-to-br from-cyan-500 to-teal-600 rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-2xl shadow-cyan-500/20 animate-pulse-slow">
-          <Loader2 className="w-10 h-10 text-white animate-spin" />
-        </div>
-        <h2 className="text-3xl font-black mb-2 tracking-tight">
-          Your agent is working...
-        </h2>
-        <p className="text-zinc-400 text-base max-w-md mx-auto">
-          Answer your agent's questions. Fields light up here as it saves them.
-        </p>
-      </div>
+    <div>
+      <h2 className="type-title text-3xl text-chalk">Your agent is working</h2>
+      <p className="mt-3 text-base text-ash">Answer your agent’s questions. Each field fills in here as it saves.</p>
 
-      <div className="max-w-xl mx-auto">
-        <div className="flex items-center justify-between mb-3">
-          <span className="text-sm font-medium text-zinc-400">
-            {progressCount} of {total} fields
-          </span>
-          <span className="text-sm font-semibold text-cyan-400">
-            {Math.round((progressCount / total) * 100)}%
-          </span>
-        </div>
-        <div className="h-2 bg-zinc-800 rounded-full overflow-hidden mb-6">
-          <div
-            className="h-full bg-gradient-to-r from-cyan-500 to-teal-500 transition-all duration-700"
-            style={{ width: `${(progressCount / total) * 100}%` }}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {REQUIRED_FIELDS.map((field) => {
-            const value = profile ? profile[field] : null;
-            const formatted = formatValue(field, value);
-            const filled = !!formatted;
-            return (
-              <div
-                key={field}
-                className={`flex items-start gap-3 p-3 rounded-2xl border transition-all duration-500 ${
-                  filled
-                    ? 'bg-cyan-500/10 border-cyan-500/30'
-                    : 'bg-zinc-900/60 border-zinc-800'
-                }`}
-              >
-                <div
-                  className={`mt-0.5 w-6 h-6 rounded-lg shrink-0 flex items-center justify-center transition-all ${
-                    filled ? 'bg-cyan-500 text-white' : 'bg-zinc-800 text-zinc-600'
-                  }`}
-                >
-                  {filled ? <Check className="w-4 h-4" /> : null}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div
-                    className={`text-xs font-semibold uppercase tracking-wider ${
-                      filled ? 'text-cyan-400' : 'text-zinc-500'
-                    }`}
-                  >
-                    {FIELD_LABELS[field]}
-                  </div>
-                  <div
-                    className={`text-sm mt-0.5 truncate ${filled ? 'text-white' : 'text-zinc-600'}`}
-                  >
-                    {formatted || 'Waiting...'}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div
-          className={`mt-4 p-3 rounded-2xl border transition-all duration-500 ${
-            equipment.length > 0
-              ? 'bg-cyan-500/10 border-cyan-500/30'
-              : 'bg-zinc-900/60 border-zinc-800'
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-6 h-6 rounded-lg shrink-0 flex items-center justify-center ${
-                equipment.length > 0 ? 'bg-cyan-500 text-white' : 'bg-zinc-800 text-zinc-600'
-              }`}
+      <p className="mt-6 flex items-center gap-2 text-sm text-chalk" role="status">
+        <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin" />
+        {progressCount} of {total} fields
+      </p>
+      <ul className="mt-3 border-t border-line">
+        {rows.map((row) => (
+          <li key={row.key} className="flex items-start gap-3 py-3 border-b border-line">
+            <span
+              aria-hidden="true"
+              className={`mt-0.5 w-5 h-5 shrink-0 rounded-full border inline-flex items-center justify-center ${row.value ? 'bg-chalk border-chalk text-ground' : 'border-edge'}`}
             >
-              {equipment.length > 0 ? <Check className="w-4 h-4" /> : null}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div
-                className={`text-xs font-semibold uppercase tracking-wider ${
-                  equipment.length > 0 ? 'text-cyan-400' : 'text-zinc-500'
-                }`}
-              >
-                Equipment
-              </div>
-              <div
-                className={`text-sm mt-0.5 truncate ${
-                  equipment.length > 0 ? 'text-white' : 'text-zinc-600'
-                }`}
-              >
-                {equipment.length > 0 ? equipment.join(', ') : 'Waiting...'}
-              </div>
-            </div>
-          </div>
-        </div>
+              {row.value && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+            </span>
+            <span className="text-base text-ash">{row.label}</span>
+            <span className={`flex-1 min-w-0 text-right text-base break-words ${row.value ? 'text-chalk' : 'text-ash'}`}>
+              {row.value || 'Waiting'}
+            </span>
+          </li>
+        ))}
+      </ul>
 
-        {pollTimeout && (
-          <div className="mt-6 p-4 bg-zinc-800/50 rounded-2xl border border-zinc-700/40 text-sm text-zinc-300 animate-in fade-in duration-500">
-            Still waiting? Make sure your agent has the MCP config from the
-            previous screen. Then ask it to run onboarding again.
-          </div>
-        )}
+      {pollTimeout && (
+        <p className="mt-4 text-base text-warn">
+          Still waiting? Make sure your agent has the MCP config from the previous screen. Then ask it to run
+          onboarding again.
+        </p>
+      )}
 
-        <div className="mt-8 flex items-center justify-start">
-          <button
-            onClick={handleBack}
-            className="flex items-center gap-2 px-5 py-3 rounded-2xl font-semibold text-zinc-400 hover:text-white hover:bg-zinc-900/50 transition-colors"
-          >
-            <ChevronLeft className="w-5 h-5" />
-            Back to config
-          </button>
-        </div>
-      </div>
+      <Button onClick={handleBack} className="mt-8">Back to config</Button>
     </div>
   );
 }

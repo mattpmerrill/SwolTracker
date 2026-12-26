@@ -61,12 +61,12 @@ describe('ChadCheckinCard', () => {
     expect(html).not.toContain('Expires');
   });
 
-  it('uses the amber warning, not the green check, for a result where nothing was saved', () => {
+  it('uses the warning mark, not the check, for a result where nothing was saved', () => {
     const failed = row({ status: 'failed', result: { applied: [], skipped: [{ id: 'c1', day: 'Monday', reason: 'changed_since_draft' }] } });
     const html = render(buildCheckinView(failed, { now: NOW }));
     expect(html).toContain('Nothing was saved.');
-    expect(html).toContain('text-amber-400');
-    expect(html).not.toContain('text-emerald-400');
+    expect(html).toContain('text-warn');
+    expect(html).not.toContain('lucide-check');
   });
 
   it('keeps the card and shows the error message', () => {
@@ -103,12 +103,12 @@ describe('ChadCheckinSettings', () => {
     expect(settings({ configured: false, eligible: false, enabled: false })).toBe('');
   });
 
-  it('shows an orange switch for an eligible user', () => {
+  it('shows a filled switch for an eligible user', () => {
     const html = settings({ configured: true, eligible: true, enabled: true });
     expect(html).toContain('Weekly check-in with Chad');
     expect(html).toContain('role="switch"');
     expect(html).toContain('aria-checked="true"');
-    expect(html).toContain('bg-orange-500');
+    expect(html).toContain('bg-chalk');
   });
 
   it('explains instead of switching for a group member', () => {

@@ -1,18 +1,16 @@
 import { useEffect, useRef } from 'react';
-import { Bot, Loader2, PenLine } from 'lucide-react';
-import { FOCUS_RING, PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING, SECONDARY_BLOCK } from '../Program/builder/styles';
+import { Loader2 } from 'lucide-react';
+import { PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING, SECONDARY_BLOCK } from '../Program/builder/styles';
 
 // Two ways to get a program. Order comes from the hook: an agent finish puts the agent first.
 const CHOICES = {
   write: {
     label: 'Write my program now',
     hint: 'About a minute or two. You read it before it is saved.',
-    Icon: PenLine,
   },
   agent: {
     label: 'My AI agent is writing it',
     hint: 'Keep this open. Your program appears here when your agent saves it.',
-    Icon: Bot,
   },
 };
 
@@ -20,24 +18,23 @@ function Choose({ choices, onWrite, onAgent, onLater, headingRef }) {
   const handlers = { write: (event) => onWrite(event.currentTarget), agent: onAgent };
   return (
     <>
-      <h1 ref={headingRef} tabIndex={-1} className={`${SCREEN_HEADING} text-2xl`}>Let&apos;s get your first program</h1>
-      <p className="mt-2 text-base text-zinc-300">
+      <h1 ref={headingRef} tabIndex={-1} className={`${SCREEN_HEADING}`}>Let&apos;s get your first program</h1>
+      <p className="mt-2 text-base text-ash">
         You are signed up, but you do not have a program yet. Choose how you want to get one.
       </p>
       <div className="mt-6 space-y-4">
         {choices.map((key, index) => {
-          const { label, hint, Icon } = CHOICES[key];
+          const { label, hint } = CHOICES[key];
           return (
             <div key={key}>
               <button
                 type="button"
                 onClick={handlers[key]}
-                className={`${index === 0 ? PRIMARY_BUTTON : SECONDARY_BLOCK} flex items-center justify-center gap-2`}
+                className={index === 0 ? PRIMARY_BUTTON : SECONDARY_BLOCK}
               >
-                <Icon aria-hidden="true" className="w-5 h-5" />
                 {label}
               </button>
-              <p className="mt-1.5 text-center text-sm text-zinc-300">{hint}</p>
+              <p className="mt-1.5 text-center text-sm text-ash">{hint}</p>
             </div>
           );
         })}
@@ -52,25 +49,25 @@ function Choose({ choices, onWrite, onAgent, onLater, headingRef }) {
 function Waiting({ checking, failed, onCheckNow, onBack, onWrite, onLater, headingRef }) {
   return (
     <>
-      <h1 ref={headingRef} tabIndex={-1} className={`${SCREEN_HEADING} text-2xl`}>Waiting for your agent</h1>
-      <p className="mt-2 text-base text-zinc-300">
+      <h1 ref={headingRef} tabIndex={-1} className={`${SCREEN_HEADING}`}>Waiting for your agent</h1>
+      <p className="mt-2 text-base text-ash">
         Ask your agent to write and save your first program. This page checks every 20 seconds and whenever you come back
         to it, and it closes by itself once the program is there.
       </p>
-      <p className="mt-2 text-sm text-zinc-400">
+      <p className="mt-2 text-sm text-ash">
         No agent connected yet? The setup steps are in Settings.
       </p>
       <p
         role="status"
-        className={`mt-5 flex items-center gap-2 text-sm ${failed ? 'text-amber-300' : 'text-zinc-300'}`}
+        className={`mt-5 flex items-center gap-2 text-sm ${failed ? 'text-warn' : 'text-chalk'}`}
       >
-        {checking && <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin text-orange-400" />}
+        {checking && <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin text-chalk" />}
         {failed
           ? 'Could not check just now. Still trying.'
           : checking ? 'Checking for your program...' : 'Nothing saved yet.'}
       </p>
       <div className="mt-6 space-y-3">
-        <button type="button" onClick={onCheckNow} disabled={checking} className={`${PRIMARY_BUTTON}`}>
+        <button type="button" onClick={onCheckNow} disabled={checking} className={PRIMARY_BUTTON}>
           Check now
         </button>
         <button type="button" onClick={(event) => onWrite(event.currentTarget)} className={SECONDARY_BLOCK}>
@@ -101,7 +98,7 @@ export default function FirstProgramScreen({ firstProgram }) {
 
   return (
     <section aria-label="Your first program" data-testid="first-program" className="mx-auto w-full max-w-md py-6">
-      <div className={`rounded-3xl border border-zinc-800 bg-zinc-900/60 p-6 ${FOCUS_RING.split(' ')[0]}`}>
+      <div>
         {view === 'waiting' ? (
           <Waiting
             checking={checking}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Dumbbell, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { FOCUS_RING } from '../ui/styles';
 import { getPushEnabled, isPushSupported } from '../../lib/push';
 import { checkinSettingsView } from '../../utils/checkinView';
 
@@ -31,14 +32,11 @@ export default function ChadCheckinSettings({ checkin }) {
   if (!view.show) return null;
 
   return (
-    <div className="mb-6 bg-gradient-to-br from-orange-500/10 to-red-500/5 rounded-2xl border border-orange-500/20 p-4">
+    <div className="mb-6 border-y border-line py-4">
       <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center shrink-0">
-          <Dumbbell className="w-5 h-5 text-white" />
-        </div>
         <div className="min-w-0 flex-1">
-          <h3 id="weekly-checkin-label" className="font-bold">Weekly check-in with Chad</h3>
-          <p id="weekly-checkin-help" className="text-xs text-zinc-400">
+          <h3 id="weekly-checkin-label" className="text-base font-semibold text-chalk">Weekly check-in with Chad</h3>
+          <p id="weekly-checkin-help" className="text-sm text-ash">
             Sunday evening, Chad reviews your week and proposes changes to the next one. You approve every change.
           </p>
         </div>
@@ -51,29 +49,24 @@ export default function ChadCheckinSettings({ checkin }) {
             aria-describedby="weekly-checkin-help"
             disabled={saving}
             onClick={() => onSetEnabled?.(!view.enabled)}
-            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 ${
-              view.enabled ? 'bg-orange-500' : 'bg-zinc-700'
-            }`}
+            className={`shrink-0 h-11 w-12 inline-flex items-center disabled:opacity-50 disabled:cursor-not-allowed rounded-control ${FOCUS_RING}`}
           >
             <span className="sr-only">{view.enabled ? 'Turn off weekly check-in' : 'Turn on weekly check-in'}</span>
-            {saving ? (
-              <Loader2 className="absolute left-1/2 -translate-x-1/2 w-4 h-4 animate-spin motion-reduce:animate-none text-white" />
-            ) : (
-              <span
-                aria-hidden="true"
-                className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform motion-reduce:transition-none ${
-                  view.enabled ? 'translate-x-6' : 'translate-x-1'
-                }`}
-              />
-            )}
+            <span aria-hidden="true" className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${view.enabled ? 'bg-chalk' : 'border border-edge bg-ground'}`}>
+              {saving ? (
+                <Loader2 className={`absolute left-1/2 -translate-x-1/2 w-4 h-4 motion-safe:animate-spin ${view.enabled ? 'text-ground' : 'text-chalk'}`} />
+              ) : (
+                <span className={`inline-block h-5 w-5 rounded-full transition-transform motion-reduce:transition-none ${view.enabled ? 'translate-x-6 bg-ground' : 'translate-x-1 bg-ash'}`} />
+              )}
+            </span>
           </button>
         )}
       </div>
       {view.explanation && (
-        <p className="mt-3 text-sm text-zinc-300">{view.explanation}</p>
+        <p className="mt-3 text-sm text-chalk">{view.explanation}</p>
       )}
       {view.pushHint && (
-        <p className="mt-3 text-xs text-amber-400">{view.pushHint}</p>
+        <p className="mt-3 text-sm text-warn">{view.pushHint}</p>
       )}
     </div>
   );

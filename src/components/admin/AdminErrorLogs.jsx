@@ -24,9 +24,9 @@ const SEVERITIES = [
 
 const SeverityBadge = ({ severity }) => {
   const config = {
-    critical: { icon: AlertCircle, bg: 'bg-red-500/20', text: 'text-red-400', border: 'border-red-500/30' },
-    error: { icon: AlertTriangle, bg: 'bg-orange-500/20', text: 'text-orange-400', border: 'border-orange-500/30' },
-    warning: { icon: Info, bg: 'bg-amber-500/20', text: 'text-amber-400', border: 'border-amber-500/30' },
+    critical: { icon: AlertCircle, bg: 'bg-raise-2', text: 'text-stop', border: 'border-stop' },
+    error: { icon: AlertTriangle, bg: 'bg-raise-2', text: 'text-stop', border: 'border-line' },
+    warning: { icon: Info, bg: 'bg-raise-2', text: 'text-warn', border: 'border-warn' },
   };
   const { icon: Icon, bg, text, border } = config[severity] || config.error;
 
@@ -40,13 +40,13 @@ const SeverityBadge = ({ severity }) => {
 
 const CategoryBadge = ({ category }) => {
   const colors = {
-    llm: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
-    database: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
-    parsing: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
-    avatar: 'bg-pink-500/20 text-pink-400 border-pink-500/30',
-    network: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30',
-    auth: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
-    unknown: 'bg-zinc-500/20 text-zinc-400 border-zinc-500/30',
+    llm: 'bg-raise-2 text-ash border-line',
+    database: 'bg-raise-2 text-ash border-line',
+    parsing: 'bg-raise-2 text-ash border-line',
+    avatar: 'bg-raise-2 text-ash border-line',
+    network: 'bg-raise-2 text-ash border-line',
+    auth: 'bg-raise-2 text-ash border-line',
+    unknown: 'bg-raise-2 text-ash border-line',
   };
 
   return (
@@ -57,15 +57,15 @@ const CategoryBadge = ({ category }) => {
 };
 
 const StatCard = ({ icon: Icon, label, value, color, subValue }) => (
-  <div className="bg-zinc-900/50 backdrop-blur-xl rounded-xl p-4 border border-white/5 hover:border-white/10 transition-all">
+  <div className="bg-raise rounded-control p-4 border border-line hover:border-line transition-all">
     <div className="flex items-center gap-3">
       <div className={`p-2 rounded-lg ${color}`}>
         <Icon className="w-4 h-4" />
       </div>
       <div>
-        <p className="text-2xl font-bold text-white">{value ?? '-'}</p>
-        <p className="text-xs text-zinc-500">{label}</p>
-        {subValue && <p className="text-xs text-zinc-600 mt-0.5">{subValue}</p>}
+        <p className="text-2xl font-bold text-chalk">{value ?? '-'}</p>
+        <p className="text-xs text-ash">{label}</p>
+        {subValue && <p className="text-xs text-ash mt-0.5">{subValue}</p>}
       </div>
     </div>
   </div>
@@ -188,15 +188,15 @@ const AdminErrorLogs = ({ db }) => {
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">Error Logs</h2>
-          <p className="text-zinc-500 text-sm mt-1">Monitor and resolve application errors</p>
+          <h2 className="type-title text-2xl text-chalk">Error Logs</h2>
+          <p className="text-ash text-sm mt-1">Monitor and resolve application errors</p>
         </div>
         <div className="flex gap-2">
           <button
             onClick={handleCleanup}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 rounded-xl transition-all border border-white/5 hover:border-white/10"
+            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-control transition-all border border-line hover:border-line"
           >
             <Trash2 className="w-4 h-4" />
             Cleanup
@@ -204,9 +204,9 @@ const AdminErrorLogs = ({ db }) => {
           <button
             onClick={loadData}
             disabled={loading}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 rounded-xl transition-all border border-white/5 hover:border-white/10 disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-control transition-all border border-line hover:border-line disabled:opacity-50"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'motion-safe:animate-spin' : ''}`} />
             Refresh
           </button>
         </div>
@@ -214,16 +214,16 @@ const AdminErrorLogs = ({ db }) => {
 
       {/* Message */}
       {message && (
-        <div className={`p-4 rounded-xl flex items-center gap-3 backdrop-blur-md border animate-in slide-in-from-top-2 duration-300
+        <div className={`p-4 rounded-control flex items-center gap-3 border animate-in slide-in-from-top-2 duration-300
           ${message.type === 'success'
-            ? 'bg-emerald-500/10 border-emerald-500/20'
-            : 'bg-red-500/10 border-red-500/20'}`}>
+            ? 'bg-raise-2 border-line'
+            : 'bg-raise-2 border-stop'}`}>
           {message.type === 'success' ? (
-            <CheckCircle className="w-5 h-5 text-emerald-500" />
+            <CheckCircle className="w-5 h-5 text-chalk" />
           ) : (
-            <AlertCircle className="w-5 h-5 text-red-500" />
+            <AlertCircle className="w-5 h-5 text-stop" />
           )}
-          <span className={message.type === 'success' ? 'text-emerald-400' : 'text-red-400'}>
+          <span className={message.type === 'success' ? 'text-chalk' : 'text-stop'}>
             {message.text}
           </span>
         </div>
@@ -236,33 +236,33 @@ const AdminErrorLogs = ({ db }) => {
             icon={AlertCircle}
             label="Total Errors"
             value={stats.total_errors || 0}
-            color="bg-zinc-700/50 text-zinc-300"
+            color="bg-raise-2 text-chalk"
           />
           <StatCard
             icon={AlertTriangle}
             label="Unresolved"
             value={stats.unresolved_errors || 0}
-            color="bg-orange-500/20 text-orange-400"
+            color="bg-raise-2 text-stop"
           />
           <StatCard
             icon={Clock}
             label="Last 24h"
             value={stats.errors_last_24h || 0}
-            color="bg-blue-500/20 text-blue-400"
+            color="bg-raise-2 text-chalk"
             subValue={stats.errors_last_7d ? `${stats.errors_last_7d} in 7 days` : null}
           />
           <StatCard
             icon={AlertCircle}
             label="Critical Unresolved"
             value={stats.critical_unresolved || 0}
-            color="bg-red-500/20 text-red-400"
+            color="bg-raise-2 text-stop"
           />
         </div>
       )}
 
       {/* Filters */}
-      <div className="bg-zinc-900/50 backdrop-blur-xl rounded-xl p-4 border border-white/5 flex flex-wrap gap-4 items-center">
-        <div className="flex items-center gap-2 text-zinc-400">
+      <div className="bg-raise rounded-control p-4 border border-line flex flex-wrap gap-4 items-center">
+        <div className="flex items-center gap-2 text-ash">
           <Filter className="w-4 h-4" />
           <span className="text-sm font-medium">Filters:</span>
         </div>
@@ -270,7 +270,7 @@ const AdminErrorLogs = ({ db }) => {
         <select
           value={category}
           onChange={(e) => { setCategory(e.target.value); setPage(0); }}
-          className="bg-zinc-800 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-orange-500/50 cursor-pointer"
+          className="bg-raise-2 border border-line rounded-lg px-3 py-2 text-sm text-chalk focus:outline-none focus:ring-2 focus:ring-chalk cursor-pointer"
         >
           {CATEGORIES.map(c => (
             <option key={c.id} value={c.id}>{c.label}</option>
@@ -280,37 +280,37 @@ const AdminErrorLogs = ({ db }) => {
         <select
           value={severity}
           onChange={(e) => { setSeverity(e.target.value); setPage(0); }}
-          className="bg-zinc-800 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-orange-500/50 cursor-pointer"
+          className="bg-raise-2 border border-line rounded-lg px-3 py-2 text-sm text-chalk focus:outline-none focus:ring-2 focus:ring-chalk cursor-pointer"
         >
           {SEVERITIES.map(s => (
             <option key={s.id} value={s.id}>{s.label}</option>
           ))}
         </select>
 
-        <label className="flex items-center gap-2 text-sm text-zinc-400 cursor-pointer select-none">
+        <label className="flex items-center gap-2 text-sm text-ash cursor-pointer select-none">
           <input
             type="checkbox"
             checked={showResolved}
             onChange={(e) => { setShowResolved(e.target.checked); setPage(0); }}
-            className="rounded border-zinc-600 bg-zinc-800 text-orange-500 focus:ring-orange-500/50 cursor-pointer"
+            className="rounded border-edge bg-raise-2 text-chalk focus:ring-chalk cursor-pointer"
           />
           Show resolved
         </label>
 
         <div className="flex-1 min-w-[200px]">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ash" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search errors..."
-              className="w-full pl-10 pr-4 py-2 bg-zinc-800 border border-white/10 rounded-lg text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-orange-500/50"
+              className="w-full pl-10 pr-4 py-2 bg-raise-2 border border-line rounded-lg text-sm text-chalk placeholder-ash focus:outline-none focus:ring-2 focus:ring-chalk"
             />
             {searchTerm && (
               <button
                 onClick={() => setSearchTerm('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-ash hover:text-chalk"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -322,57 +322,57 @@ const AdminErrorLogs = ({ db }) => {
       {/* Loading State */}
       {loading && !errors.length && (
         <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-orange-500" />
+          <Loader2 className="w-8 h-8 motion-safe:animate-spin text-chalk" />
         </div>
       )}
 
       {/* Error List */}
       {!loading || errors.length > 0 ? (
-        <div className="bg-zinc-900/50 backdrop-blur-xl rounded-2xl border border-white/5 overflow-hidden">
+        <div className="bg-raise rounded-control border border-line overflow-hidden">
           {filteredErrors.length === 0 ? (
-            <div className="text-center py-12 text-zinc-500">
-              <CheckCircle className="w-12 h-12 mx-auto mb-4 text-emerald-500/50" />
-              <p className="font-medium text-white">No errors found</p>
-              <p className="text-sm mt-1">Great job! Everything is running smoothly.</p>
+            <div className="text-center py-12 text-ash">
+              <CheckCircle className="w-12 h-12 mx-auto mb-4 text-chalk" />
+              <p className="font-medium text-chalk">No errors found</p>
+              <p className="text-sm mt-1">Nothing matches these filters.</p>
             </div>
           ) : (
-            <div className="divide-y divide-white/5">
+            <div className="divide-y divide-line">
               {filteredErrors.map(error => (
                 <div key={error.id} className="group">
                   {/* Row Header */}
                   <div
-                    className="flex items-center gap-4 p-4 cursor-pointer hover:bg-zinc-800/50 transition-colors"
+                    className="flex items-center gap-4 p-4 cursor-pointer hover:bg-raise-2 transition-colors"
                     onClick={() => toggleRow(error.id)}
                   >
                     <div className={`p-1 rounded transition-transform duration-200 ${expandedRows[error.id] ? 'rotate-90' : ''}`}>
-                      <ChevronRight className="w-4 h-4 text-zinc-500" />
+                      <ChevronRight className="w-4 h-4 text-ash" />
                     </div>
 
                     <SeverityBadge severity={error.severity} />
                     <CategoryBadge category={error.category} />
 
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm text-white truncate">{error.message}</p>
-                      <p className="text-xs text-zinc-500 mt-0.5">
+                      <p className="text-sm text-chalk truncate">{error.message}</p>
+                      <p className="text-xs text-ash mt-0.5">
                         {error.component && <span>{error.component}</span>}
-                        {error.operation && <span className="text-zinc-600"> / {error.operation}</span>}
+                        {error.operation && <span className="text-ash"> / {error.operation}</span>}
                       </p>
                     </div>
 
-                    <div className="text-right text-xs text-zinc-500 hidden sm:block">
+                    <div className="text-right text-xs text-ash hidden sm:block">
                       <p>{formatRelativeTime(error.created_at)}</p>
-                      <p className="text-zinc-600">{formatTime(error.created_at)}</p>
+                      <p className="text-ash">{formatTime(error.created_at)}</p>
                     </div>
 
                     {!error.resolved ? (
                       <button
                         onClick={(e) => { e.stopPropagation(); handleResolve(error.id); }}
-                        className="opacity-0 group-hover:opacity-100 px-3 py-1.5 text-xs font-medium text-emerald-400 bg-emerald-500/10 rounded-lg hover:bg-emerald-500/20 transition-all border border-emerald-500/20"
+                        className="opacity-0 group-hover:opacity-100 px-3 py-1.5 text-xs font-medium text-chalk bg-raise-2 rounded-lg hover:bg-line transition-all border border-line"
                       >
                         Resolve
                       </button>
                     ) : (
-                      <span className="text-xs text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md border border-emerald-500/20">
+                      <span className="text-xs text-chalk bg-raise-2 px-2 py-1 rounded-md border border-line">
                         Resolved
                       </span>
                     )}
@@ -380,48 +380,48 @@ const AdminErrorLogs = ({ db }) => {
 
                   {/* Expanded Details */}
                   {expandedRows[error.id] && (
-                    <div className="px-4 pb-4 pt-0 bg-zinc-950/30 border-t border-white/5">
+                    <div className="px-4 pb-4 pt-0 bg-ground border-t border-line">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                         {/* User Info */}
                         {(error.user_email || error.user_name) && (
                           <div className="space-y-1">
-                            <div className="flex items-center gap-2 text-xs text-zinc-400">
+                            <div className="flex items-center gap-2 text-xs text-ash">
                               <User className="w-3 h-3" />
                               User
                             </div>
-                            <p className="text-sm text-white">{error.user_name || 'Unknown'}</p>
+                            <p className="text-sm text-chalk">{error.user_name || 'Unknown'}</p>
                             {error.user_email && (
-                              <p className="text-xs text-zinc-500">{error.user_email}</p>
+                              <p className="text-xs text-ash">{error.user_email}</p>
                             )}
                           </div>
                         )}
 
                         {/* Timestamp */}
                         <div className="space-y-1">
-                          <div className="flex items-center gap-2 text-xs text-zinc-400">
+                          <div className="flex items-center gap-2 text-xs text-ash">
                             <Clock className="w-3 h-3" />
                             Timestamp
                           </div>
-                          <p className="text-sm text-white">{formatDate(error.created_at)} at {formatTime(error.created_at)}</p>
+                          <p className="text-sm text-chalk">{formatDate(error.created_at)} at {formatTime(error.created_at)}</p>
                         </div>
 
                         {/* Context */}
                         {error.context && Object.keys(error.context).length > 0 && (
                           <div className="space-y-1 md:col-span-2">
                             <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                              <div className="flex items-center gap-2 text-xs text-ash">
                                 <FileText className="w-3 h-3" />
                                 Context
                               </div>
                               <button
                                 onClick={() => copyToClipboard(JSON.stringify(error.context, null, 2), `context-${error.id}`)}
-                                className="flex items-center gap-1.5 px-2 py-1 text-xs text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 rounded-md transition-all border border-white/5 hover:border-white/10"
+                                className="flex items-center gap-1.5 px-2 py-1 text-xs text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-md transition-all border border-line hover:border-line"
                                 title="Copy to clipboard"
                               >
                                 {copiedId === `context-${error.id}` ? (
                                   <>
-                                    <Check className="w-3 h-3 text-emerald-400" />
-                                    <span className="text-emerald-400">Copied</span>
+                                    <Check className="w-3 h-3 text-chalk" />
+                                    <span className="text-chalk">Copied</span>
                                   </>
                                 ) : (
                                   <>
@@ -431,7 +431,7 @@ const AdminErrorLogs = ({ db }) => {
                                 )}
                               </button>
                             </div>
-                            <pre className="text-xs text-zinc-300 bg-zinc-900/50 p-3 rounded-lg overflow-x-auto max-h-32 font-mono">
+                            <pre className="text-xs text-chalk bg-raise p-3 rounded-lg overflow-x-auto max-h-32 font-mono">
                               {JSON.stringify(error.context, null, 2)}
                             </pre>
                           </div>
@@ -442,19 +442,19 @@ const AdminErrorLogs = ({ db }) => {
                       {error.stack_trace && (
                         <div className="mt-4 space-y-1">
                           <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2 text-xs text-zinc-400">
+                            <div className="flex items-center gap-2 text-xs text-ash">
                               <Code className="w-3 h-3" />
                               Stack Trace
                             </div>
                             <button
                               onClick={() => copyToClipboard(error.stack_trace, `stack-${error.id}`)}
-                              className="flex items-center gap-1.5 px-2 py-1 text-xs text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 rounded-md transition-all border border-white/5 hover:border-white/10"
+                              className="flex items-center gap-1.5 px-2 py-1 text-xs text-ash hover:text-chalk bg-raise-2 hover:bg-line rounded-md transition-all border border-line hover:border-line"
                               title="Copy to clipboard"
                             >
                               {copiedId === `stack-${error.id}` ? (
                                 <>
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                  <span className="text-emerald-400">Copied</span>
+                                  <Check className="w-3 h-3 text-chalk" />
+                                  <span className="text-chalk">Copied</span>
                                 </>
                               ) : (
                                 <>
@@ -464,7 +464,7 @@ const AdminErrorLogs = ({ db }) => {
                               )}
                             </button>
                           </div>
-                          <pre className="text-xs text-zinc-400 bg-zinc-900/50 p-3 rounded-lg overflow-x-auto max-h-48 font-mono whitespace-pre-wrap">
+                          <pre className="text-xs text-ash bg-raise p-3 rounded-lg overflow-x-auto max-h-48 font-mono whitespace-pre-wrap">
                             {error.stack_trace}
                           </pre>
                         </div>
@@ -473,11 +473,11 @@ const AdminErrorLogs = ({ db }) => {
                       {/* Resolution Notes */}
                       {error.resolved && error.resolution_notes && (
                         <div className="mt-4 space-y-1">
-                          <div className="flex items-center gap-2 text-xs text-zinc-400">
+                          <div className="flex items-center gap-2 text-xs text-ash">
                             <CheckCircle className="w-3 h-3" />
                             Resolution Notes
                           </div>
-                          <p className="text-sm text-emerald-400 bg-emerald-500/10 p-3 rounded-lg border border-emerald-500/20">
+                          <p className="text-sm text-chalk bg-raise-2 p-3 rounded-lg border border-line">
                             {error.resolution_notes}
                           </p>
                         </div>
@@ -491,8 +491,8 @@ const AdminErrorLogs = ({ db }) => {
 
           {/* Pagination */}
           {filteredErrors.length > 0 && (
-            <div className="flex items-center justify-between p-4 border-t border-white/5">
-              <p className="text-sm text-zinc-500">
+            <div className="flex items-center justify-between p-4 border-t border-line">
+              <p className="text-sm text-ash">
                 Showing {page * pageSize + 1} - {page * pageSize + filteredErrors.length}
                 {stats?.total_errors ? ` of ${stats.total_errors}` : ''}
               </p>
@@ -500,14 +500,14 @@ const AdminErrorLogs = ({ db }) => {
                 <button
                   onClick={() => setPage(p => Math.max(0, p - 1))}
                   disabled={page === 0}
-                  className="px-3 py-1.5 text-sm text-zinc-400 bg-zinc-800 rounded-lg hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="px-3 py-1.5 text-sm text-ash bg-raise-2 rounded-lg hover:bg-line disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   Previous
                 </button>
                 <button
                   onClick={() => setPage(p => p + 1)}
                   disabled={filteredErrors.length < pageSize}
-                  className="px-3 py-1.5 text-sm text-zinc-400 bg-zinc-800 rounded-lg hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="px-3 py-1.5 text-sm text-ash bg-raise-2 rounded-lg hover:bg-line disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   Next
                 </button>
