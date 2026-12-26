@@ -134,7 +134,7 @@ export const WeekProgramSchema = z
     { message: `All 7 days (${REQUIRED_DAYS.join(", ")}) must be present` },
   );
 
-// The one definition of set_program_cycle's input. sdk-adapter.ts and register-tools.ts register
+// The one definition of set_program_cycle's input. sdk-adapter.ts registers
 // this shape and the tool parses it again, so a caller that skips the MCP layer (a contract test,
 // a future in-process caller) gets the same trimming and limits. Empty goal becomes null in the tool.
 export const SetProgramCycleShape = {

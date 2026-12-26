@@ -3,6 +3,29 @@ import { AppError } from "@bot-native/sdk";
 import type { ToolResult } from "../types.js";
 import { resolveUserClock } from "../user-clock.js";
 import type { EventEmitter } from "../bot-native-shim.js";
+import { createQueryTools } from "./queries.js";
+
+/** What an agent should do next. Decided by code, never by the model. */
+export type NextStep = "finish_profile" | "build_first_program" | "follow_leader" | "none";
+
+const NEXT_STEP_HINTS: Record<NextStep, string> = {
+  finish_profile:
+    "Interview the user briefly: ask grouped questions (name, gender, age, bodyweight in pounds, goals, training days, session length, home or gym, equipment) and save each answer with update_profile, then call complete_onboarding. Never invent profile facts; ask.",
+  build_first_program:
+    "The profile is done but there is no program yet. Propose a WHOLE named multi-week program (for example 4 weeks) from the profile and equipment, weights in pounds, confirm it with the user, save it with generate_workout_program, then declare it with set_program_cycle. Do not leave the user without a program unless they say they will build it in the app.",
+  // A member follows the leader's program and cannot write it (save_workout_program would write the
+  // member's own, unfollowed gym; set_program_cycle refuses a follower). So a follower is never told
+  // to build. Fixed text on purpose: nothing another user typed (a gym name) may sit in a hint.
+  follow_leader:
+    "This user follows their group leader's program. Only the group leader can write or change it: do not call save_workout_program, generate_workout_program or set_program_cycle for this user. If the leader has not planned the week yet (has_program false), tell the user to ask the leader. You can still read the workout, log sets and coach.",
+  none: "Nothing is required. Call get_todays_workout to see what the user trains today.",
+};
+
+function decideNextStep(onboardingCompleted: boolean, hasProgram: boolean, followsLeader: boolean): NextStep {
+  if (!onboardingCompleted) return "finish_profile";
+  if (followsLeader) return "follow_leader";
+  return hasProgram ? "none" : "build_first_program";
+}
 
 export interface UpdateProfileParams {
   display_name?: string;
@@ -24,6 +47,28 @@ export interface CompleteOnboardingParams extends UpdateProfileParams {
   equipment?: string[];
 }
 
+/** Mirror of the live CHECK constraints on profiles (profiles_gender_check, profiles_workout_location_check). */
+export const GENDER_VALUES = ["male", "female", "other"] as const;
+export const WORKOUT_LOCATION_VALUES = ["home", "gym"] as const;
+
+const ENUM_FIELDS: Record<string, readonly string[]> = {
+  gender: GENDER_VALUES,
+  workout_location: WORKOUT_LOCATION_VALUES,
+};
+
+function enumMessage(field: string): string {
+  return `${field} must be one of ${ENUM_FIELDS[field].join(", ")}`;
+}
+
+/**
+ * A CHECK violation from the database names the constraint, not what to do about it. Tell the agent
+ * which field and which values are allowed; pass every other error through unchanged.
+ */
+function describeDbError(error: { code?: string; message: string }): string {
+  const hit = Object.keys(ENUM_FIELDS).find((f) => error.message.includes(`profiles_${f}_check`));
+  return hit ? `${enumMessage(hit)} (the database refused the value you sent).` : error.message;
+}
+
 const REQUIRED_FIELDS: Array<keyof CompleteOnboardingParams> = [
   "display_name",
   "gender",
@@ -39,8 +84,8 @@ function validatePartial(p: UpdateProfileParams) {
   if (p.display_name !== undefined && (typeof p.display_name !== "string" || p.display_name.trim().length === 0)) {
     throw AppError.invalidArgs("display_name must be a non-empty string");
   }
-  if (p.gender !== undefined && (typeof p.gender !== "string" || p.gender.trim().length === 0)) {
-    throw AppError.invalidArgs("gender must be a non-empty string");
+  if (p.gender !== undefined && !GENDER_VALUES.includes(p.gender?.trim?.() as (typeof GENDER_VALUES)[number])) {
+    throw AppError.invalidArgs(enumMessage("gender"));
   }
   if (p.age !== undefined && (!Number.isFinite(p.age) || p.age <= 0 || p.age > 120)) {
     throw AppError.invalidArgs("age must be a positive number ≤ 120");
@@ -57,8 +102,11 @@ function validatePartial(p: UpdateProfileParams) {
   if (p.workout_duration !== undefined && (typeof p.workout_duration !== "string" || p.workout_duration.trim().length === 0)) {
     throw AppError.invalidArgs("workout_duration must be a non-empty string");
   }
-  if (p.workout_location !== undefined && (typeof p.workout_location !== "string" || p.workout_location.trim().length === 0)) {
-    throw AppError.invalidArgs("workout_location must be a non-empty string");
+  if (
+    p.workout_location !== undefined &&
+    !WORKOUT_LOCATION_VALUES.includes(p.workout_location?.trim?.() as (typeof WORKOUT_LOCATION_VALUES)[number])
+  ) {
+    throw AppError.invalidArgs(enumMessage("workout_location"));
   }
   if (p.program_start_date !== undefined) {
     if (typeof p.program_start_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(p.program_start_date)) {
@@ -70,8 +118,44 @@ function validatePartial(p: UpdateProfileParams) {
 export function createOnboardingTools(
   supabase: SupabaseClient,
   userId: string,
-  events?: EventEmitter
+  events?: EventEmitter,
+  queries: Pick<ReturnType<typeof createQueryTools>, "resolveGymId" | "resolveLeaderProgramGymChecked"> = createQueryTools(
+    supabase,
+    userId
+  )
 ) {
+  /**
+   * Does any program week exist in the gym whose program the user follows: the leader's gym for a
+   * group member, otherwise the primary gym. A failed leader or week lookup returns `error` and
+   * leaves hasProgram null (unknown): it is never read as "no program" or "not a member".
+   */
+  async function lookupHasProgram(): Promise<{
+    hasProgram: boolean | null;
+    followsLeader: boolean | null;
+    error?: string;
+  }> {
+    const { gym: leader, error: leaderError } = await queries.resolveLeaderProgramGymChecked();
+    if (leaderError) {
+      return {
+        hasProgram: null,
+        followsLeader: null,
+        error: `Failed to check which program the user follows: ${leaderError}`,
+      };
+    }
+    const followsLeader = leader !== null;
+    const gymId = leader?.id ?? (await queries.resolveGymId());
+    if (!gymId) return { hasProgram: false, followsLeader };
+    const { data, error } = await supabase
+      .from("workout_programs")
+      .select("week_number")
+      .eq("gym_id", gymId)
+      .limit(1);
+    if (error) {
+      return { hasProgram: null, followsLeader, error: `Failed to check for a program: ${error.message}` };
+    }
+    return { hasProgram: (data ?? []).length > 0, followsLeader };
+  }
+
   async function get_onboarding_status(): Promise<ToolResult> {
     const { data: profile, error } = await supabase
       .from("profiles")
@@ -97,14 +181,26 @@ export function createOnboardingTools(
       .eq("gym_members.user_id", userId);
     const equipment = (equipRows ?? []).map((r: any) => r.name);
 
+    const program = await lookupHasProgram();
+    if (program.error) {
+      return { success: false, message: program.error, data: {} };
+    }
+    const nextStep = decideNextStep(!!profile?.onboarding_completed, !!program.hasProgram, !!program.followsLeader);
+
+    const summary = profile?.onboarding_completed
+      ? "Onboarding already complete."
+      : missing.length === 0
+        ? "All required fields set — ready to complete onboarding."
+        : `Missing required fields: ${missing.join(", ")}`;
     return {
       success: true,
-      message: profile?.onboarding_completed
-        ? "Onboarding already complete."
-        : missing.length === 0
-          ? "All required fields set — ready to complete onboarding."
-          : `Missing required fields: ${missing.join(", ")}`,
+      message: summary,
       data: {
+        summary,
+        next_step: nextStep,
+        next_step_hint: NEXT_STEP_HINTS[nextStep],
+        has_program: program.hasProgram,
+        follows_leader: program.followsLeader,
         onboarding_completed: !!profile?.onboarding_completed,
         onboarding_completed_at: profile?.onboarding_completed_at ?? null,
         profile: profile ?? null,
@@ -150,7 +246,7 @@ export function createOnboardingTools(
       .single();
 
     if (error) {
-      return { success: false, message: `Failed to update profile: ${error.message}`, data: {} };
+      return { success: false, message: `Failed to update profile: ${describeDbError(error)}`, data: {} };
     }
 
     const updatedKeys = Object.keys(updates).filter((k) => k !== "updated_at");
@@ -241,7 +337,7 @@ export function createOnboardingTools(
     });
 
     if (rpcError) {
-      return { success: false, message: `Failed to complete onboarding: ${rpcError.message}`, data: {} };
+      return { success: false, message: `Failed to complete onboarding: ${describeDbError(rpcError)}`, data: {} };
     }
 
     if (events) {
@@ -251,10 +347,39 @@ export function createOnboardingTools(
       });
     }
 
+    // The profile is already written, so a failed program or leader lookup still returns success. It
+    // never recommends a program write on an unknown answer: next_step is none and the hint says to
+    // re-check with get_onboarding_status (get_program_overview reads a different gym for a member).
+    const program = await lookupHasProgram();
+    const summary = `Onboarding complete for ${merged.display_name}.`;
+    if (program.error) {
+      return {
+        success: true,
+        message: summary,
+        data: {
+          summary,
+          next_step: "none" satisfies NextStep,
+          next_step_hint:
+            "The program could not be checked, so do not write or change any program yet. Call get_onboarding_status again and follow its next_step before writing any program.",
+          has_program: null,
+          follows_leader: program.followsLeader,
+          program_check_failed: true,
+          onboarding_completed: true,
+          profile: merged,
+          equipment,
+        },
+      };
+    }
+    const nextStep = decideNextStep(true, !!program.hasProgram, !!program.followsLeader);
     return {
       success: true,
-      message: `Onboarding complete for ${merged.display_name}.`,
+      message: summary,
       data: {
+        summary,
+        next_step: nextStep,
+        next_step_hint: NEXT_STEP_HINTS[nextStep],
+        has_program: program.hasProgram,
+        follows_leader: program.followsLeader,
         onboarding_completed: true,
         profile: merged,
         equipment,

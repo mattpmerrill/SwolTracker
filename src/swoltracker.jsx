@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { supabase } from './lib/supabase';
@@ -6,6 +6,7 @@ import { useSessionContext, ProgramProvider, WorkoutLogProvider } from './contex
 import { isBootstrapLoadError, shouldShowBootstrapLoading, useAppBootstrap } from './hooks/useAppBootstrap';
 import { useOnboardingActions } from './hooks/useOnboardingActions';
 import { ROUTES } from './lib/routes';
+import { onboardedViaFor, rememberOnboardedVia } from './lib/firstProgram';
 
 import LoginPage from './components/LoginPage';
 import OnboardingRouter from './components/OnboardingRouter';
@@ -19,6 +20,13 @@ import AuthenticatedShell from './components/AuthenticatedShell';
 export default function SwolTracker() {
   const { authUser, authLoading, signOut } = useSessionContext();
   const { isLoading, bundle, onboarding, reload: reloadApp, loadError } = useAppBootstrap(authUser);
+  // How this person just finished onboarding ('agent' or 'manual'), so the first-program screen can
+  // lead with the right choice. Tied to the user: someone else signing in on this tab starts clean.
+  const [finished, setFinished] = useState(null);
+  const finishOnboarding = useCallback((via) => {
+    setFinished(rememberOnboardedVia(authUser?.id, via));
+    reloadApp();
+  }, [authUser, reloadApp]);
 
   if (shouldShowBootstrapLoading({ authLoading, authUser, isLoading, bundle })) {
     return (
@@ -40,7 +48,7 @@ export default function SwolTracker() {
       <OnboardingGate
         onboardingData={onboarding}
         authUser={authUser}
-        onComplete={reloadApp}
+        onComplete={finishOnboarding}
       />
     );
   }
@@ -86,6 +94,7 @@ export default function SwolTracker() {
                 authUser={authUser}
                 signOut={signOut}
                 bundle={bundle}
+                onboardedVia={onboardedViaFor(finished, authUser.id)}
               />
             )}
           />
@@ -101,7 +110,7 @@ export default function SwolTracker() {
  */
 function OnboardingGate({ onboardingData, authUser, onComplete }) {
   const [gymId, setGymId] = useState(null);
-  const { handleGenerateOnboardingWorkout } = useOnboardingActions({
+  const { handleSaveOnboardingProfile } = useOnboardingActions({
     authUser,
     gymId,
     setGymId,
@@ -115,7 +124,7 @@ function OnboardingGate({ onboardingData, authUser, onComplete }) {
           <OnboardingRouter
             user={onboardingData}
             onComplete={onComplete}
-            onGenerateWorkout={handleGenerateOnboardingWorkout}
+            onSaveProfile={handleSaveOnboardingProfile}
             supabase={supabase}
           />
         )}

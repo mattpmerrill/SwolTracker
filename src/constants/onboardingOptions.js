@@ -5,39 +5,6 @@ import { Dumbbell, Heart, Flame, Scale, Wind } from 'lucide-react';
  * Shared by SimpleOnboarding (manual path).
  */
 
-export const LOADING_PHRASES = [
-  { text: 'Calculating optimal gains...', emoji: '📊' },
-  { text: 'Consulting the ancient scrolls of swole...', emoji: '📜' },
-  { text: "Channeling Arnold's spirit...", emoji: '💪' },
-  { text: 'Teaching AI to count reps...', emoji: '🤖' },
-  { text: 'Warming up the algorithm...', emoji: '🔥' },
-  { text: 'Mixing pre-workout for your phone...', emoji: '🧪' },
-  { text: 'Leg day? More like EVERY day...', emoji: '🦵' },
-  { text: "Finding exercises that don't skip leg day...", emoji: '🏋️' },
-  { text: 'Calibrating pump levels...', emoji: '💉' },
-  { text: 'Crunching numbers (not abs... yet)...', emoji: '🔢' },
-  { text: 'Rare Pepe says: Gains are coming...', emoji: '🐸' },
-  { text: 'Loading your future six-pack...', emoji: '🎁' },
-  { text: 'Summoning the gym gods...', emoji: '⚡' },
-  { text: "Your muscles don't know what's coming...", emoji: '😈' },
-  { text: 'Preparing for beast mode activation...', emoji: '🦁' },
-  { text: 'Converting pizza into protein math...', emoji: '🍕' },
-  { text: 'Optimizing for maximum swoleness...', emoji: '📈' },
-  { text: 'Teaching dumbbells to respect you...', emoji: '🙇' },
-  { text: 'Building your gains blueprint...', emoji: '🏗️' },
-  { text: 'No curls in the squat rack, promise...', emoji: '🤞' },
-  { text: 'Downloading more biceps...', emoji: '⬇️' },
-  { text: 'Buffering... like your future muscles...', emoji: '⏳' },
-  { text: 'Asking ChatGPT to spot you...', emoji: '🤝' },
-  { text: 'Remember: crying is cardio too...', emoji: '😭' },
-  { text: "Calculating how sore you'll be...", emoji: '🩹' },
-  { text: 'Finding the perfect pump playlist...', emoji: '🎵' },
-  { text: 'Almost there... unlike your last PR...', emoji: '😏' },
-  { text: 'Manifesting your summer body...', emoji: '🏖️' },
-  { text: 'This is going to hurt so good...', emoji: '🥵' },
-  { text: 'Feels good man... - Pepe', emoji: '🐸' },
-];
-
 export const FITNESS_GOALS = [
   { id: 'strength', label: 'Strength', icon: Dumbbell, color: 'orange' },
   { id: 'cardio', label: 'Cardio', icon: Heart, color: 'red' },

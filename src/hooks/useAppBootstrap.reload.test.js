@@ -3,9 +3,9 @@ import { renderHook } from '../test/hookHarness.js';
 
 vi.mock('react', async () => (await import('../test/hookHarness.js')).fakeReact);
 
-const db = vi.hoisted(() => ({ getProfile: null }));
+const db = vi.hoisted(() => ({ readProfile: null }));
 vi.mock('../lib/supabase', () => ({
-  db: { getProfile: (...args) => db.getProfile(...args) },
+  db: { readProfile: (...args) => db.readProfile(...args) },
 }));
 
 import { shouldShowBootstrapLoading, useAppBootstrap } from './useAppBootstrap';
@@ -14,7 +14,7 @@ const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 beforeEach(() => {
   // Not onboarded: the bundle load stops after one call, which is all we count.
-  db.getProfile = vi.fn().mockResolvedValue({ onboarding_completed: false });
+  db.readProfile = vi.fn().mockResolvedValue({ profile: { onboarding_completed: false }, error: null });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -22,13 +22,13 @@ describe('useAppBootstrap reload behavior', () => {
   it('does not reload when the auth client hands over a new object for the same user', async () => {
     const view = renderHook((user) => useAppBootstrap(user), { id: 'u1', email: 'a@x.com' });
     await flush();
-    expect(db.getProfile).toHaveBeenCalledTimes(1);
+    expect(db.readProfile).toHaveBeenCalledTimes(1);
     expect(view.result.current.isLoading).toBe(false);
     expect(view.result.current.onboarding.id).toBe('u1');
 
     view.rerender({ id: 'u1', email: 'a@x.com', refreshed: true });
     await flush();
-    expect(db.getProfile).toHaveBeenCalledTimes(1);
+    expect(db.readProfile).toHaveBeenCalledTimes(1);
     expect(view.result.current.isLoading).toBe(false);
     view.unmount();
   });
@@ -39,8 +39,8 @@ describe('useAppBootstrap reload behavior', () => {
 
     view.rerender({ id: 'u2', email: 'b@x.com' });
     await flush();
-    expect(db.getProfile).toHaveBeenCalledTimes(2);
-    expect(db.getProfile).toHaveBeenLastCalledWith('u2');
+    expect(db.readProfile).toHaveBeenCalledTimes(2);
+    expect(db.readProfile).toHaveBeenLastCalledWith('u2');
     expect(view.result.current.onboarding.id).toBe('u2');
 
     view.rerender(null);
@@ -56,7 +56,7 @@ describe('useAppBootstrap reload behavior', () => {
     await flush();
     view.result.current.reload();
     await flush();
-    expect(db.getProfile).toHaveBeenCalledTimes(2);
+    expect(db.readProfile).toHaveBeenCalledTimes(2);
     view.unmount();
   });
 });

@@ -11,10 +11,10 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | ---- | ---- | ---------- |
 | Web app | `src/` | React 18 + Vite single-page app in JavaScript, Tailwind v4, installable as a PWA (`public/sw.js`, `public/manifest.webmanifest`). Talks to Supabase with the public anon key and the signed-in user's JWT, so RLS applies. |
 | Functions | `api/` | Vercel serverless functions in JavaScript: the LLM proxy (`llm.js`), the in-app coach (`chad.js`), Chad's weekly check-in (`checkin.js` for the browser; its operations are the helper `_checkin-ops.js`), the MCP endpoint and its siblings (`mcp.js`, `mcp/context.js`, `mcp/skill.js`, `mcp/openapi.js`), web push (`push.js`) and the reminder cron (`cron/reminders.js`). Files starting with `_` are shared helpers, not routes. |
-| MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
+| MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. |
 | Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores), program cycles (`program-cycle.ts`: "Week 2 of 4" math). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
-| Database | `migrations/` | Numbered SQL files, `001` to `046`. This folder is the source of truth for schema intent, but it starts after the base tables (profiles, gyms, programs, logs and maxes), which were created by hand in 2026-01 and are no longer in the repository (see git history, `swoltracker-schema.sql`). `supabase/` holds only `config.toml` for the Supabase CLI link; there is no `supabase/migrations/`, so do not `supabase db push`. |
+| Database | `migrations/` | Numbered SQL files, `001` to `048`. This folder is the source of truth for schema intent, but it starts after the base objects, which were created by hand in 2026-01 and are no longer in the repository: the core tables and views (profiles, gyms, members, equipment, exercises, programs, logs, maxes) are in `git show 78cac35:swoltracker-schema.sql`, `prompt_templates` in `onboarding-schema.sql` and `buddy_requests` in `buddy-system-schema.sql` at the same commit ([status.md](status.md) lists each object). `supabase/` holds `config.toml` for the Supabase CLI link and a `.gitignore`; there is no `supabase/migrations/`, so do not `supabase db push`. |
 
 The old Expo iOS app (`mobile/`) was removed on 2026-12-17; an archived copy lives in the `swoltracker-ios` repository. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
 
@@ -88,6 +88,35 @@ The admin panel (`/admin`, gated by the `is_admin` RPC) has four tabs: dashboard
 provider settings, prompt-template editor and error logs. Icons come from `lucide-react` and the
 PR confetti from `canvas-confetti`.
 
+### The workout screen: weights and empty states
+
+Pure rules, with tests, keep the components thin:
+
+- `src/utils/setWeight.js` decides each set row's weight column. `resolvePrescribedWeight` is the
+  percentage of the recorded max when there is one, else the program's own `weight_lbs`, else (no
+  percentages) the recorded max. `setWeightFieldState` returns `weight` (a number to tap), `blank`
+  (reads "Add weight", tappable, logs `actual_weight`) or `none` (a bodyweight row that shows a hint
+  and a quiet "+ weight" button, `canAddWeight`, that opens the same weight editor).
+  A percentage row with no max also offers "+ Add Max", which opens the add-lift modal in place
+  (`useMaxesActions.openQuickAddMax` no longer switches tabs). `isBodyweightMovement` leans toward
+  showing a field: a movement is bodyweight only by name or by a note that says so, never by history
+  (a tap on a blank row logs a set with no weight, and that must not remove the field next time). A load
+  word anywhere in the name, a "(...)" aside included (belt, cable, rope, machine, band, weighted,
+  dumbbell, vest, assisted, "25 lb" ...) means loaded, and otherwise the name has to end with the bodyweight movement, so "Ring Dips" has no field but
+  "Plank Row", "Cable Crunch" and "Pull-Ups (25 lb)" do. The name rule only chooses the default look of a
+  row; it never decides whether a weight can be recorded, so every row, bodyweight ones included, can take
+  a weight (once entered it is a normal weight row, cascades to later sets and logs `actual_weight`). `logSet` stores `actual_weight ?? prescribed_weight`, so a typed 0
+  stays 0; a logged blank row reads "No weight" and can be unticked, filled in and ticked again. `mergeNewMaxes` lets a max recorded mid-session in without
+  re-prescribing sets that are not done.
+- `src/utils/workoutEmptyState.js` decides the body of the screen. A day missing from a saved week is a
+  rest day (generated weeks list only training days). `noWorkoutView` gives an owner with no program in
+  any week first-program wording and one button into the whole-program builder (the shell's
+  plan-a-program handler), an owner with other weeks a one-week "Plan this week", and a group member
+  the leader wording. "Back to Current Week" shows only off the current week.
+- `logSet` with no gym loaded rolls the tick back and reports through `reportWriteFailure` (nothing can
+  be queued without a gym).
+- `PwaInstallHint` (`src/utils/pwaHint.js`) waits for the first completed workout.
+
 ## Request flow: browser user
 
 ```
@@ -117,12 +146,21 @@ agent (Claude Desktop, Hermes, OpenClaw, any MCP client)
     -> api/mcp.js
        1. authenticateMcpRequest: SHA-256 the key, look up api_keys (key_hash), reject missing
           or revoked keys, read the key's scopes, stamp last_used_at
-       2. overall limit: 500 requests per hour per user (check_rate_limit RPC)
-       3. tools/call only: per-tool limit, then per-category limit (query and meta 500/h,
+       2. overall limit: 500 requests per hour per user (check_rate_limit RPC). If the limiter
+          itself errors, the request is allowed and the failure is logged (operation name and
+          error code only, no user data): availability beats counting for tools that cost nothing
+       3. tools/call only: a name that is not one of the 45 tools is answered here with a typed
+          not_found error and up to 3 closest real tool names (did_you_mean; a table of names
+          agents really guessed, then token overlap); nothing runs. A JSON-RPC batch body (an
+          array) skips this short circuit and gets the SDK's plain not-found error; the official
+          client sends single objects. Otherwise per-tool limit, then
+          per-category limit (query and meta 500/h,
           action and edit 100/h; save_workout_program and generate_workout_program 20/h,
           rebuild_week_for_constraints 10/h, bulk_log_workout 30/h, send_coach_message 50/h,
           complete_onboarding 5/h, update_profile 60/h)
-       4. buildApp(serviceRoleClient, { callLlm }) from mcp/dist/mcp/src/sdk-adapter.js
+       4. buildApp(serviceRoleClient, { callLlm }) from mcp/dist/mcp/src/sdk-adapter.js; the MCP
+          server is created with SERVER_INSTRUCTIONS (the first-contact rule, sent in the
+          initialize reply)
        5. SDK executeToolWithGuards: the tool's required scopes must all be on the key
           (a missing scope returns a forbidden error; no scopes means deny)
        6. the tool runs with the authenticated user id bound into its closures
@@ -175,7 +213,10 @@ browser -> generateWithLlm (timeout by request type, friendly error mapping, log
      2. provider config and key from env; if the chosen provider has no key, fall back in the
         order openai, claude, gemini, openrouter; if none, 500
      3. auth is mandatory: the JWT is verified with Supabase, no anonymous path
-     4. daily limit by request type (check_rate_limit; see "Rate limits" below)
+     4. daily limit by request type (check_rate_limit; see "Rate limits" below); if the limiter
+        itself cannot be asked (error, throw, no answer) the request stops here with 503 and
+        "Could not check your usage limit. Try again in a minute." (fails closed: no model call, no
+        usage row)
      5. model by request type from api/_llm-core.js, optionally overridden by the app_settings
         row llm_model_<provider>
      6. call the provider: 270 s timeout, output budget by request type, retries as described
@@ -190,7 +231,7 @@ browser -> generateWithLlm (timeout by request type, friendly error mapping, log
 
 | `requestType` | Output budget | Model | Browser timeout |
 | ------------- | ------------- | ----- | --------------- |
-| `onboarding` | 4000 | provider's `onboarding` model | 65 s |
+| `onboarding` | 4000 | provider's `onboarding` model | 65 s (the web app no longer sends it; the MCP server does) |
 | `swap` | 4000 | provider's `swap` model | 65 s |
 | `weekly` | 8000 | provider's `weekly` model | 280 s (the server allows the provider 270 s) |
 | `program_outline` | 3000 | provider's `weekly` model | 90 s |
@@ -226,6 +267,25 @@ On the MCP path `callLlmInternal` throws the same error and the tools turn it in
 so a separate operation is a separate allowance. `rateLimitFor` in `api/_llm-guard.js` picks it:
 `ai_generation`, 20 per day, for every type except `program_week`; `ai_program_week`, 80 per day,
 for `program_week`, so a 12-week program does not use up the daily allowance.
+
+Windows are fixed and aligned to the Unix epoch (migration 048): a 1440-minute window is one UTC day
+(00:00 to 24:00 UTC, which is 17:00 in Mountain standard time), a 60-minute window is one clock
+hour, a 1-minute window is one minute. Before 048 the window start was the top of the current clock
+hour for any window of 60 minutes or more, so every "per day" limit reset hourly. `check_rate_limit`
+is executable by the service role only (migration 039) and trusts the caller's user id; browser
+code reaches it only through SECURITY DEFINER functions that pass `auth.uid()` (`search_users`).
+
+`/api/llm` and `/api/chad` pay for a model call, so they fail closed: `checkRateLimit` in
+`api/_llm-guard.js` returns `allowed`, `blocked` or `unavailable`, and `unavailable` (RPC error,
+exception, or any answer that is not a boolean) ends the request with 503 before the model is
+called, logging only the operation and the error code. `/api/mcp` and `/api/checkin` still treat
+only an explicit `false` as blocked.
+
+**User search.** `search_users` (migration 048) matches names and display names by case-insensitive
+substring (the term is literal; `%` and `_` are not wildcards), matches an e-mail only when the whole
+term equals the whole address (admins keep substring matching on e-mail, and only admins are shown
+the e-mail column), and returns nothing for a term under 2 characters. The box in the Group tab
+says "Search by name or full email address".
 
 The active provider is the `llm_provider` row in `app_settings`, changed by an admin in the admin
 panel. Prompt templates live in `prompt_templates` and are edited in the same panel. The MCP
@@ -299,16 +359,17 @@ brief (programBriefSchema) + context (programContextSchema)
 - **Atomic save.** `saveGeneratedProgram` refuses unless the number of weeks equals the brief's
   `weekCount` and every week passes `weekProgramSchema`, then calls `db.createProgramCycle` once
   (source `app`). The old per-week saves could leave weeks 1 and 2 saved and fail on week 3, and a
-  second save of an existing week failed silently because the browser has no UPDATE policy on
-  `workout_programs`. Database errors are mapped to sentences for the lifter (not the gym owner, input
+  second save of an existing week failed silently because the browser had no UPDATE policy on
+  `workout_programs` (migration 047 adds one for the gym's owner). Database errors are mapped to sentences for the lifter (not the gym owner, input
   rejected with the server's message, no connection, expired session).
 
-### The next-program builder (the only in-app generator)
+### The next-program builder (the only in-app generator, first programs included)
 
 The screen flow on top of the engine. It replaces `AiGeneratorModal` and `useAiGenerator`, which are
 deleted. The in-app generator no longer reads the `multi_week_workout_generator` prompt template; the
 template and the admin prompt editor stay, because the MCP server and admins still use templates. The
-onboarding generator (`handleGenerateOnboardingWorkout`) is a separate path and is unchanged.
+old one-shot onboarding generator is deleted: a first program is written by this same builder (see
+"First program" below).
 
 ```
 entry points -> useProgramBuilderLauncher (entry chunk: open/close state, the entry arguments, focus return)
@@ -401,8 +462,9 @@ on the OpenAI Agents SDK (`@openai/agents`) in `api/chad.js`. See
 ```
 ChadPanel -> useChadChat -> src/lib/chad.js
   POST /api/chad  Authorization: Bearer <user JWT>
-    1. Zod body check; JWT verified; 30 messages and 30 decisions per user per day
-       (check_rate_limit 'chad_message' / 'chad_decision'); runs abort at 50 s
+    1. Zod body check; JWT verified; 30 messages and 30 decisions per user per UTC day
+       (check_rate_limit 'chad_message' / 'chad_decision'; a limiter error answers 503 before any
+       model call); runs abort at 50 s
     2. kit = buildToolKit(serviceRoleClient, verifiedUserId), the MCP tool kit with the user bound in closures
     3. Agent "Chad" = persona instructions + the context bundle + 7 tools + a red-flag input guardrail
     4. Runner -> OpenAIProvider pointed at OpenRouter (Chat Completions), tracing off, maxTurns 8
@@ -719,8 +781,58 @@ Onboarding is agent-first. The Connect screen calls `create_api_key` with all fo
 the key and an MCP config snippet once, and the Confirm screen polls the profile and equipment
 while the user's agent interviews them and calls `update_profile` and `complete_onboarding`. When
 `onboarding_completed` flips, the app re-runs bootstrap (no page reload). "No agent? Set up
-manually" switches to `SimpleOnboarding`: grouped forms, then a first program from the built-in
-LLM path.
+manually" switches to `SimpleOnboarding`: grouped forms that save the profile and equipment
+(`complete_onboarding`) and nothing else.
+
+### First program
+
+Finishing onboarding does not mean having a program, so the app checks. `src/lib/firstProgram.js`
+holds the rule: a signed-in, onboarded person **needs a first program** when they own their gym, the
+gym has no program week at all (`db.hasProgramWeeks`, true / false / null for "could not read"), they
+are not a group member (a member follows the leader's program and never sees a builder) and they have
+not dismissed the prompt on this device (`localStorage`, per user id; it is a prompt, not a wall). When
+the program check failed the answer is `unknown` and nothing is shown. So it is when the group role
+could not be read: `db.getGroupRole` still answers `independent` for an RPC error (other callers only
+show a group), but flags `roleKnown: false`, and a failed read must not look like "not in a group", or
+a member's own empty gym would be offered a program. Bootstrap puts `gymRole`, `groupRoleKnown` and
+`hasProgramWeeks` in the bundle; `useFirstProgram` applies the rule and `AuthenticatedShell` shows
+`FirstProgramScreen` in place of the tabs while it says yes.
+
+The screen offers "Write my program now" (the builder in first-program mode: 4 weeks, this week or next
+by the builder's own start rule, "Plan your first program" wording, and a prompt that says `FIRST PROGRAM`
+instead of `BUILD ON the previous program`), "My AI agent is writing it" (a waiting view that looks
+for the program when it opens, on tab focus and every 20 seconds while the tab is visible (a hidden tab
+does not read), then leaves by itself) and "I'll do this later". The
+manual onboarding ends by opening the builder directly; the agent onboarding lands on the screen with
+the agent choice first. This also catches accounts that were marked onboarded with no program.
+
+A failed profile read is not a new user: `db.readProfile` returns `{ profile, error }`, bootstrap throws
+on `error`, and the app shows its retry screen instead of onboarding.
+
+The agent is told what to do next by the server, not by the user's wording. The MCP server's
+`instructions` (initialize reply), the `get_onboarding_status` tool description and `SKILL.md` all
+carry one rule: at the start of a conversation call `get_onboarding_status` and follow `next_step`.
+`next_step` is decided by code (`decideNextStep` in `mcp/src/tools/onboarding.ts`): `finish_profile`
+while `onboarding_completed` is false; `follow_leader` for anyone who follows a group leader's
+program (`resolveLeaderProgramGym` returns a gym), whether or not the leader's gym has weeks, because
+only the leader can write that program (`save_workout_program` would write the member's own,
+unfollowed gym and `set_program_cycle` refuses a follower); `build_first_program` once onboarding is
+done and the user's own primary gym has no `workout_programs` week; `none` otherwise. `has_program`
+(does the followed program have any week), `follows_leader` and a one-sentence `next_step_hint`
+come with it, and `complete_onboarding` returns the same fields. Every hint is fixed text in
+`NEXT_STEP_HINTS`: nothing another user typed (the leader's gym name, for one) is ever put into the
+sentence an agent is told to follow, and the follower's result does not carry the leader gym's name
+(`list_gyms` is where an agent reads gyms).
+A failed leader lookup (`resolveLeaderProgramGymChecked`, which separates a miss from an error;
+`resolveLeaderProgramGym` keeps the old null-on-error answer for its other callers) or a failed week
+lookup is never read as "no program": `get_onboarding_status` returns a failure, and
+`complete_onboarding`, whose profile write already happened, returns success with `next_step` none,
+`has_program` null, `program_check_failed` true and a hint to call `get_onboarding_status` again
+before writing any program. The agent only
+receives the tool's text, so both onboarding reads return their structured data as JSON text.
+`gender` is `male`, `female` or `other` and `workout_location` is `home` or `gym` (the database CHECK
+constraints); the tool schemas are enums of exactly those values, and a CHECK failure that still
+reaches the database is reported with the allowed values.
 
 ## Data model
 
@@ -731,7 +843,7 @@ All tables have RLS on. Schema history is in `migrations/`; the tables the app u
 | `profiles` | one row per `auth.users` user; onboarding fields, `program_start_date`, display name, avatar |
 | `gyms`, `gym_members`, `gym_equipment` | a gym is a personal training space or a workout group; `gym_members.role` is constrained to `owner`, `admin`, `member`; the app's `leader`, `member` and `independent` group roles are derived by the `get_group_role` RPC; equipment per gym |
 | `user_maxes` (view `current_user_maxes`) | 1RM records with history; the view returns the current value per lift |
-| `workout_programs` | one row per `(gym_id, week_number)`, the week's program as JSONB keyed by day name |
+| `workout_programs` | one row per `(gym_id, week_number)`, the week's program as JSONB keyed by day name. The browser may read it as a member of the gym (or of the leader's gym), insert a week as a member, and update a week only as the gym's `owner` (migration 047); a group member cannot change the leader's weeks |
 | `program_cycles` | a named run of program weeks in one gym ("Strength Base", weeks 45 to 48), so the app and agents can say "Week 2 of 4"; migration 045. Cycle math lives in `shared/program-cycle.ts`; the MCP tool `set_program_cycle` writes it with source `agent` |
 | `workout_logs` | one row per set, unique on `(user_id, gym_id, week_number, day_name, exercise_index, set_index)` |
 | `workout_completions` | a day marked done, with `completion_type` (`full` or `partial`) and logged and planned set counts |

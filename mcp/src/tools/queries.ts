@@ -126,15 +126,29 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
     return writable.find((g) => g.id === gymId)?.id ?? null;
   }
 
-  async function resolveLeaderProgramGym(): Promise<{ id: string; name: string } | null> {
+  /**
+   * Same as resolveLeaderProgramGym, but a failed lookup is reported instead of looking like "not a
+   * member": { gym: null } is a real miss, { gym: null, error } means the answer is unknown.
+   */
+  async function resolveLeaderProgramGymChecked(): Promise<{
+    gym: { id: string; name: string } | null;
+    error?: string;
+  }> {
     // Same pick as the web bootstrap: get_leader_gym_id (accepted member → leader's
-    // oldest owned gym). Service role passes _require_self. A miss is not a member.
+    // oldest owned gym). Service role passes _require_self.
     const { data, error } = await supabase.rpc("get_leader_gym_id", { p_member_id: userId });
-    if (error || data == null || data === "") return null;
+    if (error) return { gym: null, error: error.message };
+    if (data == null || data === "") return { gym: null };
     const id = String(data);
     const { data: gym } = await supabase.from("gyms").select("id, name").eq("id", id).maybeSingle();
     const name = (gym as { name?: string } | null)?.name;
-    return { id, name: name && name.length > 0 ? name : "the leader's gym" };
+    return { gym: { id, name: name && name.length > 0 ? name : "the leader's gym" } };
+  }
+
+  async function resolveLeaderProgramGym(): Promise<{ id: string; name: string } | null> {
+    // A miss and a failed lookup both read as "not a member" here; callers that must tell them
+    // apart use resolveLeaderProgramGymChecked.
+    return (await resolveLeaderProgramGymChecked()).gym;
   }
 
   /**
@@ -1473,6 +1487,7 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
     resolveGymId,
     resolveWritableGymId,
     resolveLeaderProgramGym,
+    resolveLeaderProgramGymChecked,
     getUserMaxes,
     enrichExercises,
   };
