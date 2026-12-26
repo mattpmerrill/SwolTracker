@@ -1,0 +1,55 @@
+// The decisions of the form sheet: what each state says, the choices, and the labels.
+
+export const SPEEDS = { full: 1, half: 0.5 };
+
+export const toggleSpeed = (speed) => (speed === SPEEDS.full ? SPEEDS.half : SPEEDS.full);
+
+/** With reduced motion the figure waits to be played. */
+export const startsPlaying = (reducedMotion) => !reducedMotion;
+
+export const formChoices = (mistakes = []) => [
+  { id: null, label: 'Good form' },
+  ...mistakes.map(({ id, label }) => ({ id, label })),
+];
+
+const PLACES = {
+  elbows: 'elbows',
+  knees: 'knees',
+  feet: 'feet',
+  back: 'back',
+  hips: 'hips',
+  neck: 'neck',
+  head: 'head',
+  shoulders: 'shoulders',
+  wrists: 'wrists',
+  hands: 'hands',
+  chest: 'chest',
+};
+
+/** One line saying what is on screen and where to look. */
+export function formCue(mistake) {
+  if (!mistake) return 'Lit up: the muscles doing the work. Drag the figure to turn it.';
+  const place = PLACES[mistake.region];
+  return place
+    ? `This is the mistake. Watch the ${place}, marked on the figure.`
+    : 'This is the mistake. Watch the marked spot on the figure.';
+}
+
+/** Bars for the worked muscles, strongest first as the library lists them. */
+export const muscleRows = (muscles = []) =>
+  muscles.map(([name, share], index) => ({
+    number: index + 1,
+    name,
+    width: Math.round(Math.max(0.1, Math.min(1, share)) * 100),
+    main: share >= 0.8,
+  }));
+
+export const toggleMuscle = (selected, number) => (selected === number ? 0 : number);
+
+/** What covers the live figure in each state; null when the figure itself shows. */
+export function stageMessage(status) {
+  if (status === 'unsupported') return { text: 'This device cannot draw the 3D figure.', retry: false };
+  if (status === 'failed') return { text: 'The 3D figure did not load. Check your connection.', retry: true };
+  if (status === 'missing') return { text: 'There is no form demo for this exercise yet.', retry: false };
+  return null;
+}
