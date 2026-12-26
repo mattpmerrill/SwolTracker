@@ -15,8 +15,8 @@ export default function ProgramReviewHost({ cycleId, cycles, userId, isOwner, on
   return (
     <Suspense
       fallback={(
-        <div className="fixed inset-0 z-50 bg-zinc-950/60 flex items-center justify-center" role="status" aria-label="Loading program review">
-          <Loader2 className="w-8 h-8 motion-safe:animate-spin text-orange-500" />
+        <div className="fixed inset-0 z-50 bg-ground/80 flex items-center justify-center" role="status" aria-label="Loading program review">
+          <Loader2 className="w-8 h-8 motion-safe:animate-spin text-ash" />
         </div>
       )}
     >

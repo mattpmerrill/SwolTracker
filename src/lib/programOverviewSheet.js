@@ -1,5 +1,6 @@
 import { cycleEndWeek, formatCyclePosition, groupWeeksByCycle, resolveCyclePosition } from '../../shared/program-cycle';
 import { DAYS_OF_WEEK } from '../constants';
+import { getTodayDayName } from '../utils/date';
 import { describeProgramWeek, weekDateRange } from '../utils/programWeekLabel';
 import { getScheduledTrainingDays } from './programContinuity';
 import { countWeek } from './programOverview';
@@ -17,17 +18,18 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-function describeDays(weekProgram, week, { isDayDone, isDayMissed }) {
+function describeDays(weekProgram, week, { isDayDone, isDayMissed, isDayPartial, todayDayName }) {
   const training = new Set(getScheduledTrainingDays(weekProgram));
   return DAYS_OF_WEEK.map((day) => {
     const focus = weekProgram?.[day]?.focus ?? '';
     let state = 'rest';
     if (training.has(day)) {
-      if (isDayDone?.(week, day)) state = 'done';
+      if (isDayDone?.(week, day)) state = isDayPartial?.(week, day) ? 'partial' : 'done';
       else if (isDayMissed?.(week, day)) state = 'missed';
       else state = 'planned';
     }
-    return { day, focus, state };
+    // `todayDayName` is passed only for the current week.
+    return { day, focus, state, ...(day === todayDayName && { isToday: true }) };
   });
 }
 
@@ -74,7 +76,7 @@ function groupTitle(group, firstCycleStart) {
  *   canReview: boolean,     // the program has started, so it can be reviewed
  *   hasWorkouts: boolean,   // false when none of the weeks has a program row yet (a declared but unwritten program)
  *   weeks: Array<{ week, label, dateRange, isCurrent, hasProgram, planned, done,
- *     days: Array<{ day: string, focus: string, state: 'done'|'missed'|'planned'|'rest' }> }>
+ *     days: Array<{ day: string, focus: string, state: 'done'|'partial'|'missed'|'planned'|'rest', isToday?: true }> }>
  * }>}
  */
 export function buildProgramOverview({
@@ -84,6 +86,8 @@ export function buildProgramOverview({
   programStartDate,
   isDayDone,
   isDayMissed,
+  isDayPartial,
+  todayDayName = getTodayDayName(),
 }) {
   const usableCycles = Array.isArray(cycles) ? cycles : [];
   const weekNumbers = new Set(
@@ -96,7 +100,7 @@ export function buildProgramOverview({
   const firstCycleStart = usableCycles.length > 0
     ? Math.min(...usableCycles.map((c) => c.startWeek))
     : null;
-  const lookups = { isDayDone, isDayMissed };
+  const lookups = { isDayDone, isDayMissed, isDayPartial };
 
   const groups = groupWeeksByCycle([...weekNumbers], usableCycles).map((group) => {
     const weeks = group.weeks.map((week) => {
@@ -111,7 +115,9 @@ export function buildProgramOverview({
         hasProgram: weekProgram !== undefined,
         planned,
         done,
-        days: weekProgram === undefined ? [] : describeDays(weekProgram, week, lookups),
+        days: weekProgram === undefined
+          ? []
+          : describeDays(weekProgram, week, { ...lookups, todayDayName: week === actualCurrentWeek ? todayDayName : null }),
       };
     });
     const firstWeek = group.weeks[0];
@@ -142,4 +148,17 @@ export function buildProgramOverview({
     groups[0].defaultOpen = true;
   }
   return groups;
+}
+
+const DAY_WORD = { done: 'done', partial: 'part done', missed: 'skipped', planned: 'planned' };
+
+/** A week row of the grid in words, for readers that cannot see the marks. */
+export function describeWeekRow(week) {
+  const name = [week.label, week.dateRange !== week.label && week.dateRange, week.isCurrent && 'this week']
+    .filter(Boolean).join(', ');
+  if (!week.hasProgram) return `${name}. Not planned yet.`;
+  const days = week.days
+    .filter((day) => day.state !== 'rest')
+    .map((day) => `${day.day}${day.isToday ? ' (today)' : ''} ${day.focus}: ${DAY_WORD[day.state]}`.replace('  ', ' '));
+  return [`${name}. ${week.done} of ${week.planned} sessions done.`, ...days].join(' ').trim();
 }

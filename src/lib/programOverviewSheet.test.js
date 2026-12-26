@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgramOverview, describePlanProgramAction } from './programOverviewSheet';
+import { buildProgramOverview, describePlanProgramAction, describeWeekRow } from './programOverviewSheet';
 import { MEMBER_NEXT_PROGRAM_NOTE } from './programWrapUp';
 
 // Monday 2026-11-02 is week 1: week 4 is Nov 23 - 29, week 5 is Nov 30 - Dec 6.
@@ -223,5 +223,32 @@ describe('describePlanProgramAction', () => {
 
   it('ignores garbage in the cycle list', () => {
     expect(plan({ cycles: [null, { startWeek: 'x' }] }).action).toMatchObject({ label: 'Plan a program' });
+  });
+});
+
+describe('day marks in the overview grid', () => {
+  const [group] = buildProgramOverview({
+    workoutProgram: { 1: threeDayWeek(), 2: threeDayWeek() },
+    cycles: [cycle('c1', 'Base', 1, 4)],
+    actualCurrentWeek: 2,
+    programStartDate: START,
+    isDayDone: (week, day) => day === 'Monday',
+    isDayMissed: () => false,
+    isDayPartial: (week) => week === 1,
+    todayDayName: 'Wednesday',
+  });
+
+  it('tells a part-done day from a done one, and marks today in the current week only', () => {
+    const [first, second] = group.weeks;
+    expect([first.days[0].state, second.days[0].state]).toEqual(['partial', 'done']);
+    expect(first.days.some((day) => day.isToday)).toBe(false);
+    expect(second.days.filter((day) => day.isToday).map((day) => day.day)).toEqual(['Wednesday']);
+  });
+
+  it('puts a week row into words', () => {
+    expect(describeWeekRow(group.weeks[1])).toBe(
+      'Week 2 of 4, Nov 9 \u2013 15, this week. 1 of 3 sessions done. Monday Squat: done Wednesday (today) Bench: planned Friday Deadlift: planned',
+    );
+    expect(describeWeekRow(group.weeks[3])).toContain('Not planned yet.');
   });
 });
