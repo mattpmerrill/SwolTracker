@@ -29,7 +29,7 @@ export default function GroupInvites({
             <li key={req.from} className="py-4 border-b border-line">
               <div className="flex items-center gap-3">
                 <AvatarDisplay user={requester} size="md" className="shrink-0" />
-                <p className="min-w-0 font-semibold break-words">{requesterName} invited you to their group</p>
+                <p className="min-w-0 font-semibold break-words text-balance">{requesterName} invited you to their group</p>
               </div>
               <p className="mt-2 max-w-prose text-sm text-pretty">
                 Accepting replaces your workouts with {requesterName}&rsquo;s program. You cannot plan your own

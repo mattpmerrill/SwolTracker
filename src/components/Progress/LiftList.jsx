@@ -11,7 +11,7 @@ function Sparkline({ row }) {
       viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
       role="img"
       aria-label={describeTrend(row)}
-      className="w-13 min-[390px]:w-18 h-auto shrink-0 fill-none stroke-ash stroke-2"
+      className="w-10 min-[390px]:w-18 h-auto shrink-0 fill-none stroke-ash stroke-2"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
@@ -23,7 +23,7 @@ function Sparkline({ row }) {
 function LiftRow({ row, body, showThumb }) {
   const change = describeChange(row.change);
   return (
-    <li className="min-h-21 flex items-center gap-2.5 min-[390px]:gap-3 px-5 py-2.5 border-b border-line">
+    <li className="min-h-21 flex items-center gap-2 min-[390px]:gap-3 px-5 py-2.5 border-b border-line">
       {showThumb && <LiftThumb lift={row.lift} body={body} />}
       <div className="min-w-0 flex-1">
         <p className="text-base font-semibold leading-snug break-words">{row.lift}</p>
@@ -34,7 +34,7 @@ function LiftRow({ row, body, showThumb }) {
       {row.estimate !== null && (
         <>
           <Sparkline row={row} />
-          <p className="shrink-0 min-w-16 text-right type-figure">
+          <p className="shrink-0 min-w-14 min-[390px]:min-w-16 text-right type-figure">
             <span className="sr-only">Estimated max </span>
             <span className="block text-[25px] leading-tight font-bold">{row.estimate}</span>
             <span className="sr-only"> lb, change </span>

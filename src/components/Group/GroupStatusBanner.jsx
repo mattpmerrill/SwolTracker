@@ -10,13 +10,15 @@ import { groupTitle, memberCountLabel } from '../../lib/groupCopy';
  */
 export function MemberStatusBanner({ groupLeader, onLeave }) {
   return (
-    <section className="mt-5 flex items-center gap-3 flex-wrap">
-      <AvatarDisplay user={groupLeader} size="md" className="shrink-0" />
-      <div className="min-w-0 flex-1 basis-40">
-        <p className="text-xl font-semibold leading-snug break-words">{groupTitle({ groupRole: 'member', groupLeader })}</p>
-        <p className="text-sm text-ash break-words">Led by {groupLeader?.name}. You are a member.</p>
+    <section className="mt-5">
+      <div className="flex items-center gap-3">
+        <AvatarDisplay user={groupLeader} size="md" className="shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="text-xl font-semibold leading-snug break-words">{groupTitle({ groupRole: 'member', groupLeader })}</p>
+          <p className="text-sm text-ash break-words">Led by {groupLeader?.name}. You are a member.</p>
+        </div>
       </div>
-      <Button variant="danger" onClick={onLeave} className="-mr-3">Leave group</Button>
+      <Button variant="danger" onClick={onLeave} className="-ml-5 mt-1">Leave group</Button>
     </section>
   );
 }

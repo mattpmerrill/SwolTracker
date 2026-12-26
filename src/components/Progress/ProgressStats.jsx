@@ -9,7 +9,7 @@ const FIGURE = 'type-figure text-[52px] leading-none font-bold';
 export default function ProgressStats({ totalCompletedWorkouts, programStatus }) {
   const position = describePosition(programStatus);
   return (
-    <div className="grid grid-cols-2 gap-5 -mx-5 px-5 pt-5 pb-5 border-b border-line">
+    <div className="grid grid-cols-2 gap-5 @3xl:gap-x-16 -mx-5 px-5 pt-5 pb-5 border-b border-line">
       <div>
         <p className={FIGURE}>{totalCompletedWorkouts}</p>
         <p className="mt-1 text-sm text-ash">{totalCompletedWorkouts === 1 ? 'workout done' : 'workouts done'}</p>
