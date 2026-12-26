@@ -1,7 +1,7 @@
 /**
  * Buddy system, Workout groups & Chat repository
  */
-export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
+export function createSocialRepo(supabase) {
   // Buddy System
   const getBuddies = async (userId) => {
     if (!supabase) return []
@@ -131,13 +131,6 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
     return true
   }
 
-  const getBuddyProfile = async (buddyId) => {
-    if (!supabase) return null
-    const profile = await getProfile(buddyId)
-    const maxes = await getUserMaxes(buddyId)
-    return profile ? { ...profile, maxes } : null
-  }
-
   // Workout Groups
   // `roleKnown` is false when the role could not be read (no client, or the RPC failed): the role
   // then reads as 'independent' for callers that only show a group, but a caller that would act on
@@ -229,7 +222,7 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
     // Buddies
     getBuddies, getReceivedRequests, getSentRequests,
     searchUsers, sendBuddyRequest, sendMemberInvite,
-    acceptBuddyRequest, declineBuddyRequest, removeBuddy, getBuddyProfile,
+    acceptBuddyRequest, declineBuddyRequest, removeBuddy,
     // Groups
     getGroupRole, getGroupMembers, getLeaderGymId,
     acceptGroupInvite, leaveWorkoutGroup, removeGroupMember,

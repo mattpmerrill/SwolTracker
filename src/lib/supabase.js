@@ -48,10 +48,7 @@ const maxesRepo = createMaxesRepo(supabase)
 const programsRepo = createProgramsRepo(supabase)
 const logsRepo = createLogsRepo(supabase)
 const insightsRepo = createInsightsRepo(supabase)
-const socialRepo = createSocialRepo(supabase, {
-  getProfile: profilesRepo.getProfile,
-  getUserMaxes: maxesRepo.getUserMaxes,
-})
+const socialRepo = createSocialRepo(supabase)
 const adminAuthRepo = createAdminAuthRepo(supabase)
 const appSettingsRepo = createAppSettingsRepo(supabase)
 const promptsRepo = createPromptsRepo(supabase)

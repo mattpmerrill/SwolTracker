@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
@@ -42,6 +42,24 @@ describe('IDOR guards in SQL (slice 2.5)', () => {
       expect(body).toContain("auth.role() <> 'service_role'");
       expect(body).toContain('is_admin(auth.uid())');
       expect(body).toContain('forbidden');
+    }
+  });
+
+  it('a buddy sees a name and a picture, never the profile row, sets, maxes or e-mail (050)', () => {
+    const sql = readMigration('050-buddies-name-and-picture.sql');
+    for (const policy of [
+      '"Users can view buddy profiles" ON public.profiles',
+      '"Users can view gym member profiles" ON public.profiles',
+      '"View gym buddy maxes" ON public.user_maxes',
+      '"view_gym_buddy_maxes" ON public.user_maxes',
+      '"View gym buddy logs" ON public.workout_logs',
+      '"view_gym_buddy_logs" ON public.workout_logs',
+    ]) expect(sql).toContain(`DROP POLICY IF EXISTS ${policy}`);
+    expect(sql).not.toContain('p.email');
+    // A later migration must not open them again.
+    const later = readdirSync(join(root, 'migrations')).filter((name) => name > '050-z');
+    for (const name of later) {
+      expect(readMigration(name), name).not.toMatch(/CREATE POLICY[^;]*ON (public\.)?profiles[^;]*(buddy_requests|gym_members)/i);
     }
   });
 });
