@@ -114,3 +114,14 @@ export function programRow(strip) {
     note: inProgram ? (finalWeek ? 'Final week' : '') : strip.eyebrow,
   };
 }
+
+/** True when every other set of the day is logged, so this one ends the session. */
+export function isLastOpenSet(exercises, isLogged, { exerciseIndex, setIndex }) {
+  return exercises.every((exercise, index) => {
+    const sets = Number(exercise?.sets) || 0;
+    for (let set = 0; set < sets; set += 1) {
+      if (!(index === exerciseIndex && set === setIndex) && !isLogged(index, set)) return false;
+    }
+    return true;
+  });
+}

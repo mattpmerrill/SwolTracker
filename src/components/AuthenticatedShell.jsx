@@ -274,7 +274,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
   // buildStrengthTrends walks the whole exercise log; keep it off the render
   // path of every unrelated shell update.
   const strengthTrends = useMemo(
-    () => buildStrengthTrends(exerciseLog, user?.id, user?.maxes),
+    () => buildStrengthTrends(exerciseLog, user?.id, user?.maxes, { limit: Infinity }),
     [exerciseLog, user?.id, user?.maxes],
   );
 

@@ -1,5 +1,4 @@
 import { useState, useCallback } from 'react';
-import confetti from 'canvas-confetti';
 import { db } from '../lib/supabase';
 import { ErrorCategory, reportWriteFailure } from '../lib/errorService';
 import { describeWriteFailure } from '../lib/writeErrors';
@@ -229,7 +228,6 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
   const toggleWorkoutComplete = useCallback(async (week, day, fillMissing = true) => {
     const key = `${currentUser}-${week}-${day}`;
     const wasComplete = completedWorkouts[key] || false;
-    const completionPct = getCompletionPercentage(week, day, currentUser);
     const missingSetLogs = buildMissingWorkoutSetLogs(
       workoutProgram[week]?.[day],
       exerciseLog,
@@ -320,20 +318,8 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
 
     if (!gymId) return;
 
-    const celebrate = () => {
-      if (!wasComplete && (completionPct === 100 || missingSetLogs.length > 0)) {
-        confetti({
-          particleCount: 150,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ['#f97316', '#ef4444', '#22c55e', '#3b82f6', '#a855f7'],
-        });
-      }
-    };
-
     if (!isBrowserOnline()) {
       persistOrQueue({ enqueue: enqueueComplete, toast });
-      celebrate();
       return;
     }
 
@@ -346,7 +332,6 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     if (loadQueue().length > 0) {
       enqueueComplete();
       requestFlush();
-      celebrate();
       return;
     }
 
@@ -390,8 +375,6 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
         return;
       }
     }
-
-    celebrate();
   }, [currentUser, gymId, completedWorkouts, missedWorkouts, exerciseLog, workoutProgram, getCompletionPercentage, failWrite, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {
@@ -414,8 +397,8 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     if (!isBrowserOnline()) {
       persistOrQueue({ enqueue, toast });
       toast?.success?.(reason
-        ? `Logged ${day} as skipped (${reason}). No guilt — we'll adapt.`
-        : `Logged ${day} as skipped. No guilt — we'll adapt.`);
+        ? `Logged ${day} as skipped (${reason}).`
+        : `Logged ${day} as skipped.`);
       return true;
     }
 
@@ -446,8 +429,8 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     }
 
     toast?.success?.(reason
-      ? `Logged ${day} as skipped (${reason}). No guilt — we'll adapt.`
-      : `Logged ${day} as skipped. No guilt — we'll adapt.`);
+      ? `Logged ${day} as skipped (${reason}).`
+      : `Logged ${day} as skipped.`);
     return true;
   }, [currentUser, gymId, completedWorkouts, missedWorkouts, toast, failWrite]);
 

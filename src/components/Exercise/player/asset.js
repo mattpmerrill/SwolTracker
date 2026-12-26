@@ -2,7 +2,7 @@
 // Asset view over named arrays, but reading the compressed `.swm` files of ADR-010.
 import { decodeMotion } from './format.js';
 
-export class Asset {
+class Asset {
   constructor(header, bytes) {
     this.header = header;
     this.bytes = bytes;

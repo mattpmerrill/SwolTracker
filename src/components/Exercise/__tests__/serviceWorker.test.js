@@ -65,18 +65,18 @@ describe('service worker and motion files', () => {
 
   it('drops the oldest motion files past the ceiling and leaves the app shell alone', async () => {
     const sw = worker(async () => file());
-    await (await sw.open('swol-shell-v1')).put({ url: `${ORIGIN}/index.html` }, page());
+    await (await sw.open('swol-shell-v2')).put({ url: `${ORIGIN}/index.html` }, page());
     for (let i = 0; i < 160; i++) await sw.get(`/motion/stills/${i}.webp`);
     const motion = sw.stores.get('swol-motion-v1');
     expect(motion.size).toBe(150);
     expect(motion.has(`${ORIGIN}/motion/stills/0.webp`)).toBe(false);
-    expect(sw.stores.get('swol-shell-v1').size).toBe(1);
+    expect(sw.stores.get('swol-shell-v2').size).toBe(1);
   });
 
   it('keeps both caches when a new version activates', async () => {
     const sw = worker(async () => file());
-    for (const name of ['swol-shell-v1', 'swol-motion-v1', 'old']) await sw.open(name);
+    for (const name of ['swol-shell-v2', 'swol-motion-v1', 'old']) await sw.open(name);
     await sw.activate();
-    expect([...sw.stores.keys()]).toEqual(['swol-shell-v1', 'swol-motion-v1']);
+    expect([...sw.stores.keys()]).toEqual(['swol-shell-v2', 'swol-motion-v1']);
   });
 });

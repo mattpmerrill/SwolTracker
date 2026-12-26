@@ -3,6 +3,7 @@
 // helpers and re-exports the shared math under the web's original names.
 export {
   parseCalendarDate,
+  formatCalendarDate,
   calculateCurrentWeek,
   getTodayDayName,
   getWeekDates,

@@ -7,24 +7,12 @@ import { describe, expect, it } from 'vitest';
 const SRC = fileURLToPath(new URL('../', import.meta.url));
 
 // Folders that still carry the old design. Emptied when the redesign packages are merged.
-const PENDING = [
-  'components/Workout/',
-  'components/Program/',
-  'components/Maxes/',
-  'components/Progress/',
-  'components/Group/',
-  'screens/',
-  'components/AgentChat/',
-  'components/Chad/',
-  'components/AgentOnboarding/',
-  'components/SimpleOnboarding/',
-  'components/OnboardingRouter.jsx',
-  'components/admin/',
-  'components/FirstProgram/',
-];
+const PENDING = [];
 
-// Emoji that are stored data (the avatar a person picked), not decoration.
+// Emoji that are stored data (the avatar a person picked), not decoration; and a scroll-fade mask,
+// which hides the cut edge of a row and paints nothing.
 const ALLOWED = {
+  'components/Program/builder/PreviewScreen.jsx': ['gradient'],
   'utils/avatar.js': ['emoji'],
   'hooks/useAppBootstrap.js': ['emoji'],
   'lib/validation.test.js': ['emoji'],

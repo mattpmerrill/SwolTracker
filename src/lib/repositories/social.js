@@ -50,7 +50,8 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
       if (error.message?.includes('Too many')) {
         return { rateLimited: true, error: error.message }
       }
-      return []
+      // Not an empty list: "no one found" would hide that the search itself is broken.
+      return { failed: true }
     }
     return data || []
   }

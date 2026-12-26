@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildLedger, currentExerciseIndex, dayState, isExerciseOpen, needsScroll,
+  buildLedger, currentExerciseIndex, dayState, isExerciseOpen, isLastOpenSet, needsScroll,
   programRow, setCountLabel, splitFocus, withoutOverride,
 } from './sessionView';
 
 const logged = (keys) => (e, s) => keys.includes(`${e}-${s}`);
 const exercises = [{ sets: 2 }, { sets: 3 }];
+
+describe('isLastOpenSet', () => {
+  it('is true only for the one set still open, in any exercise', () => {
+    const last = { exerciseIndex: 0, setIndex: 1 };
+    expect(isLastOpenSet(exercises, logged(['0-0', '1-0', '1-1', '1-2']), last)).toBe(true);
+    expect(isLastOpenSet(exercises, logged(['0-0', '1-0', '1-1']), last)).toBe(false);
+    expect(isLastOpenSet(exercises, logged([]), last)).toBe(false);
+  });
+});
 
 describe('splitFocus', () => {
   it('splits a trailing bracket into a sentence-case detail', () => {

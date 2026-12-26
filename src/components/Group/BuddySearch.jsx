@@ -48,7 +48,7 @@ export default function BuddySearch({
       {searchTerm.trim() && (
         <>
           <ul className="mt-1">
-            {searchResults.map(p => {
+            {(searchResults ?? []).map(p => {
               const userId = p.user_id || p.id;
               const userName = p.name;
               const isBuddy = myProfile.buddies?.includes(userId);
@@ -80,7 +80,10 @@ export default function BuddySearch({
               );
             })}
           </ul>
-          {searchResults.length === 0 && !searchLoading && (
+          {searchResults === null && !searchLoading && (
+            <p role="alert" className="py-3 text-sm text-warn">Search is not working right now. Try again in a minute.</p>
+          )}
+          {searchResults?.length === 0 && !searchLoading && (
             <p className="py-3 text-sm text-ash">No one found.</p>
           )}
         </>

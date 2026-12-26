@@ -1,4 +1,5 @@
 import { FIELD, FOCUS_RING } from '../../ui/styles';
+import { formatCalendarDate, parseCalendarDate } from '../../../utils/date';
 import { StepHeading } from '../OnboardingShell';
 
 export default function DatesStep({ onboarding }) {
@@ -7,8 +8,8 @@ export default function DatesStep({ onboarding }) {
     displayName, fitnessGoals, workoutDays, workoutDuration, equipment,
   } = onboarding;
 
-  const today = new Date().toISOString().split('T')[0];
-  const selectedDate = new Date(programStartDate);
+  const today = formatCalendarDate(new Date());
+  const selectedDate = parseCalendarDate(programStartDate);
   const formattedDate = selectedDate.toLocaleDateString('en-US', {
     weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
   });
@@ -16,7 +17,7 @@ export default function DatesStep({ onboarding }) {
   const setNextMonday = () => {
     const nextMonday = new Date();
     nextMonday.setDate(nextMonday.getDate() + ((1 + 7 - nextMonday.getDay()) % 7 || 7));
-    setProgramStartDate(nextMonday.toISOString().split('T')[0]);
+    setProgramStartDate(formatCalendarDate(nextMonday));
   };
 
   const quickPick = `min-h-11 px-4 rounded-full border text-sm font-semibold transition-colors ${FOCUS_RING}`;

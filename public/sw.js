@@ -1,4 +1,4 @@
-const CACHE = 'swol-shell-v1';
+const CACHE = 'swol-shell-v2';
 // The exercise library (ADR-010) has its own cache with a ceiling, so it can never crowd out the app.
 const MOTION_CACHE = 'swol-motion-v1';
 const MOTION_MAX = 150;

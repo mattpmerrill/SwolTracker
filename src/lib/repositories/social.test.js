@@ -83,6 +83,14 @@ describe('socialRepo', () => {
     expect(rpcCall[2]).toEqual({ search_term: 'Wren' });
   });
 
+  it('searchUsers reports a broken search instead of an empty result', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sb = createMockSupabase();
+    sb.respond('rpc.search_users', { data: null, error: { code: '42804', message: 'structure of query does not match' } });
+    expect(await createSocialRepo(sb, deps()).searchUsers('Wren')).toEqual({ failed: true });
+    consoleError.mockRestore();
+  });
+
   it('acceptGroupInvite returns { success: false } when the rpc errors', async () => {
     const sb = createMockSupabase();
     sb.respond('rpc.accept_group_invite', {

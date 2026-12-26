@@ -172,6 +172,8 @@ export function useBuddyActions({
     if (results?.rateLimited) {
       toast.error(results.error);
       setSearchResults([]);
+    } else if (results?.failed) {
+      setSearchResults(null);
     } else {
       setSearchResults(results);
     }

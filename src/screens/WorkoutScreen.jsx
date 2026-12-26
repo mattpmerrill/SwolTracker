@@ -14,7 +14,7 @@ import { unlockRestAudio } from '../utils/restCue';
 import { buildDaySections } from '../utils/workoutBlocks';
 import { dayHasLoggedSet, getCoachNotes } from '../utils/blockScoreEntry';
 import { dayBodyKind, noWorkoutView } from '../utils/workoutEmptyState';
-import { buildLedger, currentExerciseIndex, isExerciseOpen } from '../utils/sessionView';
+import { buildLedger, currentExerciseIndex, isExerciseOpen, isLastOpenSet } from '../utils/sessionView';
 import { figureBody } from '../lib/exerciseMotion';
 import { REST_BAR_HEIGHT } from '../components/Workout/RestTimer';
 import { useExerciseAccordion } from '../components/Workout/useExerciseAccordion';
@@ -226,6 +226,10 @@ export default function WorkoutScreen({
     (week, day) => isWorkoutMissed(week, day, user?.id),
     [isWorkoutMissed, user?.id],
   );
+  const isDayPartial = useCallback(
+    (week, day) => Boolean(isWorkoutPartial?.(week, day, user?.id)),
+    [isWorkoutPartial, user?.id],
+  );
 
   const isOwner = groupRole !== 'member';
   const wrapUp = useProgramWrapUp({
@@ -283,6 +287,8 @@ export default function WorkoutScreen({
     programStartDate,
     isDayDone,
     isDayMissed,
+    isDayPartial,
+    todayDayName,
     isOwner,
     onSelectWeek,
     onReviewProgram: programReview.open,
@@ -296,6 +302,8 @@ export default function WorkoutScreen({
     programStartDate,
     isDayDone,
     isDayMissed,
+    isDayPartial,
+    todayDayName,
     isOwner,
     onSelectWeek,
     programReview.open,
@@ -312,6 +320,12 @@ export default function WorkoutScreen({
   };
 
   const handleRestStart = (payload) => {
+    // Nothing left to rest for. A block still to do is not in the set log, so it keeps the timer.
+    const hasBlock = daySections.some((section) => section.kind === 'block');
+    if (!hasBlock && isLastOpenSet(exercises, logged, payload)) {
+      setSessionRest(null);
+      return;
+    }
     unlockRestAudio();
     setNextSetText('');
     setSessionRest({ ...payload, week: currentWeek, day: currentDay, id: Date.now() });
@@ -326,7 +340,7 @@ export default function WorkoutScreen({
     exercises,
     logged,
   );
-    const accordion = useExerciseAccordion({
+  const accordion = useExerciseAccordion({
     resetKey: `${currentWeek}-${currentDay}-${dayComplete}`,
     currentIndex,
   });
@@ -581,21 +595,19 @@ export default function WorkoutScreen({
           {checkinCard}
         </div>
       )}
-      <div className="mt-4">
+      <div className="mt-8">
         <ChadEntry onOpen={onOpenChad} />
-      </div>
-      {hasAgentKey && (
-        <div className="mt-4">
+        {hasAgentKey && (
           <CoachBoardEntry
             hasUnread={coachHasUnread}
             hasLatestNote={!!latestCoachNote}
             onOpen={onOpenAgentChat}
           />
-        </div>
-      )}
-      {latestCoachNote && (
-        <CoachNoteCard note={latestCoachNote} onOpenChat={onOpenAgentChat} />
-      )}
+        )}
+        {latestCoachNote && (
+          <CoachNoteCard note={latestCoachNote} onOpenChat={onOpenAgentChat} />
+        )}
+      </div>
 
       <ProgramReviewHost
         cycleId={programReview.cycleId}

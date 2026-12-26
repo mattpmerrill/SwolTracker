@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '../test/hookHarness.js';
 
 vi.mock('react', async () => (await import('../test/hookHarness.js')).fakeReact);
-vi.mock('canvas-confetti', () => ({ default: vi.fn() }));
 vi.mock('../lib/supabase', () => ({
   db: {
     logSet: vi.fn(),
