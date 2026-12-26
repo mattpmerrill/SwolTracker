@@ -44,7 +44,7 @@ export default function BottomNav({
               {active && (
                 <span aria-hidden="true" className="absolute -top-px w-8 h-0.5 bg-ember lg:top-3 lg:left-0 lg:w-0.5 lg:h-5" />
               )}
-              <span className="relative">
+              <span className="relative lg:w-6 lg:flex lg:justify-center">
                 <tab.icon aria-hidden="true" className="w-6 h-6 lg:w-5 lg:h-5" />
                 {notificationCount > 0 && (
                   <span aria-hidden="true" className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-ember text-ember-ink text-xs leading-4 font-bold text-center">
