@@ -12,7 +12,7 @@ export default function ProgressScreen({
   strengthTrends,
 }) {
   return (
-    <div className="@container">
+    <div className="@container max-w-3xl">
       <h2 className="type-title text-[32px]">Progress</h2>
       <ProgressStats totalCompletedWorkouts={totalCompletedWorkouts} programStatus={programStatus} />
       <LiftList rows={buildLiftRows({ maxes: user?.maxes, trends: strengthTrends })} body={figureBody(user)} />
