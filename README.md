@@ -144,7 +144,6 @@ the Supabase project's redirect URLs.
 | `CRON_SECRET` | server only | Bearer secret guarding `/api/cron/reminders` (Vercel sends it on cron calls) |
 | `SENTRY_DSN` | server only | Optional. Server error reporting; inert when unset |
 | `ALLOWED_ORIGINS` | server only | Optional. Comma-separated CORS allow list; defaults to the production origins and local Vite ports |
-| `BOT_NATIVE_USER_ID` | server only | Optional. User id for the local stdio MCP server only (`mcp/.env`) |
 
 ## Scripts
 

@@ -12,7 +12,7 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | Web app | `src/` | React 18 + Vite single-page app in JavaScript, Tailwind v4, installable as a PWA (`public/sw.js`, `public/manifest.webmanifest`). Talks to Supabase with the public anon key and the signed-in user's JWT, so RLS applies. |
 | Functions | `api/` | Vercel serverless functions in JavaScript: the LLM proxy (`llm.js`), the in-app coach (`chad.js`), Chad's weekly check-in (`checkin.js` for the browser, `checkin-worker.js` for the Temporal worker), the MCP endpoint and its siblings (`mcp.js`, `mcp/context.js`, `mcp/skill.js`, `mcp/openapi.js`), web push (`push.js`) and the reminder cron (`cron/reminders.js`). Files starting with `_` are shared helpers, not routes. |
 | Worker | `worker/` | Standalone TypeScript package: the Temporal worker that runs Chad's weekly check-in workflow (`coachLoopWorkflow`, one per opted-in user). Not deployed to Vercel; shelved (not running) since 2026-11-02. Its activities only call `/api/checkin-worker` over HTTP. See [ADR-006](decisions/ADR-006-temporal-chad-checkins.md). |
-| MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. Also has a local stdio server (`mcp/src/server.ts`) for development. |
+| MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. |
 | Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores), program cycles (`program-cycle.ts`: "Week 2 of 4" math). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
 | Database | `migrations/` | Numbered SQL files, `001` to `047`. This folder is the source of truth for schema intent, but it starts after the base objects, which were created by hand in 2026-01 and are no longer in the repository: the core tables and views (profiles, gyms, members, equipment, exercises, programs, logs, maxes) are in `git show 78cac35:swoltracker-schema.sql`, `prompt_templates` in `onboarding-schema.sql` and `buddy_requests` in `buddy-system-schema.sql` at the same commit ([status.md](status.md) lists each object). `supabase/` holds `config.toml` for the Supabase CLI link and a `.gitignore`; there is no `supabase/migrations/`, so do not `supabase db push`. |
@@ -205,7 +205,10 @@ browser -> generateWithLlm (timeout by request type, friendly error mapping, log
      2. provider config and key from env; if the chosen provider has no key, fall back in the
         order openai, claude, gemini, openrouter; if none, 500
      3. auth is mandatory: the JWT is verified with Supabase, no anonymous path
-     4. daily limit by request type (check_rate_limit; see "Rate limits" below)
+     4. daily limit by request type (check_rate_limit; see "Rate limits" below); if the limiter
+        itself cannot be asked (error, throw, no answer) the request stops here with 503 and
+        "Could not check your usage limit. Try again in a minute." (fails closed: no model call, no
+        usage row)
      5. model by request type from api/_llm-core.js, optionally overridden by the app_settings
         row llm_model_<provider>
      6. call the provider: 270 s timeout, output budget by request type, retries as described
@@ -256,6 +259,25 @@ On the MCP path `callLlmInternal` throws the same error and the tools turn it in
 so a separate operation is a separate allowance. `rateLimitFor` in `api/_llm-guard.js` picks it:
 `ai_generation`, 20 per day, for every type except `program_week`; `ai_program_week`, 80 per day,
 for `program_week`, so a 12-week program does not use up the daily allowance.
+
+Windows are fixed and aligned to the Unix epoch (migration 048): a 1440-minute window is one UTC day
+(00:00 to 24:00 UTC, which is 17:00 in Mountain standard time), a 60-minute window is one clock
+hour, a 1-minute window is one minute. Before 048 the window start was the top of the current clock
+hour for any window of 60 minutes or more, so every "per day" limit reset hourly. `check_rate_limit`
+is executable by the service role only (migration 039) and trusts the caller's user id; browser
+code reaches it only through SECURITY DEFINER functions that pass `auth.uid()` (`search_users`).
+
+`/api/llm` and `/api/chad` pay for a model call, so they fail closed: `checkRateLimit` in
+`api/_llm-guard.js` returns `allowed`, `blocked` or `unavailable`, and `unavailable` (RPC error,
+exception, or any answer that is not a boolean) ends the request with 503 before the model is
+called, logging only the operation and the error code. `/api/mcp` and `/api/checkin` still treat
+only an explicit `false` as blocked.
+
+**User search.** `search_users` (migration 048) matches names and display names by case-insensitive
+substring (the term is literal; `%` and `_` are not wildcards), matches an e-mail only when the whole
+term equals the whole address (admins keep substring matching on e-mail, and only admins are shown
+the e-mail column), and returns nothing for a term under 2 characters. The box in the Group tab
+says "Search by name or full email address".
 
 The active provider is the `llm_provider` row in `app_settings`, changed by an admin in the admin
 panel. Prompt templates live in `prompt_templates` and are edited in the same panel. The MCP
@@ -431,8 +453,9 @@ on the OpenAI Agents SDK (`@openai/agents`) in `api/chad.js`. See
 ```
 ChadPanel -> useChadChat -> src/lib/chad.js
   POST /api/chad  Authorization: Bearer <user JWT>
-    1. Zod body check; JWT verified; 30 messages and 30 decisions per user per day
-       (check_rate_limit 'chad_message' / 'chad_decision'); runs abort at 50 s
+    1. Zod body check; JWT verified; 30 messages and 30 decisions per user per UTC day
+       (check_rate_limit 'chad_message' / 'chad_decision'; a limiter error answers 503 before any
+       model call); runs abort at 50 s
     2. kit = buildToolKit(serviceRoleClient, verifiedUserId), the MCP tool kit with the user bound in closures
     3. Agent "Chad" = persona instructions + the context bundle + 7 tools + a red-flag input guardrail
     4. Runner -> OpenAIProvider pointed at OpenRouter (Chat Completions), tracing off, maxTurns 8
