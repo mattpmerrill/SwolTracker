@@ -19,7 +19,7 @@ export default function BottomNav({
   return (
     <nav
       aria-label="Main"
-      className="fixed bottom-0 left-0 right-0 z-40 h-(--tabbar-h) safe-pad-bottom bg-ground border-t border-line lg:top-16 lg:bottom-auto lg:right-auto lg:w-56 lg:h-auto lg:border-0 lg:bg-transparent lg:px-3 lg:pt-3"
+      className="fixed bottom-0 left-0 right-0 z-40 h-(--tabbar-h) safe-pad-bottom bg-ground border-t border-line lg:top-[calc(4rem+env(safe-area-inset-top,0px))] lg:bottom-auto lg:right-auto lg:w-56 lg:h-auto lg:border-0 lg:bg-transparent lg:px-3 lg:pt-3"
     >
       <div className="h-full max-w-lg mx-auto grid grid-cols-4 lg:flex lg:flex-col lg:gap-1">
         {TABS.map(tab => {

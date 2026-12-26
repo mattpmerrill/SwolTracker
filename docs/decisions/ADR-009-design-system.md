@@ -35,7 +35,7 @@ timers and dates use `type-figure` (tabular). Sizes: 32 title, 25 weight, 20 and
 
 **Layout.** A ledger, not cards: rows divided by hairlines, with no card inside a card. The frame is
 a 56px header and four tabs at the bottom; from 1024px both become a left rail and the content column
-stops at 1152px. `main` keeps 20px of side padding, and a full-bleed section uses `-mx-5`. Anything
+stops at about 1110px. `main` keeps 20px of side padding, and a full-bleed section uses `-mx-5`. Anything
 fixed reads `--tabbar-h` (0 on desktop), `--header-h` and `--rail-w` rather than a guessed offset.
 
 **Controls.** `ui/Button`, `ui/IconButton`, `ui/Sheet`, `ui/Spinner`, and the classes in
