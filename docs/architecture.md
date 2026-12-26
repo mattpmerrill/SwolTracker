@@ -176,7 +176,10 @@ browser -> generateWithLlm (timeout by request type, friendly error mapping, log
      2. provider config and key from env; if the chosen provider has no key, fall back in the
         order openai, claude, gemini, openrouter; if none, 500
      3. auth is mandatory: the JWT is verified with Supabase, no anonymous path
-     4. daily limit by request type (check_rate_limit; see "Rate limits" below)
+     4. daily limit by request type (check_rate_limit; see "Rate limits" below); if the limiter
+        itself cannot be asked (error, throw, no answer) the request stops here with 503 and
+        "Could not check your usage limit. Try again in a minute." (fails closed: no model call, no
+        usage row)
      5. model by request type from api/_llm-core.js, optionally overridden by the app_settings
         row llm_model_<provider>
      6. call the provider: 270 s timeout, output budget by request type, retries as described
@@ -227,6 +230,25 @@ On the MCP path `callLlmInternal` throws the same error and the tools turn it in
 so a separate operation is a separate allowance. `rateLimitFor` in `api/_llm-guard.js` picks it:
 `ai_generation`, 20 per day, for every type except `program_week`; `ai_program_week`, 80 per day,
 for `program_week`, so a 12-week program does not use up the daily allowance.
+
+Windows are fixed and aligned to the Unix epoch (migration 048): a 1440-minute window is one UTC day
+(00:00 to 24:00 UTC, which is 17:00 in Mountain standard time), a 60-minute window is one clock
+hour, a 1-minute window is one minute. Before 048 the window start was the top of the current clock
+hour for any window of 60 minutes or more, so every "per day" limit reset hourly. `check_rate_limit`
+is executable by the service role only (migration 039) and trusts the caller's user id; browser
+code reaches it only through SECURITY DEFINER functions that pass `auth.uid()` (`search_users`).
+
+`/api/llm` and `/api/chad` pay for a model call, so they fail closed: `checkRateLimit` in
+`api/_llm-guard.js` returns `allowed`, `blocked` or `unavailable`, and `unavailable` (RPC error,
+exception, or any answer that is not a boolean) ends the request with 503 before the model is
+called, logging only the operation and the error code. `/api/mcp` and `/api/checkin` still treat
+only an explicit `false` as blocked.
+
+**User search.** `search_users` (migration 048) matches names and display names by case-insensitive
+substring (the term is literal; `%` and `_` are not wildcards), matches an e-mail only when the whole
+term equals the whole address (admins keep substring matching on e-mail, and only admins are shown
+the e-mail column), and returns nothing for a term under 2 characters. The box in the Group tab
+says "Search by name or full email address".
 
 The active provider is the `llm_provider` row in `app_settings`, changed by an admin in the admin
 panel. Prompt templates live in `prompt_templates` and are edited in the same panel. The MCP
@@ -402,8 +424,9 @@ on the OpenAI Agents SDK (`@openai/agents`) in `api/chad.js`. See
 ```
 ChadPanel -> useChadChat -> src/lib/chad.js
   POST /api/chad  Authorization: Bearer <user JWT>
-    1. Zod body check; JWT verified; 30 messages and 30 decisions per user per day
-       (check_rate_limit 'chad_message' / 'chad_decision'); runs abort at 50 s
+    1. Zod body check; JWT verified; 30 messages and 30 decisions per user per UTC day
+       (check_rate_limit 'chad_message' / 'chad_decision'; a limiter error answers 503 before any
+       model call); runs abort at 50 s
     2. kit = buildToolKit(serviceRoleClient, verifiedUserId), the MCP tool kit with the user bound in closures
     3. Agent "Chad" = persona instructions + the context bundle + 7 tools + a red-flag input guardrail
     4. Runner -> OpenAIProvider pointed at OpenRouter (Chat Completions), tracing off, maxTurns 8

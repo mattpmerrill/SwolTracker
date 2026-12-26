@@ -13,7 +13,14 @@ import {
   resolveProviderWithFallback,
 } from './_llm-core.js';
 import { setCorsHeaders } from './_mcp-shared.js';
-import { DAILY_LIMIT_CODE, isPromptTooLarge, publicLlmError, rateLimitFor } from './_llm-guard.js';
+import {
+  DAILY_LIMIT_CODE,
+  LIMITER_UNAVAILABLE_MESSAGE,
+  checkRateLimit,
+  isPromptTooLarge,
+  publicLlmError,
+  rateLimitFor,
+} from './_llm-guard.js';
 import { captureException, initSentry } from './_sentry.js';
 
 initSentry();
@@ -101,14 +108,17 @@ export default async function handler(req, res) {
 
     // Daily AI rate limit; which allowance a request type draws from is decided in rateLimitFor.
     const limit = rateLimitFor(requestType);
-    const { data: allowed } = await supabase.rpc('check_rate_limit', {
-      p_user_id: user.id,
-      p_operation: limit.operation,
-      p_max_requests: limit.max,
-      p_window_minutes: limit.windowMinutes,
+    // Fails closed: if the limiter cannot be asked, no model is called and nothing is logged as usage.
+    const verdict = await checkRateLimit(supabase, {
+      userId: user.id,
+      operation: limit.operation,
+      max: limit.max,
+      windowMinutes: limit.windowMinutes,
     });
-
-    if (allowed === false) {
+    if (verdict === 'unavailable') {
+      return res.status(503).json({ error: LIMITER_UNAVAILABLE_MESSAGE });
+    }
+    if (verdict === 'blocked') {
       return res.status(429).json({ error: limit.message, code: DAILY_LIMIT_CODE });
     }
 
