@@ -22,7 +22,7 @@ export default function BuddiesList({
           if (!buddy) return null;
 
           return (
-            <PersonRow key={buddyId} avatarUser={buddy} name={buddy.name} detail={buddy.email || 'Gym buddy'}>
+            <PersonRow key={buddyId} avatarUser={buddy} name={buddy.name}>
               <IconButton
                 className="-mr-3"
                 label={`Remove ${buddy.name}`}

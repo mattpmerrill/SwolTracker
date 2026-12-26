@@ -1,6 +1,6 @@
 import AvatarDisplay from '../Profile/AvatarDisplay';
 
-/** A person in any list on the Buddies screen: avatar, name, a second line, and the row's action. */
+/** A person in any list on the Buddies screen: avatar, name, an optional second line, and the row's action. */
 export default function PersonRow({ avatarUser, name, detail, size = 'md', children }) {
   return (
     <li className="flex items-center gap-3 min-h-18 py-2.5 border-b border-line">
