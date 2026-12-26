@@ -326,8 +326,7 @@ export default function WorkoutScreen({
     exercises,
     logged,
   );
-  const ledger = buildLedger(exercises, logged, currentIndex);
-  const accordion = useExerciseAccordion({
+    const accordion = useExerciseAccordion({
     resetKey: `${currentWeek}-${currentDay}-${dayComplete}`,
     currentIndex,
   });
@@ -335,6 +334,8 @@ export default function WorkoutScreen({
   const training = dayBody === 'workout';
   const completionPercentage = training ? getCompletionPercentage(currentWeek, currentDay, user.id) : 0;
   const open = training && !dayComplete && !dayMissed;
+  // Ember means "do this now", so a completed or skipped day marks no set.
+  const ledger = buildLedger(exercises, logged, open ? currentIndex : -1);
 
   const [nextSetText, setNextSetText] = useState('');
   const restingHere = sessionRest?.week === currentWeek && sessionRest?.day === currentDay;
@@ -371,7 +372,7 @@ export default function WorkoutScreen({
 
       {training && (
         <SessionHeading
-          key={`${currentWeek}-${currentDay}`}
+          key={`${currentWeek}-${currentDay}-heading`}
           currentDay={currentDay}
           isViewingToday={isViewingToday}
           workout={todayWorkout}
@@ -452,7 +453,7 @@ export default function WorkoutScreen({
                 <ExerciseCard
                   isOpen={isOpen}
                   onToggleOpen={() => accordion.toggle(exIdx, isOpen)}
-                  isCurrent={exIdx === currentIndex}
+                  isCurrent={open && exIdx === currentIndex}
                   onFinished={accordion.finish}
                   isResting={restingHere && sessionRest?.exerciseIndex === exIdx}
                   onNextLabel={setNextSetText}
@@ -484,7 +485,7 @@ export default function WorkoutScreen({
 
       {open && completionPercentage > 0 && (
         <SessionFinish
-          key={`${currentWeek}-${currentDay}`}
+          key={`${currentWeek}-${currentDay}-finish`}
           ledger={ledger}
           completionPercentage={completionPercentage}
           onToggleComplete={(fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing)}

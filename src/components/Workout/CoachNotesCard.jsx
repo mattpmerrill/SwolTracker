@@ -15,7 +15,7 @@ export default function CoachNotesCard({ notes, hasLoggedSet = false }) {
   if (!notes) return null;
 
   return (
-    <section className="border-t border-b border-line" aria-label="Coach's notes">
+    <section className="-mx-5 px-5 border-t border-b border-line" aria-label="Coach's notes">
       <h3>
         <button
           type="button"

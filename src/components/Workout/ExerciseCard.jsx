@@ -146,6 +146,8 @@ export default function ExerciseCard({
   const coaching = coachingLine(overloadRecommendation);
   const muscles = splitMuscles(exercise.muscleGroups);
   const hasFigure = Boolean(findMotion(exercise.name));
+  // A very long name beside the figure would run to seven lines at the full size.
+  const longName = hasFigure && exercise.name.length > 28;
   const prescription = prescriptionLine({
     sets: exercise.sets,
     reps: exercise.reps,
@@ -154,7 +156,7 @@ export default function ExerciseCard({
 
   if (!isOpen) {
     return (
-      <div ref={nodeRef} className="scroll-mt-20 border-b border-line">
+      <div ref={nodeRef} className="scroll-mt-20 -mx-5 pl-5 pr-3 border-b border-line">
         <h3>
           <button
             type="button"
@@ -206,9 +208,9 @@ export default function ExerciseCard({
     <div ref={nodeRef} className="scroll-mt-20">
       <div className={`relative -mx-5 px-5 bg-raise lg:rounded-t-control ${hasFigure ? 'min-h-[232px] flex flex-col pt-5 pb-2' : 'py-4'}`}>
         {hasFigure && (
-          <ExerciseFigure name={exercise.name} body={body} className="absolute right-2 top-2 w-[52%] max-w-[216px] aspect-square" />
+          <ExerciseFigure name={exercise.name} body={body} className={`absolute right-2 top-2 aspect-square ${longName ? 'w-[40%] max-w-[168px]' : 'w-[52%] max-w-[216px]'}`} />
         )}
-        <div className={hasFigure ? 'w-[46%]' : 'flex items-start gap-2'}>
+        <div className={hasFigure ? (longName ? 'w-[60%]' : 'w-[46%]') : 'flex items-start gap-2'}>
           <h3 className="min-w-0 flex-1">
             <button
               type="button"
@@ -216,7 +218,7 @@ export default function ExerciseCard({
               aria-expanded
               className={`block w-full text-left rounded ${FOCUS_RING}`}
             >
-              <span className="block type-title text-[25px] text-chalk break-words">{exercise.name}</span>
+              <span className={`block type-title text-chalk break-words ${longName ? 'text-xl' : 'text-[25px]'}`}>{exercise.name}</span>
               <span className="block mt-1.5 text-sm leading-snug">
                 <span className={`font-semibold text-ember ${hasFigure ? 'block' : 'mr-2'}`}>{muscles.primary}</span>
                 <span className="text-ash">{muscles.secondary}</span>
@@ -242,7 +244,7 @@ export default function ExerciseCard({
       </div>
 
       {hasAlternative && (
-        <div className="py-3 border-b border-line">
+        <div className="-mx-5 px-5 py-3 border-b border-line">
           <div className="flex items-center gap-3">
             {findMotion(swapState.alternative.name) && (
               <span className="w-24 h-24 shrink-0 overflow-hidden rounded-thumb bg-raise">
@@ -262,10 +264,10 @@ export default function ExerciseCard({
       )}
 
       {(exercise.note || coaching) && (
-        <div className="py-3 space-y-1.5 border-b border-line">
+        <div className="-mx-5 px-5 py-3 space-y-1.5 border-b border-line">
           {exercise.note && <ClampedNote text={exercise.note} lines={2} />}
           {coaching && (
-            <p className="text-sm text-ash break-words line-clamp-3" title={coaching.full || undefined}>
+            <p className="text-sm text-ash break-words text-pretty line-clamp-3" title={coaching.full || undefined}>
               <span className={`font-semibold ${coaching.tone === 'down' ? 'text-warn' : 'text-chalk'}`}>{coaching.instruction}</span>
               {coaching.reason && ` ${coaching.reason}`}
             </p>

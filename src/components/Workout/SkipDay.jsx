@@ -10,7 +10,11 @@ const SKIP_REASONS = [
   { id: 'rest', label: 'Rest' },
 ];
 
-/** A quiet "Skip this day" that opens the reasons. */
+/**
+ * A quiet "Skip this day" that opens the reasons. It renders the trigger and the panel as siblings,
+ * so in a wrapping flex row the trigger can sit beside the title (and vanish after the first logged
+ * set without moving the sets) while the panel takes its own line.
+ */
 export default function SkipDay({ onMarkMissed, className = '' }) {
   const [open, setOpen] = useState(false);
 
@@ -20,17 +24,17 @@ export default function SkipDay({ onMarkMissed, className = '' }) {
   };
 
   return (
-    <div className={className}>
+    <>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`min-h-11 text-sm text-ash hover:text-chalk underline underline-offset-4 rounded-control ${FOCUS_RING}`}
+        className={`shrink-0 min-h-11 text-sm text-ash hover:text-chalk underline underline-offset-4 rounded-control ${FOCUS_RING} ${className}`}
       >
         {open ? 'Cancel skip' : 'Skip this day'}
       </button>
       {open && (
-        <div className="pb-2">
+        <div className="order-last basis-full pt-3 pb-1">
           <p className="text-sm text-ash mb-2">Why? Optional, it helps your next program.</p>
           <div className="flex flex-wrap gap-2">
             {SKIP_REASONS.map((r) => (
@@ -40,6 +44,6 @@ export default function SkipDay({ onMarkMissed, className = '' }) {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

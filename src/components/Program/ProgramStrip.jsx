@@ -100,7 +100,7 @@ export default function ProgramStrip({
 
   return (
     <section data-testid="program-strip" aria-label="Program" className="mb-6">
-      <div className="flex items-center gap-2 mb-1">
+      <div className="flex items-center gap-2 mb-2">
         <button
           type="button"
           data-testid="program-strip-toggle"

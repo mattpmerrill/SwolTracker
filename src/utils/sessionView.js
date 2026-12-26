@@ -108,8 +108,9 @@ export function programRow(strip) {
   const finalWeek = inProgram && strip.position?.status === 'final_week';
   return {
     title: strip.title,
-    detail: [strip.detail, finalWeek && 'Final week'].filter(Boolean).join(', '),
-    // Outside a program the model's line ("No program", "Between programs") is the news.
-    note: inProgram ? '' : strip.eyebrow,
+    detail: strip.detail,
+    // Outside a program the model's line ("No program", "Between programs") is the news. It and the
+    // final week get their own line, so neither is cut off beside the dates.
+    note: inProgram ? (finalWeek ? 'Final week' : '') : strip.eyebrow,
   };
 }

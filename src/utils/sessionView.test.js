@@ -105,9 +105,9 @@ describe('dayState', () => {
 });
 
 describe('programRow', () => {
-  it('keeps the range in a program and says when it is the final week', () => {
+  it('keeps the range in a program and says on its own line when it is the final week', () => {
     const strip = { kind: 'in_program', title: 'Week 8 of 8', detail: 'Oct 26 – Nov 1', eyebrow: 'Block · Final week', position: { status: 'final_week' } };
-    expect(programRow(strip)).toEqual({ title: 'Week 8 of 8', detail: 'Oct 26 – Nov 1, Final week', note: '' });
+    expect(programRow(strip)).toEqual({ title: 'Week 8 of 8', detail: 'Oct 26 – Nov 1', note: 'Final week' });
   });
 
   it('says where the lifter stands outside a program', () => {

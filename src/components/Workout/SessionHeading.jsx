@@ -29,16 +29,19 @@ export default function SessionHeading({
 
   return (
     <header className="mb-4">
-      <h2 className="type-title text-[32px] text-chalk break-words">
-        <span className="sr-only">{isViewingToday ? `Today, ${currentDay}: ` : `${currentDay}: `}</span>
-        {title || currentDay}
-      </h2>
-      <p className="mt-1.5 flex items-baseline justify-between gap-3 text-[15px] text-ash">
-        <span className="min-w-0 break-words">{detail}</span>
-        {training && ledger.total > 0 && <span className="shrink-0 type-figure">{setCountLabel(ledger)}</span>}
-      </p>
-
-      {training && <SetLedger ledger={ledger} />}
+      {/* One wrapping row, so the skip reasons (order-last) open under the ledger. */}
+      <div className="flex flex-wrap items-start gap-x-3">
+        <h2 className="flex-1 min-w-0 type-title text-[32px] text-chalk break-words">
+          <span className="sr-only">{isViewingToday ? `Today, ${currentDay}: ` : `${currentDay}: `}</span>
+          {title || currentDay}
+        </h2>
+        {canSkip && <SkipDay onMarkMissed={onMarkMissed} className="-my-[5px]" />}
+        <p className="basis-full mt-1.5 flex items-baseline justify-between gap-3 text-[15px] text-ash">
+          <span className="min-w-0 break-words">{detail}</span>
+          {training && ledger.total > 0 && <span className="shrink-0 type-figure">{setCountLabel(ledger)}</span>}
+        </p>
+        {training && <div className="basis-full"><SetLedger ledger={ledger} /></div>}
+      </div>
 
       {training && isWorkoutMissed && (
         <div className="mt-3 flex items-center justify-between gap-3">
@@ -65,8 +68,6 @@ export default function SessionHeading({
           </Button>
         </div>
       )}
-
-      {canSkip && <SkipDay onMarkMissed={onMarkMissed} className="-mb-2 mt-1" />}
     </header>
   );
 }

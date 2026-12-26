@@ -11,7 +11,7 @@ const STEP_REPS = 1;
 
 const QUIET_ACTION = `relative text-sm font-semibold text-chalk underline underline-offset-4 rounded before:absolute before:-inset-x-2 before:-inset-y-3 ${FOCUS_RING}`;
 const STEPPER = 'border border-edge';
-const INPUT = `h-11 bg-ground border border-edge rounded-control px-1 type-figure text-[25px] font-bold text-center text-chalk ${FOCUS_RING}`;
+const INPUT = `h-11 bg-ground border border-edge rounded-control px-1 type-figure text-[25px] font-bold text-center text-chalk selection:bg-edge selection:text-chalk ${FOCUS_RING}`;
 
 /** How far a value is from what was prescribed: down is amber, up is chalk. */
 function Delta({ from, to, unit = '' }) {
@@ -194,7 +194,10 @@ export default function SetRow({
       ? (hasPrescribedWeight ? `Reset to ${prescribedWeight}` : 'Clear weight')
       : (prescribedRepsNumeric != null ? `Reset to ${prescribedRepsNumeric}` : 'Clear reps');
     return (
-      <div data-set-row className="min-h-[60px] py-2 border-b border-line" onClick={(e) => e.stopPropagation()}>
+      <div data-set-row className="-mx-5 pl-5 pr-2.5 min-h-[60px] py-2 border-b border-line" onClick={(e) => e.stopPropagation()}
+        // A press on a stepper must not blur the input: the blur commits and closes the editor first.
+        onMouseDown={(e) => { if (e.target.closest('button')) e.preventDefault(); }}
+      >
         <div className="flex items-center gap-1.5">
           <span className="w-[20px] shrink-0 text-sm text-ash type-figure">{setIndex + 1}</span>
           <IconButton label={`Decrease by ${step} ${stepUnit}`} onClick={(e) => bump(-step, e)} className={STEPPER}>
@@ -223,7 +226,7 @@ export default function SetRow({
           </IconButton>
         </div>
         {(canReset || (isWeight && percentText)) && (
-          <div className="mt-1 pl-[26px] flex items-center justify-between gap-3 text-sm text-ash">
+          <div className="mt-1 pl-[26px] pr-2.5 flex items-center justify-between gap-3 text-sm text-ash">
             <span>{isWeight ? percentText : ''}</span>
             {canReset && (
               <button
@@ -244,7 +247,7 @@ export default function SetRow({
     <div
       data-set-row
       onClick={rowClickable ? onLogSet : undefined}
-      className={`grid grid-cols-[26px_minmax(0,1fr)_auto_52px] items-center min-h-[60px] border-b border-line ${rowClickable ? 'cursor-pointer' : ''}`}
+      className={`-mx-5 pl-5 pr-1 grid grid-cols-[26px_minmax(0,1fr)_auto_60px] items-center min-h-[60px] border-b border-line ${rowClickable ? 'cursor-pointer' : ''}`}
     >
       <span className="text-sm text-ash type-figure">{setIndex + 1}</span>
 
@@ -311,7 +314,7 @@ export default function SetRow({
         disabled={isDisabled}
         aria-pressed={isLogged}
         aria-label={`Log set ${setIndex + 1}`}
-        className={`group h-[60px] w-[52px] flex items-center justify-center rounded ${FOCUS_RING}`}
+        className={`group h-[60px] w-[60px] flex items-center justify-center rounded ${FOCUS_RING}`}
       >
         <span
           className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${

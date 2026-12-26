@@ -1,15 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Button from '../ui/Button';
 import SkipDay from './SkipDay';
 import { setCountLabel } from '../../utils/sessionView';
 
 /**
  * The end of the list: finish the workout (ember once every set is logged, outlined before), the
- * partial-completion question, and the skip control once something has been logged.
+ * partial-completion question, and the skip control once something (but not everything) is logged.
  */
 export default function SessionFinish({ ledger, completionPercentage, onToggleComplete, onMarkMissed }) {
   const [confirming, setConfirming] = useState(false);
   const allLogged = ledger.total > 0 && ledger.done === ledger.total;
+  const questionRef = useRef(null);
+
+  // The question is taller than the button it replaces, so it could open behind the tab bar.
+  useEffect(() => {
+    if (confirming) questionRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [confirming]);
 
   const finish = () => {
     if (completionPercentage > 0 && completionPercentage < 100) {
@@ -27,7 +33,7 @@ export default function SessionFinish({ ledger, completionPercentage, onToggleCo
   return (
     <div className="pt-4">
       {confirming ? (
-        <div className="space-y-2" role="group" aria-label="Finish workout">
+        <div ref={questionRef} className="space-y-2 scroll-mb-40" role="group" aria-label="Finish workout">
           <p className="text-base text-chalk">You logged {setCountLabel(ledger)}.</p>
           <Button onClick={() => choose(false)} className="w-full">Finish with what I did</Button>
           <Button onClick={() => choose(true)} className="w-full">I did it all, fill the rest</Button>
@@ -36,7 +42,11 @@ export default function SessionFinish({ ledger, completionPercentage, onToggleCo
       ) : (
         <Button variant={allLogged ? 'primary' : 'secondary'} onClick={finish} className="w-full">Finish workout</Button>
       )}
-      <SkipDay onMarkMissed={onMarkMissed} className="mt-1 text-center" />
+      {!allLogged && (
+        <div className="mt-1 flex flex-wrap justify-center text-center">
+          <SkipDay onMarkMissed={onMarkMissed} />
+        </div>
+      )}
     </div>
   );
 }
