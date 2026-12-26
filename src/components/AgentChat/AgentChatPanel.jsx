@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Send, Loader2, Trash2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Send, Loader2 } from 'lucide-react';
 import Button from '../ui/Button';
-import IconButton from '../ui/IconButton';
-import { FIELD } from '../ui/styles';
-import { describeNoteTime } from '../../utils/noteText';
+import { FIELD, FOCUS_RING } from '../ui/styles';
+import { describeNoteTime, openingScroll } from '../../utils/noteText';
 import CoachSheet from './CoachSheet';
 import NoteText from './NoteText';
 
@@ -43,12 +42,44 @@ export default function AgentChatPanel({
   onDelete,
 }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-  // Auto-scroll on new messages
-  useEffect(() => {
-    if (isOpen && chatEndRef?.current) {
-      chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+  const listRef = useRef(null);
+  const placed = useRef(false);
+
+  // Opening places the list on a whole note; after that, new notes scroll into view.
+  useLayoutEffect(() => {
+    if (!isOpen || loading) {
+      placed.current = false;
+      return;
     }
-  }, [messages, isOpen]);
+    const list = listRef.current;
+    if (!list || messages.length === 0) return;
+    list.style.paddingBottom = '';
+    if (placed.current) return;
+    const style = getComputedStyle(list);
+    const inset = parseFloat(style.paddingTop);
+    // A note keeps the list's own padding above it; a paragraph less than the gap to the one before.
+    const origin = list.getBoundingClientRect().top - list.scrollTop;
+    // Every line of the coach's text is a place to open; the lifter's bubbles only open whole.
+    const lines = [...list.querySelectorAll('article p, article li')].flatMap((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return [...range.getClientRects()].map((rect) => rect.top - origin - 3);
+    });
+    const { top, room } = openingScroll({
+      notes: [...list.querySelectorAll('[data-note]')].map((note) => note.offsetTop - inset),
+      blocks: lines.sort((x, y) => x - y),
+      viewport: list.clientHeight,
+      height: list.scrollHeight,
+    });
+    if (room) list.style.paddingBottom = `${parseFloat(style.paddingBottom) + room}px`;
+    list.scrollTop = top;
+  }, [messages, isOpen, loading]);
+
+  useEffect(() => {
+    if (!isOpen || loading || messages.length === 0) return;
+    if (placed.current) chatEndRef?.current?.scrollIntoView({ behavior: 'smooth' });
+    placed.current = true;
+  }, [messages, isOpen, loading]);
 
   if (!isOpen) return null;
 
@@ -59,7 +90,7 @@ export default function AgentChatPanel({
 
     if (!isUser) {
       return (
-        <article key={msg.id} className={`pr-2 ${msg._optimistic ? 'opacity-70' : ''}`}>
+        <article key={msg.id} data-note className={`pr-2 ${msg._optimistic ? 'opacity-70' : ''}`}>
           <p className="mb-2 text-sm text-ash">
             <span className="font-semibold text-chalk">{label ?? 'Coach'}</span>
             <span className="ml-2">{when}</span>
@@ -71,7 +102,7 @@ export default function AgentChatPanel({
     }
 
     return (
-      <div key={msg.id} className={`flex flex-col items-end ${msg._optimistic ? 'opacity-70' : ''}`}>
+      <div key={msg.id} data-note className={`flex flex-col items-end ${msg._optimistic ? 'opacity-70' : ''}`}>
         <div className="max-w-[85%] rounded-control bg-raise-2 px-4 py-3">
           <NoteText text={msg.content} />
         </div>
@@ -86,9 +117,17 @@ export default function AgentChatPanel({
               <Button variant="quiet" onClick={() => setConfirmDeleteId(null)}>Cancel</Button>
             </span>
           ) : (
-            <IconButton label="Delete note" onClick={() => setConfirmDeleteId(msg.id)}>
-              <Trash2 aria-hidden="true" className="w-4 h-4" />
-            </IconButton>
+            <>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                aria-label="Delete note"
+                onClick={() => setConfirmDeleteId(msg.id)}
+                className={`min-h-11 min-w-11 rounded-control underline underline-offset-2 hover:text-stop ${FOCUS_RING}`}
+              >
+                Delete
+              </button>
+            </>
           ))}
         </div>
       </div>
@@ -126,7 +165,7 @@ export default function AgentChatPanel({
         </div>
       )}
     >
-      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-6">
+      <div ref={listRef} className="relative flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-6">
         {loading ? (
           <div className="flex items-center justify-center h-full" role="status" aria-label="Loading notes">
             <Loader2 aria-hidden="true" className="w-6 h-6 text-ash motion-safe:animate-spin" />

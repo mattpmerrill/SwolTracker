@@ -52,7 +52,7 @@ function VarietyLine({ program, busy, onMoreVariety }) {
   const low = level === 'low';
   return (
     <div className="border-y border-line py-3">
-      <p className={`flex items-start gap-2 text-base font-semibold ${low ? 'text-warn' : 'text-chalk'}`}>
+      <p className={`flex items-start gap-2 text-base font-semibold text-balance ${low ? 'text-warn' : 'text-chalk'}`}>
         {low && <AlertTriangle aria-hidden="true" className="mt-1 w-4 h-4 shrink-0" />}
         <span>{headline}</span>
       </p>

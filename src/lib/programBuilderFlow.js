@@ -652,7 +652,7 @@ export function describeFailure(failure, weekCount) {
   const canRetry = failure.reason !== 'daily_limit' && failure.stage !== 'input'
   return {
     message: canRetry ? withoutRetryInstruction(failure.message) : failure.message,
-    keptLine: kept > 0 ? `${kept} of ${plural(weekCount, 'week')} ${weekCount === 1 ? 'is' : 'are'} written.` : '',
+    keptLine: kept > 0 ? `${kept} of ${plural(weekCount, 'week')} ${kept === 1 ? 'is' : 'are'} written.` : '',
     canRetry,
     kept,
   }
