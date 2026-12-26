@@ -1,8 +1,75 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: 'Archivo';
+  src: url('./assets/fonts/archivo-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+/*
+ * The design system (ADR-009). One accent: ember means "work", either the thing to do now or the
+ * muscle being worked. Finished work turns chalk, not green. New code uses the named tokens; the
+ * zinc and orange scales are kept on the same hues for the markup that predates them.
+ */
+@theme {
+  --font-sans: 'Archivo', system-ui, sans-serif;
+
+  --color-ground: #131416;
+  --color-raise: #1c1d20;
+  --color-raise-2: #292b2f;
+  --color-line: #2e3034;
+  --color-edge: #6a6c71;
+  --color-chalk: #f1efea;
+  --color-ash: #a9a8a3;
+  --color-ember: #ff5a1f;
+  --color-ember-ink: #1d0c04;
+  --color-warn: #e3ab3f;
+  --color-stop: #ff7b6e;
+
+  --color-white: #f1efea;
+  --color-zinc-950: #131416;
+  --color-zinc-900: #1c1d20;
+  --color-zinc-800: #292b2f;
+  --color-zinc-700: #3a3c41;
+  --color-zinc-600: #6a6c71;
+  --color-zinc-500: #94938e;
+  --color-zinc-400: #a9a8a3;
+  --color-zinc-300: #cbc9c3;
+  --color-zinc-200: #e0ded8;
+  --color-zinc-100: #f1efea;
+
+  --color-orange-300: #ffa27e;
+  --color-orange-400: #ff7f50;
+  --color-orange-500: #ff5a1f;
+  --color-orange-600: #e94a10;
+
+  --radius-control: 10px;
+  --radius-thumb: 8px;
+  --radius-sheet: 16px;
+}
+
 body {
   margin: 0;
-  background: #09090b;
+  background: var(--color-ground);
+  color: var(--color-chalk);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Archivo's width axis carries the hierarchy: titles run wide, everything else runs normal. */
+@utility type-title {
+  font-weight: 750;
+  font-stretch: 112%;
+  letter-spacing: -0.022em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+/* Weights, reps, timers and dates: figures that line up and do not jump as they change. */
+@utility type-figure {
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.02em;
 }
 
 /* iOS standalone PWA: keep chrome out from under notch / home indicator */
