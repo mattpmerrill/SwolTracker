@@ -14,8 +14,8 @@ export default function ProgramBuilderHost({ entry, ...props }) {
   return (
     <Suspense
       fallback={(
-        <div className="fixed inset-0 z-50 bg-zinc-950/60 flex items-center justify-center" role="status" aria-label="Loading the program builder">
-          <Loader2 className="w-8 h-8 motion-safe:animate-spin text-orange-500" />
+        <div className="fixed inset-0 z-50 bg-ground/80 flex items-center justify-center" role="status" aria-label="Loading the program builder">
+          <Loader2 className="w-8 h-8 motion-safe:animate-spin text-chalk" />
         </div>
       )}
     >

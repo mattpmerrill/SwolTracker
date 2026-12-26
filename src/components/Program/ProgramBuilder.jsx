@@ -4,6 +4,7 @@ import { useProgramBuilder } from '../../hooks/useProgramBuilder';
 import { describeConfirmation, setupTitle } from '../../lib/programBuilderFlow';
 import { describeDiscard, PHASE } from '../../lib/programBuilderState';
 import { MEMBER_NEXT_PROGRAM_NOTE } from '../../lib/programWrapUp';
+import { figureBody } from '../../lib/exerciseMotion';
 import SetupScreen, { SetupFooter } from './builder/SetupScreen';
 import PreviewScreen, { PreviewFooter } from './builder/PreviewScreen';
 import QuestionScreen from './builder/QuestionScreen';
@@ -57,14 +58,14 @@ function Frame({ label, screenKey, onEscape, onClose, closeDisabled, children, f
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" onClick={closeDisabled ? undefined : onClose} />
+      <div className="absolute inset-0 bg-ground/80" aria-hidden="true" onClick={closeDisabled ? undefined : onClose} />
       <div
         ref={dialogRef}
         data-testid="program-builder"
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="relative flex flex-col w-full max-w-lg sm:max-w-2xl max-h-[94dvh] bg-zinc-900 rounded-t-3xl sm:rounded-3xl border border-zinc-700/50 shadow-2xl"
+        className="relative flex flex-col w-full max-w-lg sm:max-w-2xl max-h-[94dvh] bg-ground rounded-t-sheet sm:rounded-sheet border border-line"
       >
         <div className="flex justify-end px-3 pt-3 shrink-0">
           <button
@@ -72,7 +73,7 @@ function Frame({ label, screenKey, onEscape, onClose, closeDisabled, children, f
             onClick={onClose}
             disabled={closeDisabled}
             aria-label="Close"
-            className={`p-2.5 rounded-xl text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 transition-colors ${FOCUS_RING}`}
+            className={`h-11 w-11 inline-flex items-center justify-center rounded-control text-ash hover:text-chalk hover:bg-raise-2 disabled:opacity-40 transition-colors ${FOCUS_RING}`}
           >
             <X aria-hidden="true" className="w-5 h-5" />
           </button>
@@ -82,7 +83,7 @@ function Frame({ label, screenKey, onEscape, onClose, closeDisabled, children, f
             home-indicator inset itself. */}
         <div className={`flex-1 min-h-0 overflow-y-auto px-5 ${footer ? 'pb-5' : 'pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]'}`}>{children}</div>
         {footer && (
-          <div className="shrink-0 border-t border-zinc-800 bg-zinc-900 px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-[0_-14px_14px_-14px_rgba(0,0,0,0.7)]">{footer}</div>
+          <div className="shrink-0 border-t border-line px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">{footer}</div>
         )}
       </div>
     </div>
@@ -95,7 +96,7 @@ function MemberNote({ onClose }) {
     <Frame label="Plan your next program" screenKey="member" onEscape={onClose} onClose={onClose} headingRef={headingRef}>
       <div className="space-y-6">
         <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>Plan your next program</h2>
-        <p className="text-base text-zinc-100">{MEMBER_NEXT_PROGRAM_NOTE}</p>
+        <p className="text-base text-chalk">{MEMBER_NEXT_PROGRAM_NOTE}</p>
         <button type="button" onClick={onClose} className={PRIMARY_BUTTON}>Close</button>
       </div>
     </Frame>
@@ -106,8 +107,8 @@ function Saving({ headingRef }) {
   return (
     <div className="space-y-4" role="status">
       <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>Saving your program</h2>
-      <p className="flex items-center gap-2 text-sm text-zinc-300">
-        <Loader2 aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin text-orange-400" />
+      <p className="flex items-center gap-2 text-base text-ash">
+        <Loader2 aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin text-chalk" />
         This takes a moment.
       </p>
     </div>
@@ -187,7 +188,7 @@ function Flow({ onClose, onOpenProfile, ...props }) {
     screen = <GeneratingScreen state={state} actions={actions} headingRef={headingRef} />;
   } else if (state.phase === PHASE.PREVIEW) {
     // A new run is a new preview: the selected week tab starts over.
-    screen = <PreviewScreen key={state.runId} builder={builder} headingRef={headingRef} />;
+    screen = <PreviewScreen key={state.runId} builder={builder} headingRef={headingRef} body={figureBody(props.profile)} />;
     footer = <PreviewFooter builder={builder} />;
   } else if (state.phase === PHASE.SAVING || state.phase === PHASE.SAVED) {
     screen = <Saving headingRef={headingRef} />;

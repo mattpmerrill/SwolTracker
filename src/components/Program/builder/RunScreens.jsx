@@ -10,12 +10,12 @@ export function GeneratingScreen({ state, actions, headingRef }) {
     <div className="space-y-6">
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>Writing your program</h2>
-        {progress.programName && <p className="mt-1 text-base font-semibold text-orange-300">{progress.programName}</p>}
+        {progress.programName && <p className="mt-1 text-base font-semibold text-chalk">{progress.programName}</p>}
       </div>
 
       <div>
-        <div className="flex items-center gap-2 text-base text-white" role="status" aria-live="polite">
-          <Loader2 aria-hidden="true" className="w-5 h-5 shrink-0 motion-safe:animate-spin text-orange-400" />
+        <div className="flex items-center gap-2 text-base text-chalk" role="status" aria-live="polite">
+          <Loader2 aria-hidden="true" className="w-5 h-5 shrink-0 motion-safe:animate-spin text-chalk" />
           <span data-testid="builder-progress">{progress.headline}</span>
         </div>
         <div
@@ -25,13 +25,13 @@ export function GeneratingScreen({ state, actions, headingRef }) {
           aria-valuemax={weekCount}
           aria-valuenow={progress.weeksDone}
           aria-valuetext={`${progress.weeksDone} of ${weekCount} weeks written`}
-          className="mt-3 h-2 rounded-full bg-zinc-800 overflow-hidden"
+          className="mt-3 h-1.5 rounded-full bg-raise-2 overflow-hidden"
         >
-          <div className="h-full rounded-full bg-orange-500 transition-[width] duration-500" style={{ width: `${Math.round(progress.fraction * 100)}%` }} />
+          <div className="h-full rounded-full bg-ember transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${Math.round(progress.fraction * 100)}%` }} />
         </div>
       </div>
 
-      <p className="text-sm text-zinc-300">Nothing is saved until you choose to save it. You can stop at any time.</p>
+      <p className="text-base text-ash">Nothing is saved until you choose to save it. You can stop at any time.</p>
 
       <button type="button" data-testid="builder-stop" onClick={actions.stop} className={SECONDARY_BLOCK}>Stop</button>
     </div>
@@ -44,7 +44,7 @@ export function CancelledScreen({ actions, headingRef }) {
     <div className="space-y-6">
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>Stopped</h2>
-        <p className="mt-1 text-sm text-zinc-300">Nothing was saved.</p>
+        <p className="mt-2 text-base text-ash">Nothing was saved.</p>
       </div>
       <div className="space-y-2">
         <button type="button" onClick={actions.start} className={PRIMARY_BUTTON}>Write my program</button>
@@ -63,8 +63,8 @@ export function FailedScreen({ state, actions, onClose, headingRef }) {
         <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>
           {state.failure.reason === 'daily_limit' ? 'Daily limit reached' : 'The program is not finished'}
         </h2>
-        <p role="alert" className="mt-2 text-base text-zinc-100">{failure.message}</p>
-        {failure.keptLine && <p className="mt-2 text-sm text-zinc-300">{failure.keptLine}</p>}
+        <p role="alert" className="mt-2 text-base text-chalk">{failure.message}</p>
+        {failure.keptLine && <p className="mt-2 text-base text-ash">{failure.keptLine}</p>}
       </div>
       <div className="space-y-2">
         {failure.canRetry && <button type="button" data-testid="builder-retry" onClick={actions.retry} className={PRIMARY_BUTTON}>Try again</button>}

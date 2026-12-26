@@ -1,105 +1,75 @@
-import { User, Scale } from 'lucide-react';
+import { useId } from 'react';
+import { Minus, Plus } from 'lucide-react';
+import IconButton from '../../ui/IconButton';
+import { FIELD } from '../../ui/styles';
+import { OptionRow, StepHeading } from '../OnboardingShell';
 
 const GENDERS = [
-  { id: 'male', emoji: '👨', label: 'Male', color: 'blue' },
-  { id: 'female', emoji: '👩', label: 'Female', color: 'pink' },
-  { id: 'other', emoji: '🧑', label: 'Other', color: 'purple' },
+  { id: 'male', label: 'Male' },
+  { id: 'female', label: 'Female' },
+  { id: 'other', label: 'Other' },
 ];
 
-const GENDER_CLASSES = {
-  blue: 'bg-blue-500/10 border-blue-500/50 text-blue-400',
-  pink: 'bg-pink-500/10 border-pink-500/50 text-pink-400',
-  purple: 'bg-purple-500/10 border-purple-500/50 text-purple-400',
-};
+function Stepper({ label, value, unit, onLess, onMore }) {
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-3 py-2 border-b border-line">
+      <span className="flex-1 text-base text-chalk">{label}</span>
+      <IconButton label={`Lower ${label.toLowerCase()}`} onClick={onLess} className="border border-edge">
+        <Minus aria-hidden="true" className="w-5 h-5" />
+      </IconButton>
+      <span className="min-w-24 text-center">
+        <span className="text-2xl font-semibold text-chalk type-figure">{value}</span>
+        <span className="ml-1 text-sm text-ash">{unit}</span>
+      </span>
+      <IconButton label={`Raise ${label.toLowerCase()}`} onClick={onMore} className="border border-edge">
+        <Plus aria-hidden="true" className="w-5 h-5" />
+      </IconButton>
+    </div>
+  );
+}
 
 export default function BasicsStep({ onboarding }) {
   const { displayName, setDisplayName, gender, setGender, age, setAge, weight, setWeight } = onboarding;
+  const nameId = useId();
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-8">
-      <div className="text-center">
-        <div className="w-16 h-16 bg-blue-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 ring-1 ring-blue-500/20">
-          <User className="w-8 h-8 text-blue-400" />
-        </div>
-        <h2 className="text-3xl font-black tracking-tight">The basics</h2>
-        <p className="text-zinc-400 mt-2">Quick profile — name, gender, age, weight.</p>
+    <div className="space-y-8">
+      <StepHeading title="The basics">Name, gender, age and weight.</StepHeading>
+
+      <div>
+        <label htmlFor={nameId} className="block text-sm font-semibold text-chalk mb-2">Name</label>
+        <input
+          id={nameId}
+          type="text"
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
+          placeholder="Your name"
+          className={FIELD}
+        />
       </div>
 
-      <div className="max-w-xl mx-auto space-y-6">
-        <div>
-          <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2 block">Name</label>
-          <input
-            type="text"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="Your name"
-            className="w-full bg-zinc-900 border border-zinc-700/50 rounded-2xl py-4 px-5 text-lg font-bold outline-none text-white placeholder-zinc-600 focus:border-blue-500/50 transition-all"
-          />
-        </div>
+      <div role="group" aria-label="Gender">
+        <p className="text-sm font-semibold text-chalk pb-1 border-b border-line">Gender</p>
+        {GENDERS.map((g) => (
+          <OptionRow key={g.id} label={g.label} selected={gender === g.id} onClick={() => setGender(g.id)} />
+        ))}
+      </div>
 
-        <div>
-          <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2 block">Gender</label>
-          <div className="flex gap-3">
-            {GENDERS.map((g) => {
-              const isSel = gender === g.id;
-              return (
-                <button
-                  key={g.id}
-                  onClick={() => setGender(g.id)}
-                  className={`flex-1 p-4 rounded-2xl border transition-all ${
-                    isSel
-                      ? GENDER_CLASSES[g.color]
-                      : 'bg-zinc-900/50 border-zinc-800 text-zinc-400 hover:border-zinc-700'
-                  }`}
-                >
-                  <div className="text-3xl mb-1">{g.emoji}</div>
-                  <div className="font-semibold text-sm">{g.label}</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2 block">Age</label>
-            <div className="bg-zinc-900 border border-zinc-700/50 rounded-2xl p-4 flex items-center gap-3">
-              <button
-                onClick={() => setAge(Math.max(13, age - 1))}
-                className="w-10 h-10 bg-zinc-800 hover:bg-zinc-700 rounded-xl font-bold text-xl"
-              >−</button>
-              <div className="flex-1 text-center">
-                <div className="text-3xl font-black text-white">{age}</div>
-                <div className="text-xs text-zinc-500">years</div>
-              </div>
-              <button
-                onClick={() => setAge(Math.min(99, age + 1))}
-                className="w-10 h-10 bg-zinc-800 hover:bg-zinc-700 rounded-xl font-bold text-xl"
-              >+</button>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2 block flex items-center gap-1.5">
-              <Scale className="w-3.5 h-3.5" />
-              Weight
-            </label>
-            <div className="bg-zinc-900 border border-zinc-700/50 rounded-2xl p-4 flex items-center gap-3">
-              <button
-                onClick={() => setWeight(Math.max(50, weight - 5))}
-                className="w-10 h-10 bg-zinc-800 hover:bg-zinc-700 rounded-xl font-bold text-xl"
-              >−</button>
-              <div className="flex-1 text-center">
-                <div className="text-3xl font-black text-white">{weight}</div>
-                <div className="text-xs text-zinc-500">lbs</div>
-              </div>
-              <button
-                onClick={() => setWeight(Math.min(500, weight + 5))}
-                className="w-10 h-10 bg-zinc-800 hover:bg-zinc-700 rounded-xl font-bold text-xl"
-              >+</button>
-            </div>
-          </div>
-        </div>
+      <div className="border-t border-line">
+        <Stepper
+          label="Age"
+          value={age}
+          unit="years"
+          onLess={() => setAge(Math.max(13, age - 1))}
+          onMore={() => setAge(Math.min(99, age + 1))}
+        />
+        <Stepper
+          label="Weight"
+          value={weight}
+          unit="lb"
+          onLess={() => setWeight(Math.max(50, weight - 5))}
+          onMore={() => setWeight(Math.min(500, weight + 5))}
+        />
       </div>
     </div>
   );
