@@ -2,18 +2,6 @@
  * AI prompt template CRUD repository.
  */
 export function createPromptsRepo(supabase) {
-  const getPromptTemplate = async (templateName) => {
-    if (!supabase) return null
-    const { data, error } = await supabase
-      .rpc('get_prompt_template', { template_name: templateName })
-
-    if (error) {
-      console.error('Error fetching prompt template:', error)
-      return null
-    }
-    return data
-  }
-
   const getAllPromptTemplates = async () => {
     if (!supabase) return []
     const { data, error } = await supabase
@@ -72,7 +60,6 @@ export function createPromptsRepo(supabase) {
   }
 
   return {
-    getPromptTemplate,
     getAllPromptTemplates,
     createPromptTemplate,
     updatePromptTemplate,

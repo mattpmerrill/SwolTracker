@@ -37,6 +37,19 @@ describe('programsRepo', () => {
     expect(saved?.ai_generated).toBe(true);
   });
 
+  it('hasProgramWeeks is true when a week exists, false when none, null when the read failed', async () => {
+    const sb = createMockSupabase();
+    const repo = createProgramsRepo(sb);
+    sb.respond('workout_programs', 'list', { data: [{ week_number: 3 }], error: null });
+    expect(await repo.hasProgramWeeks('g1')).toBe(true);
+    sb.respond('workout_programs', 'list', { data: [], error: null });
+    expect(await repo.hasProgramWeeks('g1')).toBe(false);
+    sb.respond('workout_programs', 'list', { data: null, error: { message: 'network' } });
+    expect(await repo.hasProgramWeeks('g1')).toBeNull();
+    expect(await createProgramsRepo(null).hasProgramWeeks('g1')).toBeNull();
+    expect(await repo.hasProgramWeeks(null)).toBeNull();
+  });
+
   it('saveWorkoutProgram upserts on (gym_id, week_number), which needs the owner UPDATE policy (047)', async () => {
     const sb = createMockSupabase();
     sb.respond('workout_programs', 'single', { data: { id: 'p1' }, error: null });

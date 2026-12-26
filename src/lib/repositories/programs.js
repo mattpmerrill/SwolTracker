@@ -15,6 +15,25 @@ export function createProgramsRepo(supabase) {
     return programs
   }
 
+  /**
+   * Whether the gym has at least one program week. `null` when the read failed, so a caller can tell
+   * "no program" from "could not look" (getAllWorkoutPrograms answers {} for both).
+   * @returns {Promise<boolean|null>}
+   */
+  const hasProgramWeeks = async (gymId) => {
+    if (!supabase || !gymId) return null
+    const { data, error } = await supabase
+      .from('workout_programs')
+      .select('week_number')
+      .eq('gym_id', gymId)
+      .limit(1)
+    if (error || !Array.isArray(data)) {
+      if (error) console.error('Error checking program weeks:', error)
+      return null
+    }
+    return data.length > 0
+  }
+
   const saveWorkoutProgram = async (gymId, weekNumber, programData, userId, aiGenerated = false, aiNotes = null) => {
     if (!supabase) return null
     const { data, error } = await supabase
@@ -38,6 +57,7 @@ export function createProgramsRepo(supabase) {
 
   return {
     getAllWorkoutPrograms,
+    hasProgramWeeks,
     saveWorkoutProgram,
   }
 }
