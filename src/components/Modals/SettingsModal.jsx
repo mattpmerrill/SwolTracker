@@ -316,21 +316,19 @@ function AgentKeysSection({ supabase }) {
           {keys.length > 0 && (
             <ul className="divide-y divide-line border-y border-line mb-3">
               {keys.map(k => (
-                <li key={k.id} className="py-1">
-                  <div className="flex items-center gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium truncate">{k.name}</p>
-                      <p className="text-sm text-ash truncate">
-                        <code className="font-mono">{k.key_prefix}...</code> · {timeAgo(k.last_used_at)}
-                      </p>
-                    </div>
-                    <IconButton label={`Revoke key ${k.name}`} className="-mr-3 hover:text-stop" onClick={() => revokeKey(k.id)}>
-                      <Trash2 aria-hidden="true" className="w-4 h-4" />
-                    </IconButton>
+                <li key={k.id} className="flex items-center gap-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium truncate">{k.name}</p>
+                    <p className="text-sm text-ash truncate">
+                      <code className="font-mono">{k.key_prefix}...</code> · {timeAgo(k.last_used_at)}
+                    </p>
+                    {Array.isArray(k.scopes) && k.scopes.length > 0 && (
+                      <p className="text-xs font-mono text-ash">{k.scopes.join(' · ')}</p>
+                    )}
                   </div>
-                  {Array.isArray(k.scopes) && k.scopes.length > 0 && (
-                    <p className="text-xs font-mono text-ash pb-2">{k.scopes.join(' · ')}</p>
-                  )}
+                  <IconButton label={`Revoke key ${k.name}`} className="-mr-3 hover:text-stop" onClick={() => revokeKey(k.id)}>
+                    <Trash2 aria-hidden="true" className="w-4 h-4" />
+                  </IconButton>
                 </li>
               ))}
             </ul>

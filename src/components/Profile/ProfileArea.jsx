@@ -184,14 +184,14 @@ const ProfileArea = ({
             </button>
           </section>
 
-          <section className="py-3 divide-y divide-line">
+          <section className="divide-y divide-line">
             {editableRow({
               field: 'display_name',
               label: 'Name',
               value: user?.display_name || user?.name,
               display: user?.display_name || user?.name || 'Not set',
             })}
-            <div className="min-h-14 py-2 flex items-center gap-4">
+            <div className="min-h-14 py-2 pr-8 flex items-center gap-4">
               <span className="text-ash shrink-0">Email</span>
               <span className="ml-auto min-w-0 break-all text-right">{authUser?.email || user?.email || 'Not available'}</span>
             </div>
@@ -221,27 +221,18 @@ const ProfileArea = ({
                 </Choice>
               ))}
             </Choices>
-            <fieldset className="py-3">
-              <legend className="text-sm text-ash mb-2">Workout days · {daysSelected} selected</legend>
-              <div className="grid grid-cols-7 gap-1">
-                {DAYS_OF_WEEK.map(day => {
-                  const isSelected = Boolean(user?.workout_days?.includes(day.id));
-                  return (
-                    <button
-                      key={day.id}
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => toggleDay(day.id)}
-                      className={`h-11 rounded-control text-sm transition-colors ${FOCUS_RING} ${
-                        isSelected ? 'bg-chalk text-ground font-bold' : 'text-ash hover:bg-raise-2'
-                      }`}
-                    >
-                      {day.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
+            <Choices label={`Workout days · ${daysSelected} selected`} layout="grid grid-cols-7 gap-1">
+              {DAYS_OF_WEEK.map(day => (
+                <Choice
+                  key={day.id}
+                  selected={Boolean(user?.workout_days?.includes(day.id))}
+                  onClick={() => toggleDay(day.id)}
+                  className="px-0"
+                >
+                  {day.label}
+                </Choice>
+              ))}
+            </Choices>
             <Choices label="Session length">
               {DURATIONS.map(dur => (
                 <Choice key={dur} selected={user?.workout_duration === dur} onClick={() => onUpdateProfile({ workout_duration: dur })}>
@@ -345,23 +336,23 @@ const ProfileArea = ({
   );
 };
 
-function Choices({ label, children }) {
+function Choices({ label, layout = 'flex flex-wrap gap-2', children }) {
   return (
     <fieldset className="py-3">
       <legend className="float-left w-full text-sm text-ash mb-2">{label}</legend>
-      <div className="clear-left flex flex-wrap gap-2">{children}</div>
+      <div className={`clear-left ${layout}`}>{children}</div>
     </fieldset>
   );
 }
 
 /** Selected is a chalk fill, as everywhere else: ember is kept for work. */
-function Choice({ selected, onClick, children }) {
+function Choice({ selected, onClick, className = 'px-4', children }) {
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={`min-h-11 px-4 rounded-full border text-sm transition-colors ${FOCUS_RING} ${
+      className={`min-h-11 ${className} rounded-full border text-sm transition-colors ${FOCUS_RING} ${
         selected ? 'bg-chalk text-ground border-chalk font-semibold' : 'border-line text-chalk hover:bg-raise-2'
       }`}
     >

@@ -336,6 +336,8 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
         coachUnread={agentChat.hasUnread}
         onCoachClick={agentChat.open}
       />
+      {/* Before main in the document, so on the desktop rail the tabs come ahead of the content. */}
+      {!firstProgram.show && <BottomNav activeTab={activeTab} onTabChange={setActiveTab} user={user} />}
       <PwaInstallHint completedWorkoutCount={totalCompletedWorkouts} />
 
       {/* Screens that need full bleed use -mx-5 against this padding. */}
@@ -460,8 +462,6 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
           />
         )}
       </main>
-
-      {!firstProgram.show && <BottomNav activeTab={activeTab} onTabChange={setActiveTab} user={user} />}
 
       {/* Coach Board FAB removed 2026-07-22 — triple entry was clutter.
           Primary surfaces only: Header Bot + workout CoachBoardEntry. */}

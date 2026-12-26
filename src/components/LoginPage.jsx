@@ -34,7 +34,7 @@ export default function LoginPage({ isLoading }) {
             <span className="font-stretch-expanded">SwolTracker</span>
           </h1>
           <p className="type-title text-3xl mt-6 mb-8">
-            Weeks of training built on your real maxes, with the weight worked out for every set.
+            Weeks of training built on your real maxes, with every set’s weight worked out.
           </p>
 
           {error && (

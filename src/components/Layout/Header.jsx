@@ -20,7 +20,7 @@ export default function Header({
 }) {
   return (
     <header className="sticky top-0 z-40 safe-pad-top bg-ground lg:fixed lg:inset-y-0 lg:left-0 lg:w-56 lg:border-r lg:border-line">
-      <div className="h-14 pl-5 pr-2 flex items-center lg:h-full lg:flex-col lg:items-stretch lg:px-3 lg:py-3">
+      <div className="h-14 pl-5 pr-3 flex items-center lg:h-full lg:flex-col lg:items-stretch lg:gap-1 lg:px-3 lg:py-3">
         <h1 className="mr-auto lg:mr-0 lg:mb-auto flex items-center gap-2.5 text-base font-extrabold tracking-tight lg:h-11 lg:px-3">
           <BarbellMark />
           <span className="font-stretch-expanded">SwolTracker</span>
@@ -31,7 +31,7 @@ export default function Header({
             onClick={onCoachClick}
             className={RAIL_ROW}
           >
-            <span className="relative">
+            <span className="relative lg:w-6 lg:flex lg:justify-center">
               <MessageSquare aria-hidden="true" className="w-5 h-5" />
               {coachUnread && (
                 <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-ember border-2 border-ground" />
@@ -41,7 +41,9 @@ export default function Header({
           </IconButton>
         )}
         <IconButton label="Settings" onClick={onSettingsClick} className={RAIL_ROW}>
-          <Settings aria-hidden="true" className="w-5 h-5" />
+          <span className="lg:w-6 lg:flex lg:justify-center">
+            <Settings aria-hidden="true" className="w-5 h-5" />
+          </span>
           <span aria-hidden="true" className={RAIL_LABEL}>Settings</span>
         </IconButton>
         <IconButton label="Profile" onClick={onProfileClick} className={RAIL_ROW}>
