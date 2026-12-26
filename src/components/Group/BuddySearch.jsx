@@ -1,5 +1,9 @@
-import { Users } from 'lucide-react';
-import AvatarDisplay from '../Profile/AvatarDisplay';
+import { Loader2, Search } from 'lucide-react';
+import { FIELD, FOCUS_RING } from '../ui/styles';
+import { groupTitle, inviteSentence } from '../../lib/groupCopy';
+import PersonRow from './PersonRow';
+
+const ACTION = `shrink-0 min-h-11 px-4 rounded-control border border-edge text-sm font-semibold hover:bg-raise-2 ${FOCUS_RING}`;
 
 /**
  * Search and invite users to group
@@ -19,106 +23,68 @@ export default function BuddySearch({
 }) {
   const myProfile = profiles[currentUser] || {};
 
-  const displayResults = searchResults;
-
   return (
-    <div className="bg-zinc-900/80 p-5 rounded-2xl border border-zinc-800">
-      <h3 className="font-bold mb-2">
-        {groupRole === 'member'
-          ? `Invite to ${groupLeader?.group_name || `${groupLeader?.name}'s Group`}`
-          : `Invite to ${groupName || 'Your Group'}`}
+    <section className="mt-8">
+      <h3 className="text-[17px] font-semibold">
+        {groupRole === 'independent' ? 'Invite someone' : `Invite to ${groupTitle({ groupRole, groupLeader, groupName })}`}
       </h3>
-      <p className="text-xs text-zinc-400 mb-4">
-        {groupRole === 'member'
-          ? `Invite others to follow ${groupLeader?.name || 'your leader'}'s workout program`
-          : 'Send invites to share your AI-generated workouts with others'}
-      </p>
+      <p className="mt-1 mb-3 text-sm text-ash">{inviteSentence({ groupRole, groupLeader })}</p>
 
-      <div className="relative mb-4">
+      <div className="relative">
+        <Search aria-hidden="true" className="w-5 h-5 text-ash absolute left-3 top-1/2 -translate-y-1/2" />
         <input
           type="text"
           value={searchTerm}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search by name or full email address..."
-          className="w-full bg-zinc-950 border border-zinc-800 rounded-xl py-3 px-10 focus:outline-none focus:border-blue-500 transition-colors"
+          aria-label="Search by name or full e-mail address"
+          placeholder="Name or full e-mail address"
+          className={`${FIELD} !pl-10 !pr-10`}
         />
-        <Users className="w-5 h-5 text-zinc-500 absolute left-3 top-3.5" />
         {searchLoading && (
-          <div className="absolute right-3 top-3.5">
-            <div className="w-5 h-5 border-2 border-zinc-600 border-t-blue-500 rounded-full animate-spin" />
-          </div>
+          <Loader2 role="status" aria-label="Searching" className="w-5 h-5 text-ash motion-safe:animate-spin absolute right-3 top-3.5" />
         )}
       </div>
 
       {searchTerm.trim() && (
-        <div className="space-y-2">
-          {displayResults.map(p => {
-            const userId = p.user_id || p.id;
-            const userName = p.name;
-            const isBuddy = myProfile.buddies?.includes(userId);
-            const isPending = myProfile.sentRequests?.some(r => r.to === userId);
-            const isIncoming = myProfile.receivedRequests?.some(
-              r => r.from === userId
-            );
-            const incomingReq = myProfile.receivedRequests?.find(
-              r => r.from === userId
-            );
+        <>
+          <ul className="mt-1">
+            {searchResults.map(p => {
+              const userId = p.user_id || p.id;
+              const userName = p.name;
+              const isBuddy = myProfile.buddies?.includes(userId);
+              const isPending = myProfile.sentRequests?.some(r => r.to === userId);
+              const incomingReq = myProfile.receivedRequests?.find(r => r.from === userId);
 
-            return (
-              <div
-                key={userId}
-                className="flex items-center justify-between p-3 bg-zinc-800 rounded-lg"
-              >
-                <div className="flex items-center gap-3">
-                  <AvatarDisplay user={p} size="sm" />
-                  <div>
-                    <span className="font-medium">{userName}</span>
-                    {p.email && (
-                      <p className="text-xs text-zinc-500">{p.email}</p>
-                    )}
-                  </div>
-                </div>
-
-                {isBuddy ? (
-                  <span
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-green-500/20 text-green-400"
-                  >
-                    In Group
-                  </span>
-                ) : isPending ? (
-                  <button
-                    disabled
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-700 text-zinc-400 cursor-not-allowed"
-                  >
-                    Invite Sent
-                  </button>
-                ) : isIncoming ? (
-                  <button
-                    onClick={() =>
-                      onAcceptRequest(incomingReq?.id, userId, userName, p.avatar)
-                    }
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-green-500 text-white hover:bg-green-600"
-                  >
-                    Accept Request
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => onSendInvite(userId, userName, p.avatar)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-500 text-white hover:bg-blue-600"
-                  >
-                    Send Invite
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          {displayResults.length === 0 && !searchLoading && (
-            <p className="text-center text-sm text-zinc-500 py-2">
-              No users found.
-            </p>
+              return (
+                <PersonRow key={userId} avatarUser={p} size="sm" name={userName} detail={p.email}>
+                  {isBuddy ? (
+                    <span className="shrink-0 text-sm text-ash">In your group</span>
+                  ) : isPending ? (
+                    <button type="button" disabled className="shrink-0 min-h-11 px-1 text-sm text-ash cursor-not-allowed">
+                      Invite sent
+                    </button>
+                  ) : incomingReq ? (
+                    <button
+                      type="button"
+                      onClick={() => onAcceptRequest(incomingReq.id, userId, userName, p.avatar)}
+                      className={ACTION}
+                    >
+                      Accept request
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => onSendInvite(userId, userName, p.avatar)} className={ACTION}>
+                      Send invite
+                    </button>
+                  )}
+                </PersonRow>
+              );
+            })}
+          </ul>
+          {searchResults.length === 0 && !searchLoading && (
+            <p className="py-3 text-sm text-ash">No one found.</p>
           )}
-        </div>
+        </>
       )}
-    </div>
+    </section>
   );
 }

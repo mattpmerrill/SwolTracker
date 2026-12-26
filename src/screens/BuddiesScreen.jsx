@@ -6,6 +6,7 @@ import {
   BuddySearch,
   BuddiesList,
 } from '../components/Group';
+import { GROUP_VISIBILITY } from '../lib/groupCopy';
 
 /**
  * Buddies/Group tab screen composition
@@ -35,11 +36,8 @@ export default function BuddiesScreen({
   onRemoveBuddy,
 }) {
   return (
-    <>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold mb-2">Workout Group</h2>
-        <p className="text-zinc-400">Train together, grow together</p>
-      </div>
+    <div className="max-w-2xl">
+      <h2 className="type-title text-[32px]">Workout group</h2>
 
       {/* Member Status Banner */}
       {groupRole === 'member' && groupLeader && (
@@ -62,6 +60,13 @@ export default function BuddiesScreen({
         />
       )}
 
+      {/* Empty state for independent users */}
+      {groupRole === 'independent' && !user.buddies?.length && !user.receivedRequests?.length && (
+        <p className="mt-5 text-xl font-semibold">You are not in a group yet.</p>
+      )}
+
+      <p className="mt-2 max-w-prose text-sm text-ash">{GROUP_VISIBILITY}</p>
+
       {/* Group Members List (for leaders) */}
       {groupRole === 'leader' && groupMembers.length > 0 && (
         <GroupMembersList
@@ -72,14 +77,10 @@ export default function BuddiesScreen({
 
       {/* Leader with no loaded members — should be rare after migration 033 */}
       {groupRole === 'leader' && groupMembers.length === 0 && (
-        <div className="mb-8 text-center py-6 bg-zinc-900/30 rounded-xl border border-dashed border-zinc-800">
-          <p className="text-zinc-500 text-sm mb-1">
-            No group members loaded yet.
-          </p>
-          <p className="text-zinc-600 text-xs">
-            If someone already accepted your invite, refresh the page. You can also re-send an invite below.
-          </p>
-        </div>
+        <p className="mt-6 border-y border-line py-4 text-sm text-ash">
+          No group members loaded yet. If someone already accepted your invite, refresh the page. You can also send
+          the invite again below.
+        </p>
       )}
 
       {/* Group Invites */}
@@ -103,18 +104,6 @@ export default function BuddiesScreen({
         />
       )}
 
-      {/* Empty state for independent users */}
-      {groupRole === 'independent' && !user.buddies?.length && !user.receivedRequests?.length && (
-        <div className="mb-8 text-center py-8 bg-zinc-900/30 rounded-xl border border-dashed border-zinc-800">
-          <p className="text-zinc-500 text-sm mb-2">
-            You're not in a workout group yet.
-          </p>
-          <p className="text-zinc-600 text-xs">
-            Send invites below to share your AI-generated workouts with others.
-          </p>
-        </div>
-      )}
-
       {/* Search and Invite */}
       <BuddySearch
         searchTerm={buddiesSearch}
@@ -129,6 +118,6 @@ export default function BuddiesScreen({
         onSendInvite={onSendInvite}
         onAcceptRequest={onAcceptInvite}
       />
-    </>
+    </div>
   );
 }
