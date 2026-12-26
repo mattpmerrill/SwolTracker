@@ -29,11 +29,21 @@ export class Asset {
 
 const TIMEOUT_MS = 20000;
 
+/** The whole body, read within the time limit. AbortSignal.any is too new for older iPhones. */
 export async function fetchOk(url, signal) {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-  if (!response.ok) throw new Error(`${response.status} for ${url}`);
-  return response;
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  const timer = setTimeout(stop, TIMEOUT_MS);
+  signal?.addEventListener('abort', stop);
+  if (signal?.aborted) stop();
+  try {
+    const response = await fetch(url, { signal: abort.signal });
+    if (!response.ok) throw new Error(`${response.status} for ${url}`);
+    return new Response(await response.arrayBuffer(), { headers: response.headers });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
 }
 
 /** Fetches clips, and keeps the rigs and equipment that many clips share. */
