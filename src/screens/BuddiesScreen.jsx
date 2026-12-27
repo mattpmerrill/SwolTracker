@@ -36,7 +36,7 @@ export default function BuddiesScreen({
   onRemoveBuddy,
 }) {
   return (
-    <div className="@container">
+    <div className="@container mx-auto max-w-3xl">
       <h2 className="type-title text-[32px]">Workout group</h2>
       <div className="grid items-start @3xl:grid-cols-2 @3xl:gap-x-12">
         <div className="min-w-0">

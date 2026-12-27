@@ -1,5 +1,6 @@
 // The decisions of the form sheet: what each state says, the choices, and the labels.
 import { motionKey } from '../../lib/exerciseMotion';
+import { REVIEWED_MISTAKES } from './reviewedMistakes';
 
 export const SPEEDS = { full: 1, half: 0.5 };
 
@@ -17,6 +18,9 @@ export function shownAs(name, libraryName) {
 
 /** With reduced motion the figure waits to be played. */
 export const startsPlaying = (reducedMotion) => !reducedMotion;
+
+/** The mistakes to offer for a movement: only those someone has watched (see reviewedMistakes.js). */
+export const offeredMistakes = (id, mistakes = []) => (REVIEWED_MISTAKES.has(id) ? mistakes : []);
 
 export const formChoices = (mistakes = []) => [
   { id: null, label: 'Good form' },

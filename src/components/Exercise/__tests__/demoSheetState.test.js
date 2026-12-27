@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { REVIEWED_MISTAKES } from '../reviewedMistakes';
 import {
   SPEEDS,
   formChoices,
   formCue,
   muscleRows,
+  offeredMistakes,
   shownAs,
   stageMessage,
   startsPlaying,
@@ -29,6 +32,14 @@ describe('form sheet decisions', () => {
       { id: null, label: 'Good form' },
       { id: 'knees', label: 'Knees cave in' },
     ]);
+  });
+
+  it('offers mistakes only for movements whose mistake views were watched', () => {
+    const mistakes = [{ id: 'knees', label: 'Knees cave in', region: 'knees' }];
+    expect(offeredMistakes('barbell-squat', mistakes)).toEqual(mistakes);
+    expect(offeredMistakes('pause-squat', mistakes)).toEqual([]);
+    const { exercises } = JSON.parse(readFileSync(new URL('../../../../public/motion/manifest.json', import.meta.url), 'utf8'));
+    expect([...REVIEWED_MISTAKES].filter((id) => !exercises[id]?.mistakes.length)).toEqual([]);
   });
 
   it('says where to look, even for a region it has no word for', () => {

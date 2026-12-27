@@ -2,7 +2,28 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
-**Lean repo cleanup (2026-12-17, branch chore/lean-repo; not merged, nothing pushed).** Removed
+**Redesign and 3D exercise figures (2026-12-26, branch feat/redesign).** Design system: ADR-009.
+Exercise library: ADR-010.
+- **The look.** Iron, chalk and one accent (ember), Archivo, rows instead of cards, a left rail on
+  desktop. `src/test/designSystem.test.js` fails on gradients, shadows, banned hues and emoji.
+- **Workout.** The current set, its weight and the rest time lead. One exercise is open at a time, the
+  rest bar never covers the next set, and a past day shows as part done or not logged.
+- **Exercise figures.** 526 movements, self-hosted in `public/motion/`, with a live 3D form view. A name
+  with no true match shows no figure. Mistake views are offered only for the 59 movements someone
+  watched (`reviewedMistakes.js`); Burpees has no figure because its still was unreadable.
+- **Groups see less.** Migration 050: a buddy sees a name, a picture and whether you trained. Before it,
+  the whole profile row (e-mail, age, body weight) and some logged sets were readable.
+- **People search works again.** Migration 049: it had been failing with 42804 on every search, which
+  the app showed as "no one found". A failed search now says so.
+- Migrations 047 to 050 were applied to production on 2026-12-26 and checked there.
+- PRs #27 to #32 (stdio server removed, limits, day-one workout, onboarding, first contact for agents,
+  Temporal removed) were merged the same day. Older entries below that say otherwise are history.
+- **Not verified:** a real phone, iOS Safari, a screen reader, a group member's view with real data, and
+  mistake views on the female figure. The Styling line in AGENTS.md still describes the old palette.
+- Known gaps: the toast can cover a set row for a few seconds; a day with sets older than the 8 weeks
+  that load reads as not logged until its week is opened.
+
+**Lean repo cleanup (2026-12-17, merged as PR #26).** Removed
 things nobody used, so the repository is smaller. Everything stays in git history.
 - **Old root plan documents.** `AGENT-NATIVE-PLAN.md`, `NEXT-LEVEL-ROADMAP.md` and
   `SECURITY-REVIEW-2026-04.md` are removed; read them with `git show 78cac35:<file>`. Code comments and
@@ -501,7 +522,7 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
 - An admin panel: usage stats, LLM provider selection, prompt templates, error logs.
 - Env-gated Sentry on web and functions (inert until a DSN is set).
 
-Migrations `001` to `046` are in `migrations/`. They are applied to production by hand, and the
+Migrations `001` to `050` are in `migrations/`. They are applied to production by hand, and the
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
 migration is applied. `042` to `044` are applied (checked read-only against the live database on
 2026-11-28: the trigger `profiles_start_date_write_once` and the tables `workout_block_scores` and

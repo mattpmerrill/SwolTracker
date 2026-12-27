@@ -11,6 +11,7 @@ import {
   formChoices,
   formCue,
   muscleRows,
+  offeredMistakes,
   shownAs,
   stageMessage,
   startsPlaying,
@@ -68,8 +69,9 @@ export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
 
     // The words and bars do not need 3D, so they show even where the figure cannot.
     const manifest = loadManifest().then((all) => {
-      const found = all.exercises[id];
-      if (!found) throw new Error(`No manifest entry for ${id}`);
+      const listed = all.exercises[id];
+      if (!listed) throw new Error(`No manifest entry for ${id}`);
+      const found = { ...listed, mistakes: offeredMistakes(id, listed.mistakes) };
       if (!abort.signal.aborted) setEntry(found);
       return found;
     });
@@ -219,19 +221,21 @@ export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
           </div>
           {entry && ready && (
             <>
-              <div role="group" aria-label="Form to show" className="flex flex-wrap gap-2">
-                {formChoices(entry.mistakes).map((choice) => (
-                  <button
-                    key={choice.id ?? 'good'}
-                    type="button"
-                    aria-pressed={mistakeId === choice.id}
-                    onClick={() => chooseForm(choice.id)}
-                    className={`min-h-11 rounded-full border px-4 text-sm ${mistakeId === choice.id ? 'border-chalk bg-chalk font-semibold text-ground' : 'border-line text-chalk hover:bg-raise-2'} ${FOCUS_RING}`}
-                  >
-                    {choice.label}
-                  </button>
-                ))}
-              </div>
+              {entry.mistakes.length > 0 && (
+                <div role="group" aria-label="Form to show" className="flex flex-wrap gap-2">
+                  {formChoices(entry.mistakes).map((choice) => (
+                    <button
+                      key={choice.id ?? 'good'}
+                      type="button"
+                      aria-pressed={mistakeId === choice.id}
+                      onClick={() => chooseForm(choice.id)}
+                      className={`min-h-11 rounded-full border px-4 text-sm ${mistakeId === choice.id ? 'border-chalk bg-chalk font-semibold text-ground' : 'border-line text-chalk hover:bg-raise-2'} ${FOCUS_RING}`}
+                    >
+                      {choice.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <p aria-live="polite" className="text-sm text-ash">
                 {formCue(mistake)}
               </p>

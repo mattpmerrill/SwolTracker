@@ -31,7 +31,7 @@ export default function MaxesScreen({
   };
 
   return (
-    <div className="max-w-xl">
+    <div className="mx-auto max-w-xl">
       <div className="flex items-start justify-between gap-3">
         <h2 className="type-title text-[32px]">Maxes</h2>
         {rows.length > 0 && (
