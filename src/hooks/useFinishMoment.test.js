@@ -45,6 +45,20 @@ describe('useFinishMoment', () => {
     expect(view.result.current.justFinished).toBe(false);
   });
 
+  it('is not passed on to the next day, not even for its first render', async () => {
+    const toggle = vi.fn(async () => true);
+    const seen = [];
+    const view = renderHook((props) => {
+      const moment = useFinishMoment(props.day, toggle);
+      seen.push([props.day, moment.justFinished]);
+      return moment;
+    }, { day: '4-Thursday' });
+    await view.result.current.finish(true);
+    expect(seen.at(-1)).toEqual(['4-Thursday', true]);
+    view.rerender({ day: '4-Monday' });
+    expect(seen.filter(([day]) => day === '4-Monday').map(([, justFinished]) => justFinished)).not.toContain(true);
+  });
+
   it.each([
     ['another day is open', (view, toggle) => view.rerender({ day: '4-Tuesday', toggle })],
     ['the workout was reopened', (view) => { view.result.current.reopen(); }],

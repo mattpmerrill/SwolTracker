@@ -8,12 +8,13 @@ import { celebrateWorkout } from '../lib/celebrate';
  * `toggle(fillMissing)` resolves true when a full workout was saved or queued.
  */
 export function useFinishMoment(dayKey, toggle) {
-  const [justFinished, setJustFinished] = useState(false);
+  // The day itself, not a flag: the next day renders once before the effect below clears this.
+  const [finishedDay, setFinishedDay] = useState(null);
   const moment = useRef(null);
 
   const clear = useCallback(() => {
     moment.current = null;
-    setJustFinished(false);
+    setFinishedDay(null);
   }, []);
 
   // On leaving the day, so that coming back to it is not taken for finishing it again.
@@ -22,7 +23,7 @@ export function useFinishMoment(dayKey, toggle) {
   const finish = async (fillMissing) => {
     const mine = {};
     moment.current = mine;
-    setJustFinished(true);
+    setFinishedDay(dayKey);
     const finishedInFull = await toggle(fillMissing);
     if (finishedInFull && moment.current === mine) celebrateWorkout();
   };
@@ -32,5 +33,5 @@ export function useFinishMoment(dayKey, toggle) {
     return toggle(true);
   };
 
-  return { justFinished, finish, reopen };
+  return { justFinished: finishedDay === dayKey, finish, reopen };
 }
