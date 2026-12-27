@@ -1,8 +1,19 @@
 // The decisions of the form sheet: what each state says, the choices, and the labels.
+import { motionKey } from '../../lib/exerciseMotion';
 
 export const SPEEDS = { full: 1, half: 0.5 };
 
 export const toggleSpeed = (speed) => (speed === SPEEDS.full ? SPEEDS.half : SPEEDS.full);
+
+/**
+ * A program's "Reverse Lunges" or "Skull Crushers" does not say which version it means, and the figure
+ * has to pick one. When the library's name differs from the program's, say which one is on screen.
+ */
+export function shownAs(name, libraryName) {
+  if (!libraryName) return null;
+  const bare = String(name ?? '').replace(/\([^)]*\)/g, ' ');
+  return motionKey(bare) === motionKey(libraryName) ? null : `Shown: ${libraryName}`;
+}
 
 /** With reduced motion the figure waits to be played. */
 export const startsPlaying = (reducedMotion) => !reducedMotion;
@@ -35,14 +46,24 @@ export function formCue(mistake) {
     : 'This is the mistake. Watch the marked spot on the figure.';
 }
 
-/** Bars for the worked muscles, strongest first as the library lists them. */
-export const muscleRows = (muscles = []) =>
-  muscles.map(([name, share], index) => ({
-    number: index + 1,
+/**
+ * Bars for the worked muscles, strongest first as the library lists them. A few movements list a
+ * muscle twice; it gets one bar, for the group with the larger share. `number` is the group's place in
+ * the clip, which is what the figure lights.
+ */
+export const muscleRows = (muscles = []) => {
+  const rows = new Map();
+  muscles.forEach(([name, share], index) => {
+    if (rows.has(name) && rows.get(name).share >= share) return;
+    rows.set(name, { number: index + 1, share });
+  });
+  return [...rows].map(([name, { number, share }]) => ({
+    number,
     name,
     width: Math.round(Math.max(0.1, Math.min(1, share)) * 100),
     main: share >= 0.8,
   }));
+};
 
 export const toggleMuscle = (selected, number) => (selected === number ? 0 : number);
 

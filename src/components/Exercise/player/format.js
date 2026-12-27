@@ -59,8 +59,16 @@ function matrices(joints) {
   return out;
 }
 
+/** Floats kept exactly: all first bytes, then all second bytes, and so on. */
+function floats(payload, offset, count) {
+  const out = new Uint8Array(4 * count);
+  for (let i = 0; i < count; i++) for (let b = 0; b < 4; b++) out[4 * i + b] = payload[offset + b * count + i];
+  return new Float32Array(out.buffer);
+}
+
 function decodeArray(payload, { type, offset, count, stride }) {
   if (type === 'u8') return payload.slice(offset, offset + count);
+  if (type === 'f32') return floats(payload, offset, count);
   if (type === 'n8') return Float32Array.from(new Int8Array(payload.slice(offset, offset + count).buffer), (v) => v / 127);
   if (type === 'u16') {
     const out = words(payload, offset, count);
@@ -88,6 +96,12 @@ export async function decodeMotion(input) {
   const payload = bytes.subarray(start);
 
   const decoded = arrays.map((array) => [array.name, decodeArray(payload, array)]);
+  // A rig used by an exact clip carries its skin weights bit for bit (ADR-010): put them back.
+  const weights = decoded.find(([name]) => name === 'weights')?.[1];
+  if (weights) {
+    const bind = decoded.find(([name]) => name === 'bind')[1];
+    weights.forEach((weight, i) => (bind[4 * i + 3] = weight));
+  }
   const align = (n) => Math.ceil(n / 16) * 16;
   const buffer = new ArrayBuffer(decoded.reduce((sum, [, data]) => sum + align(data.byteLength), 0));
   const layout = {};

@@ -200,12 +200,15 @@ export function createViewer(canvas, { reducedMotion = false, onFrame, onLost } 
       } else if (weights[to] !== 1) {
         change = { from: { ...weights }, to, time: 0 };
       }
-      // The angle that shows the mistake, framed so the whole body stays in view.
+      // The angle that shows the mistake, framed so that both forms stay whole in view.
       const guide = next && figure.skin.clip.header.guides?.[next.id];
-      if (guide) {
-        const [x, y, z] = guide.from;
-        const from = [THREE.MathUtils.radToDeg(Math.atan2(x, z)), THREE.MathUtils.radToDeg(Math.atan2(y, Math.hypot(x, z)))];
-        const framed = F.frameView(figure, from, F.sampleFrames(figure));
+      if (next) {
+        let from = angle;
+        if (guide) {
+          const [x, y, z] = guide.from;
+          from = [THREE.MathUtils.radToDeg(Math.atan2(x, z)), THREE.MathUtils.radToDeg(Math.atan2(y, Math.hypot(x, z)))];
+        }
+        const framed = F.frameView(figure, from, F.sampleFrames(figure, 12), [{ good: 1 }, { [next.id]: 1 }]);
         figure.pose(frame(), weights);
         go(framed);
       } else go(home);

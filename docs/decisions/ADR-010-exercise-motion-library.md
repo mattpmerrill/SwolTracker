@@ -14,7 +14,7 @@ version of the repository once.
 
 - **We own the bytes.** The data and the player code are vendored. Nothing is loaded from the
   author's servers, at run time or at build time.
-- **Compressed format.** Raw data is about 290 MB. `public/motion/` is 42 MB.
+- **Compressed format.** Raw data is about 290 MB. `public/motion/` is about 41 MB.
 - **`three` (pinned)** is the one new dependency. It is only imported by the lazily loaded sheet.
 - **Matching is exact** (`src/lib/exerciseMotion.js`): a movement's own name or a hand-written alias.
   Showing the wrong movement is worse than showing none. Combined lines, walks, mobility and face
@@ -36,15 +36,17 @@ version of the repository once.
   bytes, the manifest must parse as JSON, and `public/sw.js` never caches an HTML answer for
   `/motion/`. Motion files have their own cache of at most 150 entries.
 
-Error on the skin: about a millimetre. In a few mistake views single vertices (about two in a
-million vertex-frames) jump up to 5 cm, where the blend of the source sits on a knife edge and the
-rounding tips it over.
+Error on the skin: about a millimetre; at most 5.1 mm over every form offered
+(`node scripts/motion/measure.mjs <source folder>`). Where the source's skin blend sits on a knife
+edge, rounding moved single vertices by up to 14 cm, so those clips keep their paths and the rig's
+skin weights as float32 (`scripts/motion/exact.mjs`).
 
 ## Scope
 
-545 movements. Left out: suspension straps, swimming, outdoor running and riding, stretches,
-mobility drills, range-of-motion and performance tests, the incline treadmill walk, and, to stay
-under 45 MB, 26 niche movements listed in `scripts/build-motion.mjs`.
+526 movements. Left out: suspension straps, swimming, outdoor running and riding, stretches,
+mobility drills, range-of-motion and performance tests, the incline treadmill walk, 26 niche
+movements (to stay under 45 MB), and the movements and mistake views that were wrong or unreadable
+when looked at. `scripts/build-motion.mjs` lists each with its reason.
 
 ## How to rebuild
 

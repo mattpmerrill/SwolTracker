@@ -4,6 +4,7 @@ import {
   formChoices,
   formCue,
   muscleRows,
+  shownAs,
   stageMessage,
   startsPlaying,
   toggleMuscle,
@@ -43,6 +44,21 @@ describe('form sheet decisions', () => {
     ]);
     expect(toggleMuscle(0, 2)).toBe(2);
     expect(toggleMuscle(2, 2)).toBe(0);
+  });
+
+  it('gives a muscle the library lists twice one bar, lighting the stronger group', () => {
+    expect(muscleRows([['Core', 1], ['Hip Flexors', 0.4], ['Hip Flexors', 0.7]])).toEqual([
+      { number: 1, name: 'Core', width: 100, main: true },
+      { number: 3, name: 'Hip Flexors', width: 70, main: false },
+    ]);
+  });
+
+  it('names the version on screen when the program only gave a generic name', () => {
+    expect(shownAs('Skull Crushers', 'EZ Bar Skullcrusher')).toBe('Shown: EZ Bar Skullcrusher');
+    expect(shownAs('Reverse Lunges', 'Bodyweight Reverse Lunge')).toBe('Shown: Bodyweight Reverse Lunge');
+    expect(shownAs('DB Reverse Lunges', 'Dumbbell Reverse Lunge')).toBeNull();
+    expect(shownAs('Pull-Ups (or Band-Assisted)', 'Pull-Ups')).toBeNull();
+    expect(shownAs('Skull Crushers', undefined)).toBeNull();
   });
 
   it('explains every state that has no figure, and offers a retry only when it could help', () => {

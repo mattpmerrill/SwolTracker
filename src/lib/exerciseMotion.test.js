@@ -29,12 +29,18 @@ describe('findMotion', () => {
     ['Bulgarian Split Squat', 'bulgarian-split-squat'],
     ['Hammer Curls', 'dumbbell-hammer-curl'],
     ['Pendlay Rows', 'pendlay-row'],
+    ['Hollow Hold', 'hollow-body-hold'],
+    ['Thrusters', 'barbell-thruster'],
+    ['Assault Bike Finisher', 'assault-bike'],
   ])('%s is %s', (name, id) => {
     expect(findMotion(name)).toEqual({ id });
   });
 
   it.each([
     'Face Yoga',
+    'Burpees', // left out: no readable picture
+    'Dumbbell Snatches', // left out: no frame reads as a snatch
+    'Glute Bridge Hold', // the library only has the repeated bridge
     'Post-Workout Stretch',
     'Mobility Primer (5-10 min)',
     'Jaw Release',

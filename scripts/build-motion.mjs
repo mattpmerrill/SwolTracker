@@ -15,6 +15,7 @@ import { Skin } from '../src/components/Exercise/player/skin.js';
 import { Asset } from '../src/components/Exercise/player/asset.js';
 import { encodeMotion } from './motion/encode.mjs';
 import { OVERRIDES } from './motion/overrides.mjs';
+import { EXACT } from './motion/exact.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public/motion');
@@ -61,8 +62,63 @@ const LEAST_LIKELY = new Set(
   towel-doorframe-row towel-isometric-curls goblet-squat-prying-hold bradford-press cuban-press`.split(/\s+/),
 );
 
+// Left out because the source animation shows something else than the name says, found by looking at
+// every picture and measuring the poses. No camera or frame fixes these.
+const WRONG = new Set([
+  'single-leg-hip-thrust', 'dumbbell-single-leg-hip-thrust', // both feet stay planted
+  'bodyweight-alternating-lateral-lunge', 'dumbbell-lateral-lunge', // both knees bend: a wide squat
+  'barbell-behind-the-back-30-degree-shrug', // the bar is in front of the body
+  'neutral-grip-pull-up', // a straight bar, so no neutral grip
+  'frog-pump', // the feet do not meet
+  'calf-press', // the feet cannot be seen on the plate from any side
+  'spider-curl', // the bar passes through the pad
+  'neck-extension', // nothing to push against, face in the pad
+  'single-arm-overhead-cable-extension', // the source's skin flickers by 5 cm in the good form
+  'burpee', // the still is a tiny crouch with a detached shadow; no frame or angle tried was better
+  'single-arm-dumbbell-snatch', // no frame reads as a snatch
+  'seated-calf-raise', // the weight does not rest on the knees from any angle
+  'cross-body-hammer-curl', // the curl never crosses the body
+  'bear-crawl', // elbows folded deep and knees touching
+  'band-external-rotation', // the band cannot be seen as a band
+  'band-leg-curl', // the band anchor floats
+  'cable-bench-straight-leg-kickback', // the cable runs to the hands, not the ankle
+]);
+
+// Mistake views left out: in the source itself single vertices spike 3 to 12 cm from the skin around
+// them for a few frames (an arm half a turn from the chest). Measured on the source's own numbers.
+const SPIKY_VIEWS = {
+  'assault-bike': ['knees', 'slouch'],
+  'band-shoulder-dislocates': ['neck'],
+  'barbell-snatch': ['back'],
+  'bird-dog': ['open'],
+  'broomstick-pass-throughs': ['neck'],
+  'cable-overhead-straight-bar-extensions': ['arch'],
+  'cable-rope-overhead-tricep-extension': ['arch'],
+  'cable-standing-low-to-high-wood-chopper': ['slouch'],
+  'dumbbell-halo': ['arch', 'neck'],
+  'hang-snatch': ['back'],
+  'kettlebell-halo': ['arch', 'neck'],
+  'kettlebell-turkish-get-up': ['look'],
+  'machine-lat-pullover': ['slouch'],
+  'squat-thrusts': ['back'],
+};
+
+// Mistake views left out because the picture does not show what the label says.
+const UNSHOWN_VIEWS = {
+  'barbell-thruster': ['half'], // "Squat is too shallow", but it goes just as deep and never stands up
+  'dumbbell-thruster': ['half'],
+  'kettlebell-thruster': ['half'],
+  'jump-rope': ['stiff'], // under 3 cm from the good form
+  'pogo-hops': ['stiff'],
+  'machine-tricep-extension': ['shrug'],
+  'hollow-body-hold': ['tempo'], // "Rushing the reps" of a hold that has none
+};
+const dropped = (id, mode) => Boolean(SPIKY_VIEWS[id]?.includes(mode) || UNSHOWN_VIEWS[id]?.includes(mode));
+
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
-const catalog = json(join(SOURCE, 'data/catalog.json')).filter((entry) => inScope(entry) && !LEAST_LIKELY.has(entry.id));
+const catalog = json(join(SOURCE, 'data/catalog.json')).filter(
+  (entry) => inScope(entry) && !LEAST_LIKELY.has(entry.id) && !WRONG.has(entry.id),
+);
 
 /** A source asset: the header object and each named array as bytes. */
 function readSource(folder, name) {
@@ -90,19 +146,36 @@ const rigs = new Map();
 const rigSource = (name) => rigs.get(name) ?? rigs.set(name, readSource('rigs', name)).get(name);
 const equipmentUsed = new Set();
 
+/** The arrays that posing these forms reads; the good form is always part of a comparison. */
+function exactArrays(header, modes) {
+  if (!modes) return new Set();
+  const paths = ['good', ...modes].map((mode) => header.paths[mode]).filter(Boolean);
+  return new Set([
+    'depth',
+    ...paths.flatMap((path) => [path, `${path}Bar`, `${path}Parts`, `${path}Rigid`]),
+    ...modes.flatMap((mode) => [header.timings?.[mode], mode, `${mode}Ramp`]),
+  ]);
+}
+
+/** Rigs under an exact clip keep their skin weights exact as well. */
+const exactRigs = new Set();
+
 function packClip(id, sex) {
   const source = readSource('clips', `${id}-${sex}`);
   const { layout, rigHash: _rigHash, water: _water, ...header } = source.header;
   const joints = rigSource(header.rig).header.joints.length;
+  if (EXACT[`${id}-${sex}`]) exactRigs.add(header.rig);
   const paths = new Set(Object.values(header.paths));
   const offsets = new Set((header.offsets ?? []).flatMap((mode) => [mode, `${mode}Ramp`]));
   const moving = (header.parts ?? []).filter((part) => part.length === 4).length;
   for (const name of [header.prop, header.stationary, ...(header.pieces ?? []).map((p) => p[0]), ...(header.rigid ?? [])]) {
     if (name) equipmentUsed.add(name);
   }
+  const exact = exactArrays(header, EXACT[`${id}-${sex}`]);
   const arrays = Object.keys(layout).map((name) => {
     if (name === 'faces' || /[LR]$/.test(name)) return [name, 'u16', typed(source, name, Uint16Array)];
     const data = typed(source, name, Float32Array);
+    if (exact.has(name)) return [name, 'f32', data];
     if (paths.has(name)) return [name, 'joints', data, joints, STEPS];
     // Added to a pose, so not a rotation on its own: kept as twelve numbers per joint.
     if (offsets.has(name)) return [name, 'q16', data, 12 * joints, STEPS];
@@ -117,12 +190,14 @@ function packClip(id, sex) {
 function packRig(name) {
   const source = rigSource(name);
   const { layout: _layout, ...header } = source.header;
+  const bind = typed(source, 'bind', Float32Array);
   return encodeMotion(header, [
     ['weld', 'u16', typed(source, 'weld', Uint16Array)],
     ['indices', 'u16', typed(source, 'indices', Uint16Array)],
     ['spans', 'u8', typed(source, 'spans', Uint8Array)],
     ['bones', 'u8', typed(source, 'bones', Uint8Array)],
-    ['bind', 'q16', typed(source, 'bind', Float32Array), 4, STEPS],
+    ['bind', 'q16', bind, 4, STEPS],
+    ...(exactRigs.has(name) ? [['weights', 'f32', bind.filter((_, i) => i % 4 === 3)]] : []),
   ]);
 }
 
@@ -145,6 +220,9 @@ for (const folder of ['clips', 'rigs', 'equipment']) {
 // A full redraw starts empty, so no picture of a movement that left the library stays behind.
 if (STILLS && !ONLY?.length) rmSync(join(OUT, 'stills'), { recursive: true, force: true });
 mkdirSync(join(OUT, 'stills'), { recursive: true });
+// A redraw of a few movements must still drop the pictures of movements that left the library.
+const kept = new Set(catalog.flatMap(({ id }) => SEXES.map((sex) => `${id}-${sex}.webp`)));
+for (const name of readdirSync(join(OUT, 'stills'))) if (!kept.has(name)) rmSync(join(OUT, 'stills', name));
 
 const write = (path, bytes) => writeFileSync(join(OUT, path), bytes);
 for (const { id } of catalog) for (const sex of SEXES) write(`clips/${id}-${sex}.swm`, packClip(id, sex));
@@ -252,7 +330,12 @@ if (STILLS) await renderStills();
 const exercises = Object.fromEntries(
   catalog.map(({ id, name, muscles, mistakes }) => [
     id,
-    { name, muscles: muscles.map((m) => [m.name, m.share]), mistakes, view: views[id] },
+    {
+      name,
+      muscles: muscles.map((m) => [m.name, m.share]),
+      mistakes: mistakes.filter((mistake) => !dropped(id, mistake.id)),
+      view: views[id],
+    },
   ]),
 );
 const files = (folder) => readdirSync(join(OUT, folder)).sort().map((name) => join(folder, name));
@@ -263,6 +346,8 @@ for (const path of ['clips', 'rigs', 'equipment', 'stills'].flatMap(files)) {
   hash.update(readFileSync(join(OUT, path)));
   total += statSync(join(OUT, path)).size;
 }
+// The manifest is fetched by this value too, so a change to it alone has to move it.
+hash.update(JSON.stringify(exercises));
 const version = hash.digest('hex').slice(0, 10);
 write('manifest.json', JSON.stringify({ source: 'cihataykas/talktofit-3d-exercises', commit: COMMIT, version, exercises }));
 
