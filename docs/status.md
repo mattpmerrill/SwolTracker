@@ -2,7 +2,14 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
-**Redesign and 3D exercise figures (2026-12-26, branch feat/redesign).** Design system: ADR-009.
+**Colour, finish and Chad (2026-12-27).** From the first use of the live redesign (ADR-009, amended).
+- Finished sets, days, weeks and rising lifts are green, with the same marks in the day strip and the
+  program overview (`ui/DayMark`).
+- A workout finished in full gets confetti and a green result with the week's count. A partial one gets
+  neither, and a completion that could not be saved or queued is not cheered.
+- Chad has a mark and a colour of his own, says he is an AI coach, and opens from the header on every tab.
+
+**Redesign and 3D exercise figures (2026-12-26, merged as PR #33).** Design system: ADR-009.
 Exercise library: ADR-010.
 - **The look.** Iron, chalk and one accent (ember), Archivo, rows instead of cards, a left rail on
   desktop. `src/test/designSystem.test.js` fails on gradients, shadows, banned hues and emoji.

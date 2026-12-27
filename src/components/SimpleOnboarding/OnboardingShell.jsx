@@ -15,7 +15,7 @@ export default function OnboardingShell({ step, total, children, footer = null }
         </div>
         <div aria-hidden="true" className="mt-3 flex gap-1">
           {Array.from({ length: total }, (_, i) => (
-            <span key={i} className={`h-1 flex-1 rounded-full ${i + 1 < step ? 'bg-chalk' : i + 1 === step ? 'bg-ember' : 'bg-raise-2'}`} />
+            <span key={i} className={`h-1 flex-1 rounded-full ${i + 1 < step ? 'bg-done' : i + 1 === step ? 'bg-ember' : 'bg-raise-2'}`} />
           ))}
         </div>
       </header>

@@ -1,29 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
+import DayMark from '../ui/DayMark';
 import { BUTTON, FOCUS_RING } from '../ui/styles';
 import { DAYS_OF_WEEK } from '../../constants';
 import { buildProgramOverview, describePlanProgramAction, describeWeekRow } from '../../lib/programOverviewSheet';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-// Shape tells the states apart; color only repeats it.
-function Mark({ state }) {
-  if (state === 'rest') return <span className="w-1.5 h-1.5 rounded-full bg-ash" />;
-  return (
-    <svg viewBox="0 0 16 16" className="w-4 h-4">
-      {state === 'done' && <circle cx="8" cy="8" r="7" className="fill-chalk" />}
-      {state === 'partial' && (
-        <>
-          <circle cx="8" cy="8" r="6.25" className="fill-none stroke-chalk" strokeWidth="1.5" />
-          <path d="M1.75 8a6.25 6.25 0 0 0 12.5 0Z" className="fill-chalk" />
-        </>
-      )}
-      {state === 'unlogged' && <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" className="fill-none stroke-warn" strokeWidth="1.75" strokeLinejoin="round" />}
-      {state === 'missed' && <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" className="stroke-warn" strokeWidth="2.25" strokeLinecap="round" />}
-      {state === 'planned' && <circle cx="8" cy="8" r="6.25" className="fill-none stroke-edge" strokeWidth="1.5" />}
-    </svg>
-  );
-}
 
 // Seven entries with Today: four columns on a phone, so none is left alone on a line.
 const LEGEND = [['done', 'Done'], ['partial', 'Part done'], ['unlogged', 'Not logged'], ['missed', 'Skipped'], ['planned', 'Planned'], ['rest', 'Rest']];
@@ -52,7 +34,7 @@ function WeekRow({ week, onSelect }) {
           {week.hasProgram
             ? week.days.map((day) => (
               <span key={day.day} className="relative h-9 flex items-center justify-center">
-                <Mark state={day.state} />
+                <DayMark state={day.state} />
                 {day.isToday && <span className="absolute bottom-0 w-3.5 h-0.5 rounded-full bg-ember" />}
               </span>
             ))
@@ -276,7 +258,7 @@ export default function ProgramOverviewSheet({
         <ul aria-hidden="true" className="grid grid-cols-[repeat(4,auto)] justify-between gap-y-1 sm:flex sm:flex-wrap sm:justify-start sm:gap-x-4 px-5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))] shrink-0 border-t border-line text-xs text-ash">
           {/* "Part done" can only be drawn when the caller can tell it apart. */}
           {LEGEND.filter(([state]) => state !== 'partial' || isDayPartial).map(([state, word]) => (
-            <li key={state} className="flex items-center gap-1.5"><span className="w-4 flex justify-center"><Mark state={state} /></span>{word}</li>
+            <li key={state} className="flex items-center gap-1.5"><span className="w-4 flex justify-center"><DayMark state={state} /></span>{word}</li>
           ))}
           <li className="flex items-center gap-1.5"><span className="w-4 flex justify-center"><span className="w-3.5 h-0.5 rounded-full bg-ember" /></span>Today</li>
         </ul>

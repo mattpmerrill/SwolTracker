@@ -40,7 +40,7 @@ function LiftRow({ row, body, showThumb }) {
             <div className="flex items-center justify-end gap-2 @2xl:justify-start">
               <Sparkline row={row} />
               {change && (
-                <p className={`type-figure min-w-12 text-right text-sm whitespace-nowrap ${change.direction === 'down' ? 'text-warn' : change.direction === 'up' ? 'text-chalk' : 'text-ash'}`}>
+                <p className={`type-figure min-w-12 text-right text-sm whitespace-nowrap ${change.direction === 'down' ? 'text-warn' : change.direction === 'up' ? 'text-done font-semibold' : 'text-ash'}`}>
                   <span className="sr-only">Change </span>
                   {change.text}
                 </p>

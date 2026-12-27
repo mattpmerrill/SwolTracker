@@ -233,3 +233,13 @@ export function isLastOpenSet(exercises, isLogged, { exerciseIndex, setIndex }) 
     return true;
   });
 }
+
+/** The line under "Workout complete": what was done, and where that leaves the week. */
+export function finishSummary({ ledger, weekDone = 0, weekPlanned = 0 }) {
+  const sets = ledger.total > 0 ? `${ledger.done} ${ledger.done === 1 ? 'set' : 'sets'}` : '';
+  let week = '';
+  if (weekPlanned > 1 && weekDone >= weekPlanned) week = `all ${weekPlanned} sessions this week`;
+  else if (weekPlanned > 1 && weekDone > 0) week = `${weekDone} of ${weekPlanned} sessions this week`;
+  const line = [sets, week].filter(Boolean).join(', ');
+  return line ? `${line[0].toUpperCase()}${line.slice(1)}.` : '';
+}

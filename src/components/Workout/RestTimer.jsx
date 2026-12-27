@@ -54,7 +54,7 @@ export default function RestTimer({ restSeconds = 90, next = '', anchorRef, onDi
     <div
       data-testid="rest-timer"
       data-dock
-      className="fixed z-50 bg-raise-2"
+      className="fixed z-40 bg-raise-2"
       style={{
         bottom: 'var(--tabbar-h, calc(76px + env(safe-area-inset-bottom, 0px)))',
         height: REST_BAR_HEIGHT,

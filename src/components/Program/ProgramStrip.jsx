@@ -15,8 +15,8 @@ function Chevron({ expanded }) {
 
 /**
  * One week of the program. Shape, not just colour, tells the states apart:
- *   done      solid chalk bar        partial   chalk bar filled to the share done, amber outline
- *   missed    thin amber line        current   ember bar filled to the share done
+ *   done      solid green bar        partial   green bar filled to the share done, amber outline
+ *   missed    thin amber line        current   ember ring, green bar filled to the share done
  *   upcoming  empty track            unplanned dashed outline, no track
  */
 function Segment({ segment }) {
@@ -30,7 +30,7 @@ function Segment({ segment }) {
   if (state === 'unplanned') {
     return <span className={`relative flex-1 h-1.5 border border-dashed border-edge ${marked}`} />;
   }
-  const fill = { done: 'bg-chalk', partial: 'bg-chalk', current: 'bg-ember' }[state];
+  const fill = { done: 'bg-done', partial: 'bg-done', current: 'bg-done' }[state];
   return (
     <span className={`relative flex-1 h-1.5 rounded-sm bg-raise-2 ${state === 'partial' ? 'outline outline-1 outline-warn' : ''} ${marked}`}>
       {/* min-w-2.5: 1 of 4 sessions on a 12-week program is 6px of a 26px segment, which reads as a

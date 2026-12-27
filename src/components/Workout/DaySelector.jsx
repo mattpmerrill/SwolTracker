@@ -1,33 +1,14 @@
 import { DAYS_OF_WEEK } from '../../constants';
 import { dayState, dayStatus } from '../../utils/sessionView';
+import DayMark from '../ui/DayMark';
 import { FOCUS_RING } from '../ui/styles';
 
-/** A shape per state, so none of them rests on colour alone. */
-function Marker({ marker, selected }) {
-  if (marker === 'done') return <span className={`w-3.5 h-0.5 rounded-full ${selected ? 'bg-ground' : 'bg-chalk'}`} />;
-  if (marker === 'partial') {
-    // Half solid, half dots.
-    return (
-      <span className="w-3.5 h-0.5 flex justify-between items-center">
-        <span className={`w-2 h-0.5 ${selected ? 'bg-ground' : 'bg-chalk'}`} />
-        <span className={`w-0.5 h-0.5 ${selected ? 'bg-ground' : 'bg-chalk'}`} />
-        <span className={`w-0.5 h-0.5 ${selected ? 'bg-ground' : 'bg-chalk'}`} />
-      </span>
-    );
-  }
-  if (marker === 'unlogged') {
-    return <span className={`w-[7px] h-[7px] rotate-45 border-[1.5px] ${selected ? 'border-ground' : 'border-warn'}`} />;
-  }
-  if (marker === 'skipped') {
-    return <span className={`text-xs leading-none font-bold ${selected ? 'text-ground' : 'text-warn'}`}>×</span>;
-  }
-  return null;
-}
+const MARK = { done: 'done', partial: 'partial', unlogged: 'unlogged', skipped: 'missed' };
 
 /**
  * The seven days of the viewed week. The selected day is chalk; today is outlined (and keeps an
- * ember dot when selected), rest days are dim, and done, partial, not logged and skipped have their
- * own marks.
+ * ember dot when selected), rest days are dim, a finished day is tinted green, and done, partial, not
+ * logged and skipped have their own marks.
  */
 export default function DaySelector({
   currentDay,
@@ -75,10 +56,10 @@ export default function DaySelector({
             onClick={() => onDayChange(day)}
             aria-pressed={isSelected}
             aria-label={`${day}${label}`}
-            className={`relative h-14 flex flex-col items-center justify-center rounded-control border transition-colors ${FOCUS_RING} ${
+            className={`relative h-[62px] pb-3 flex flex-col items-center justify-center rounded-control border transition-colors ${FOCUS_RING} ${
               isSelected
                 ? 'bg-chalk border-chalk text-ground'
-                : `text-ash hover:bg-raise-2 ${isToday ? 'border-edge' : 'border-transparent'}`
+                : `text-ash hover:bg-raise-2 ${marker === 'done' ? 'bg-done/15' : ''} ${isToday ? 'border-edge' : 'border-transparent'}`
             }`}
           >
             <span className="text-xs leading-tight">{day.slice(0, 3)}</span>
@@ -88,9 +69,9 @@ export default function DaySelector({
             >
               {dayDate.getDate()}
             </span>
-            <span aria-hidden="true" className="absolute bottom-1 h-2 flex items-center justify-center">
+            <span aria-hidden="true" className="absolute bottom-1 h-3 flex items-center justify-center">
               {marker
-                ? <Marker marker={marker} selected={isSelected} />
+                ? <DayMark state={MARK[marker]} onChalk={isSelected} className="w-3 h-3" />
                 : isToday && <span className="w-1.5 h-1.5 rounded-full bg-ember" />}
             </span>
           </button>

@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { db } from '../lib/supabase';
 import { ErrorCategory, reportWriteFailure } from '../lib/errorService';
 import { describeWriteFailure } from '../lib/writeErrors';
+import { celebrateWorkout } from '../lib/celebrate';
 import { buildMissingWorkoutSetLogs, getExerciseLogKey } from '../utils/workout';
 import {
   WRITE_TYPES,
@@ -318,8 +319,14 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
 
     if (!gymId) return;
 
+    // Only once the completion is saved or queued, so a write that fails is never cheered.
+    const celebrate = () => {
+      if (!wasComplete && completionType === 'full') celebrateWorkout();
+    };
+
     if (!isBrowserOnline()) {
       persistOrQueue({ enqueue: enqueueComplete, toast });
+      celebrate();
       return;
     }
 
@@ -332,6 +339,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     if (loadQueue().length > 0) {
       enqueueComplete();
       requestFlush();
+      celebrate();
       return;
     }
 
@@ -375,6 +383,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
         return;
       }
     }
+    celebrate();
   }, [currentUser, gymId, completedWorkouts, missedWorkouts, exerciseLog, workoutProgram, failWrite, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {

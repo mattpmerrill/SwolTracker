@@ -120,6 +120,11 @@ export default function WorkoutScreen({
     ? isWorkoutComplete(currentWeek, currentDay, user.id)
     : false;
 
+  const dayKey = `${currentWeek}-${currentDay}`;
+  // The day finished by a press on this screen, so its result can animate in. A day that was already
+  // complete when it was opened just shows it.
+  const [finishedDay, setFinishedDay] = useState(null);
+
   const nextProgramWeek = actualCurrentWeek + 1;
 
   const {
@@ -142,6 +147,14 @@ export default function WorkoutScreen({
       isWorkoutMissed,
     });
   }, [user?.id, workoutProgram, actualCurrentWeek, isWorkoutComplete, isWorkoutMissed]);
+
+  const viewedWeek = useMemo(() => summarizeWeekTraining({
+    weekProgram: workoutProgram?.[currentWeek],
+    weekNumber: currentWeek,
+    userId: user?.id,
+    isWorkoutComplete,
+    isWorkoutMissed,
+  }), [workoutProgram, currentWeek, user?.id, isWorkoutComplete, isWorkoutMissed]);
 
   const showWeekEndReview = useMemo(() => {
     if (dismissedWeekEndReview === nextProgramWeek) return false;
@@ -408,8 +421,14 @@ export default function WorkoutScreen({
           isWorkoutPartial={isWorkoutPartial?.(currentWeek, currentDay, user.id)}
           isWorkoutMissed={dayMissed}
           missedReason={getMissedReason?.(currentWeek, currentDay, user.id)}
+          justFinished={finishedDay === dayKey}
+          weekDone={viewedWeek.completedDays.length}
+          weekPlanned={viewedWeek.scheduledDays.length}
           canSkip={open && completionPercentage === 0}
-          onToggleComplete={(fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing)}
+          onToggleComplete={(fillMissing) => {
+            setFinishedDay(null);
+            onToggleWorkoutComplete(currentWeek, currentDay, fillMissing);
+          }}
           onMarkMissed={onMarkMissed}
           onClearMissed={onClearMissed}
           onSkipOpenChange={setSkipAsking}
@@ -518,7 +537,11 @@ export default function WorkoutScreen({
           key={`${currentWeek}-${currentDay}-finish`}
           ledger={ledger}
           completionPercentage={completionPercentage}
-          onToggleComplete={(fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing)}
+          onToggleComplete={(fillMissing) => {
+            setFinishedDay(dayKey);
+            setSessionRest(null);
+            onToggleWorkoutComplete(currentWeek, currentDay, fillMissing);
+          }}
           onMarkMissed={onMarkMissed}
           admitTap={accordion.admitFinishTap}
         />

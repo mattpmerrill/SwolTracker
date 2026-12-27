@@ -1,14 +1,15 @@
 import { MessageSquare, Settings } from 'lucide-react';
+import ChadMark from '../Chad/ChadMark';
 import AvatarDisplay from '../Profile/AvatarDisplay';
 import BarbellMark from '../ui/BarbellMark';
 import IconButton from '../ui/IconButton';
 
-// From 1024px the same element is the left rail: mark on top, these three as labelled rows below.
+// From 1024px the same element is the left rail: mark on top, these as labelled rows below.
 const RAIL_ROW = 'lg:w-full lg:justify-start lg:gap-3 lg:px-3';
 const RAIL_LABEL = 'hidden lg:inline text-sm font-medium';
 
 /**
- * App frame: mark and wordmark, coach entry, settings, profile.
+ * App frame: mark and wordmark, Chad (the AI coach), the Coach Board, settings, profile.
  */
 export default function Header({
   user,
@@ -17,6 +18,7 @@ export default function Header({
   showCoach = false,
   coachUnread = false,
   onCoachClick,
+  onChadClick,
 }) {
   return (
     <header className="sticky top-0 z-40 safe-pad-top bg-ground lg:fixed lg:inset-y-0 lg:left-0 lg:w-56 lg:border-r lg:border-line">
@@ -25,6 +27,12 @@ export default function Header({
           <BarbellMark />
           <span className="font-stretch-expanded">SwolTracker</span>
         </h1>
+        <IconButton label="Ask Chad, your AI coach" onClick={onChadClick} className={RAIL_ROW}>
+          <span className="lg:w-6 lg:flex lg:justify-center">
+            <ChadMark className="w-6 h-6" />
+          </span>
+          <span aria-hidden="true" className={RAIL_LABEL}>Ask Chad</span>
+        </IconButton>
         {showCoach && (
           <IconButton
             label={coachUnread ? 'Open Coach Board (unread)' : 'Open Coach Board'}
@@ -37,7 +45,7 @@ export default function Header({
                 <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-ember border-2 border-ground" />
               )}
             </span>
-            <span aria-hidden="true" className={RAIL_LABEL}>Coach</span>
+            <span aria-hidden="true" className={RAIL_LABEL}>Coach Board</span>
           </IconButton>
         )}
         <IconButton label="Settings" onClick={onSettingsClick} className={RAIL_ROW}>
