@@ -108,9 +108,10 @@ Pure rules, with tests, keep the components thin:
   stays 0; a logged blank row reads "No weight" and can be unticked, filled in and ticked again. `mergeNewMaxes` lets a max recorded mid-session in without
   re-prescribing sets that are not done.
 - A set press goes through `isStrayLogTap` (`src/utils/sessionView.js`): for a moment after a log it
-  drops a second press that would hit the card the log just opened, the same set again, or another set
-  now under the finger. A press while a weight or reps editor is open saves the typed value first
-  (`SetRow`), then logs.
+  drops a second press on the same set, or on the same spot where another set now is (and, from the
+  keyboard, any press after the open card changed). "Finish workout" drops the same-spot press too, never
+  a keyboard one. A press while a weight or reps editor is open, on a set or on another editor, saves the
+  typed value first (`SetRow`); an editor closed without a new value writes nothing (`editorSave`).
 - `dayStatus` (same file) compares calendar dates on the lifter's program clock, so a day before
   `program_start_date`, today and the future are never shown as not logged.
 - `src/utils/workoutEmptyState.js` decides the body of the screen. A day missing from a saved week is a

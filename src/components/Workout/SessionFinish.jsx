@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import Button from '../ui/Button';
 import SkipDay from './SkipDay';
-import { setCountLabel } from '../../utils/sessionView';
+import { pressOf, setCountLabel } from '../../utils/sessionView';
 
 /**
  * The end of the list: finish the workout (ember once every set is logged, outlined before), the
  * partial-completion question, and the skip control once something (but not everything) is logged.
  */
-export default function SessionFinish({ ledger, completionPercentage, onToggleComplete, onMarkMissed }) {
+export default function SessionFinish({ ledger, completionPercentage, onToggleComplete, onMarkMissed, admitTap = () => true }) {
   const [confirming, setConfirming] = useState(false);
   const allLogged = ledger.total > 0 && ledger.done === ledger.total;
   const questionRef = useRef(null);
@@ -17,7 +17,8 @@ export default function SessionFinish({ ledger, completionPercentage, onToggleCo
     if (confirming) questionRef.current?.scrollIntoView({ block: 'nearest' });
   }, [confirming]);
 
-  const finish = () => {
+  const finish = (event) => {
+    if (!admitTap(pressOf(event))) return;
     if (completionPercentage > 0 && completionPercentage < 100) {
       setConfirming(true);
       return;

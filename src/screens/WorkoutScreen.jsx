@@ -520,6 +520,7 @@ export default function WorkoutScreen({
           completionPercentage={completionPercentage}
           onToggleComplete={(fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing)}
           onMarkMissed={onMarkMissed}
+          admitTap={accordion.admitFinishTap}
         />
       )}
     </>
