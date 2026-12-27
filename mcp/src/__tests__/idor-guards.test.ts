@@ -74,4 +74,13 @@ describe('IDOR guards in SQL (slice 2.5)', () => {
     expect(body).toContain('gm.user_id = auth.uid()');
     expect(body).not.toContain('reason');
   });
+
+  it('nobody can add themselves to a gym or change a role (052)', () => {
+    const sql = readMigration('052-gym-membership-writes.sql');
+    expect(sql).toContain('DROP POLICY IF EXISTS "gym_members_insert" ON public.gym_members');
+    expect(sql).toContain('REVOKE INSERT, UPDATE ON public.gym_members FROM anon, authenticated');
+    for (const name of readdirSync(join(root, 'migrations')).filter((file) => file > '052-z')) {
+      expect(readMigration(name), name).not.toMatch(/GRANT[^;]*(INSERT|UPDATE|ALL)[^;]*ON (TABLE )?(public\.)?(gym_members|buddy_requests)\b/i);
+    }
+  });
 });

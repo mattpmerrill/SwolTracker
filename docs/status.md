@@ -15,9 +15,11 @@ Exercise library: ADR-010.
   the whole profile row (e-mail, age, body weight) and some logged sets were readable.
 - **Group links and skip reasons.** Migration 051: a group link is only written by the invite functions
   (before, a signed-in user could add anyone to their group), and why a day was skipped is private.
+- **Gym membership.** Migration 052: a membership row is only written by `create_user_gym` (before, a
+  user who knew a gym's id could add themselves as its owner).
 - **People search works again.** Migration 049: it had been failing with 42804 on every search, which
   the app showed as "no one found". A failed search now says so.
-- Migrations 047 to 050 were applied to production on 2026-12-26 and checked there.
+- Migrations 047 to 052 were applied to production on 2026-12-26 and checked there.
 - PRs #27 to #32 (stdio server removed, limits, day-one workout, onboarding, first contact for agents,
   Temporal removed) were merged the same day. Older entries below that say otherwise are history.
 - **Not verified:** a real phone, iOS Safari, a screen reader, a group member's view with real data, and
@@ -524,7 +526,7 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
 - An admin panel: usage stats, LLM provider selection, prompt templates, error logs.
 - Env-gated Sentry on web and functions (inert until a DSN is set).
 
-Migrations `001` to `051` are in `migrations/`. They are applied to production by hand, and the
+Migrations `001` to `052` are in `migrations/`. They are applied to production by hand, and the
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
 migration is applied. `042` to `044` are applied (checked read-only against the live database on
 2026-11-28: the trigger `profiles_start_date_write_once` and the tables `workout_block_scores` and
