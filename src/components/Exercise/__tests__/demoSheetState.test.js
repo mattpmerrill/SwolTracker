@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { REVIEWED_MISTAKES } from '../reviewedMistakes';
 import {
   SPEEDS,
+  initialStatus,
   formChoices,
   formCue,
   muscleRows,
@@ -84,5 +85,19 @@ describe('form sheet decisions', () => {
     expect(nextFocus(0, 3, true)).toBe(2);
     expect(nextFocus(-1, 3, false)).toBe(0);
     expect(nextFocus(0, 0, false)).toBe(-1);
+  });
+});
+
+describe('before anything loads', () => {
+  const able = { DecompressionStream: class {} };
+
+  it('calls a browser that cannot unpack the clips unsupported, with no retry', () => {
+    expect(initialStatus('barbell-squat', {})).toBe('unsupported');
+    expect(stageMessage(initialStatus('barbell-squat', {})).retry).toBe(false);
+  });
+
+  it('loads elsewhere, and says when there is no movement', () => {
+    expect(initialStatus('barbell-squat', able)).toBe('loading');
+    expect(initialStatus(null, able)).toBe('missing');
   });
 });

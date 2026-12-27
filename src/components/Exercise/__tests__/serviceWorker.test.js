@@ -5,24 +5,24 @@ const source = readFileSync('public/sw.js', 'utf8');
 const ORIGIN = 'https://app.test';
 
 /** Runs public/sw.js against in-memory caches and a fake network. */
-function worker(network) {
-  const stores = new Map();
+function worker(network, stores = new Map()) {
   const listeners = {};
+  const urlOf = (request) => new URL(typeof request === 'string' ? request : request.url, ORIGIN).href;
   const open = async (name) => {
     if (!stores.has(name)) stores.set(name, new Map());
     const store = stores.get(name);
     return {
-      match: async (request) => store.get(request.url)?.clone(),
-      put: async (request, response) => void store.set(request.url, response),
+      match: async (request) => store.get(urlOf(request))?.clone(),
+      put: async (request, response) => void store.set(urlOf(request), response),
       keys: async () => [...store.keys()].map((url) => ({ url })),
-      delete: async (request) => store.delete(request.url),
+      delete: async (request) => store.delete(urlOf(request)),
     };
   };
   const caches = {
     open,
     keys: async () => [...stores.keys()],
     delete: async (name) => stores.delete(name),
-    match: async (request) => [...stores.values()].find((s) => s.has(request.url))?.get(request.url),
+    match: async (request) => [...stores.values()].find((s) => s.has(urlOf(request)))?.get(urlOf(request)).clone(),
   };
   const self = {
     location: { origin: ORIGIN },
@@ -30,18 +30,19 @@ function worker(network) {
     skipWaiting: () => {},
     addEventListener: (type, fn) => (listeners[type] = fn),
   };
-  new Function('self', 'caches', 'fetch', source)(self, caches, network);
-  const get = (path) => {
+  new Function('self', 'caches', 'fetch', source)(self, caches, (request, options) =>
+    network(typeof request === 'string' ? { url: ORIGIN + request } : request, options));
+  const get = (path, mode = 'cors') => {
     let answer;
-    listeners.fetch({ request: { method: 'GET', mode: 'cors', url: ORIGIN + path }, respondWith: (r) => (answer = r) });
+    listeners.fetch({ request: { method: 'GET', mode, url: ORIGIN + path }, respondWith: (r) => (answer = r) });
     return answer;
   };
-  const activate = async () => {
+  const lifecycle = (type) => async () => {
     let done;
-    listeners.activate({ waitUntil: (p) => (done = p) });
+    listeners[type]({ waitUntil: (p) => (done = p) });
     await done;
   };
-  return { stores, open, get, activate };
+  return { stores, open, get, install: lifecycle('install'), activate: lifecycle('activate') };
 }
 
 const file = () => new Response('bytes', { headers: { 'content-type': 'application/octet-stream' } });
@@ -78,5 +79,90 @@ describe('service worker and motion files', () => {
     for (const name of ['swol-shell-v2', 'swol-motion-v1', 'old']) await sw.open(name);
     await sw.activate();
     expect([...sw.stores.keys()]).toEqual(['swol-shell-v2', 'swol-motion-v1']);
+  });
+});
+
+// The update from the worker on main: activating used to delete its cache and leave the new one empty.
+describe('service worker update', () => {
+  const answer = (body, type) => new Response(body, { headers: { 'content-type': type } });
+  const html = (build) =>
+    `<!doctype html><link rel="icon" href="/icons/a.svg"><script type="module" src="/assets/index-${build}.js"></script><link rel="stylesheet" href="/assets/index-${build}.css">`;
+  const build = (name) => ({
+    '/index.html': () => answer(html(name), 'text/html'),
+    '/icons/a.svg': () => answer('<svg/>', 'image/svg+xml'),
+    [`/assets/index-${name}.js`]: () => answer(`js ${name}`, 'text/javascript'),
+    [`/assets/index-${name}.css`]: () => answer(`@font-face{src:url(/assets/font-${name}.woff2)}`, 'text/css'),
+    [`/assets/font-${name}.woff2`]: () => answer('font', 'font/woff2'),
+  });
+  /** A host that answers a missing file with the app page, and can go offline. */
+  function host(files) {
+    const state = { files, online: true };
+    state.fetch = async ({ url }) => {
+      if (!state.online) throw new TypeError('Failed to fetch');
+      const path = new URL(url).pathname;
+      return (state.files[path] ?? state.files['/index.html'])();
+    };
+    return state;
+  }
+  /** What main's worker leaves behind: the old build, and one chunk the lifter had opened. */
+  const oldCaches = () =>
+    new Map([['swol-shell-v1', new Map([
+      [`${ORIGIN}/index.html`, answer(html('old'), 'text/html')],
+      [`${ORIGIN}/assets/Maxes-old.js`, answer('maxes', 'text/javascript')],
+      [`${ORIGIN}/assets/broken-old.js`, answer('<!doctype html>', 'text/html')],
+    ])]]);
+
+  it('starts offline straight after the update, with the new build', async () => {
+    const net = host(build('new'));
+    const sw = worker(net.fetch, oldCaches());
+    await sw.install();
+    await sw.activate();
+    net.online = false;
+    const page = await sw.get('/workout', 'navigate');
+    expect(await page.text()).toContain('/assets/index-new.js');
+    expect(await (await sw.get('/assets/index-new.js')).text()).toBe('js new');
+    expect(await (await sw.get('/assets/font-new.woff2')).text()).toBe('font');
+    expect([...sw.stores.keys()]).toEqual(['swol-shell-v2']);
+  });
+
+  it('keeps the files the old worker had, but not a page saved under a script name', async () => {
+    const sw = worker(host(build('new')).fetch, oldCaches());
+    await sw.install();
+    await sw.activate();
+    const kept = sw.stores.get('swol-shell-v2');
+    expect(kept.has(`${ORIGIN}/assets/Maxes-old.js`)).toBe(true);
+    expect(kept.has(`${ORIGIN}/assets/broken-old.js`)).toBe(false);
+  });
+
+  it('fails the install, leaving the old worker in charge, when a needed file is missing', async () => {
+    const files = build('new');
+    delete files['/assets/index-new.js'];
+    const sw = worker(host(files).fetch, oldCaches());
+    await expect(sw.install()).rejects.toThrow();
+    expect(sw.stores.get('swol-shell-v2')?.has(`${ORIGIN}/index.html`)).toBeFalsy();
+  });
+
+  it('does not let a missing icon stop the install', async () => {
+    const files = build('new');
+    delete files['/icons/a.svg'];
+    const sw = worker(host(files).fetch);
+    await sw.install();
+    expect(sw.stores.get('swol-shell-v2').has(`${ORIGIN}/index.html`)).toBe(true);
+  });
+
+  it('serves the current page when online, not the saved one', async () => {
+    const net = host(build('new'));
+    const sw = worker(net.fetch);
+    await sw.install();
+    net.files = build('later');
+    expect(await (await sw.get('/workout', 'navigate')).text()).toContain('/assets/index-later.js');
+  });
+
+  it('does not keep the app page given for a missing script, so a later fix repairs it', async () => {
+    const net = host(build('new'));
+    const sw = worker(net.fetch);
+    await sw.get('/assets/Late-new.js');
+    net.files = { ...build('new'), '/assets/Late-new.js': () => answer('late', 'text/javascript') };
+    expect(await (await sw.get('/assets/Late-new.js')).text()).toBe('late');
   });
 });

@@ -18,7 +18,9 @@ version of the repository once.
 - **`three` (pinned)** is the one new dependency. It is only imported by the lazily loaded sheet.
 - **Matching is exact** (`src/lib/exerciseMotion.js`): a movement's own name or a hand-written alias.
   Showing the wrong movement is worse than showing none. Combined lines, walks, mobility and face
-  exercises match nothing.
+  exercises match nothing. A note such as "(each leg)" or "(per side)" is ignored only for a movement
+  that is already done one side at a time; on a two-sided one it shows the one-leg version where the
+  library has it with the same equipment, and nothing otherwise.
 - **One look.** `player/figure.js` holds materials, lights and framing for both the still pictures
   and the live viewer.
 

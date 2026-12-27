@@ -176,6 +176,8 @@ function Credits() {
       {'\u00a0'}(<a className={link} href="/motion/LICENSE-talktofit.txt" target="_blank" rel="noreferrer">MIT</a>)
       {' '}and gym3d by devteamdrew
       {'\u00a0'}(<a className={link} href="/motion/LICENSE-gym3d.txt" target="_blank" rel="noreferrer">MIT</a>).
+      {' '}Type: Archivo
+      {'\u00a0'}(<a className={link} href="/licenses/ARCHIVO-OFL.txt" target="_blank" rel="noreferrer">OFL</a>).
     </p>
   );
 }

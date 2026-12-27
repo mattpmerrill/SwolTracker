@@ -1,12 +1,13 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import WorkoutScreen from '../screens/WorkoutScreen';
 import Spinner from './ui/Spinner';
+import { lazyWithBoundary } from './lazyWithBoundary';
 
 // Workout is the cold-open screen and stays in the entry chunk; the other
 // tabs load on first visit so the first paint isn't paying for them.
-const MaxesScreen = lazy(() => import('../screens/MaxesScreen'));
-const ProgressScreen = lazy(() => import('../screens/ProgressScreen'));
-const BuddiesScreen = lazy(() => import('../screens/BuddiesScreen'));
+const MaxesScreen = lazyWithBoundary(() => import('../screens/MaxesScreen'), 'Maxes');
+const ProgressScreen = lazyWithBoundary(() => import('../screens/ProgressScreen'), 'Progress');
+const BuddiesScreen = lazyWithBoundary(() => import('../screens/BuddiesScreen'), 'Buddies');
 
 function ScreenFallback() {
   return (
