@@ -83,4 +83,10 @@ describe('IDOR guards in SQL (slice 2.5)', () => {
       expect(readMigration(name), name).not.toMatch(/GRANT[^;]*(INSERT|UPDATE|ALL)[^;]*ON (TABLE )?(public\.)?(gym_members|buddy_requests)\b/i);
     }
   });
+
+  it('an anonymous caller cannot create a gym (053)', () => {
+    const sql = readMigration('053-create-user-gym-signed-in-only.sql');
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.create_user_gym(uuid, text) FROM PUBLIC, anon');
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.create_user_gym(uuid, text) TO authenticated, service_role');
+  });
 });

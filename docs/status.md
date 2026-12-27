@@ -526,7 +526,7 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
 - An admin panel: usage stats, LLM provider selection, prompt templates, error logs.
 - Env-gated Sentry on web and functions (inert until a DSN is set).
 
-Migrations `001` to `052` are in `migrations/`. They are applied to production by hand, and the
+Migrations `001` to `053` are in `migrations/`. They are applied to production by hand, and the
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
 migration is applied. `042` to `044` are applied (checked read-only against the live database on
 2026-11-28: the trigger `profiles_start_date_write_once` and the tables `workout_block_scores` and
