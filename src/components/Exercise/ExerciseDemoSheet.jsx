@@ -11,6 +11,7 @@ import {
   formChoices,
   formCue,
   muscleRows,
+  shownAs,
   stageMessage,
   startsPlaying,
   toggleMuscle,
@@ -139,6 +140,7 @@ export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
   const ready = status === 'ready';
   const message = stageMessage(status);
   const mistake = entry?.mistakes.find((m) => m.id === mistakeId) ?? null;
+  const version = shownAs(name, entry?.name);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex lg:items-center lg:justify-center lg:bg-ground/90 lg:p-6">
@@ -209,9 +211,12 @@ export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
         </div>
 
         <div className="flex flex-col gap-4 px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] pt-4 lg:min-h-0 lg:overflow-y-auto lg:pt-16">
-          <h2 id={titleId} className="type-title text-[2rem]">
-            {name}
-          </h2>
+          <div>
+            <h2 id={titleId} className="type-title text-[2rem]">
+              {name}
+            </h2>
+            {version && <p className="mt-1 text-sm text-ash">{version}</p>}
+          </div>
           {entry && ready && (
             <>
               <div role="group" aria-label="Form to show" className="flex flex-wrap gap-2">

@@ -323,14 +323,17 @@ const MARGIN = 1.07;
  * Where the camera looks and how much it shows, for a square picture. Standing figures share one
  * scale and one floor line; low ones (lying, kneeling) are centred and drawn a little larger.
  */
-export function frameView(figure, view, frames) {
+export function frameView(figure, view, frames, forms = [undefined]) {
   const from = direction(...view);
   const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), from).normalize();
   const above = new THREE.Vector3().crossVectors(from, right);
   const points = [];
+  // A mistake can reach further than the good form (ours, ADR-010): a lean back, an arm too high.
   for (const frame of frames) {
-    figure.pose(frame);
-    figure.points(points);
+    for (const weights of forms) {
+      figure.pose(frame, weights);
+      figure.points(points);
+    }
   }
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];

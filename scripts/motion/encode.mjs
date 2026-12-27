@@ -10,6 +10,14 @@ const shuffle = (values) => {
   return out;
 };
 
+/** Floats kept bit for bit, the four bytes of each in separate runs so that they compress. */
+function shuffleFloats(values) {
+  const bytes = Buffer.from(Float32Array.from(values).buffer);
+  const out = Buffer.alloc(bytes.length);
+  for (let i = 0; i < values.length; i++) for (let b = 0; b < 4; b++) out[b * values.length + i] = bytes[4 * i + b];
+  return out;
+}
+
 /** int16 per channel (float32 max), difference between rows, channel by channel, byte shuffled. */
 function quantise(values, stride, limit = 32767) {
   const rows = values.length / stride;
@@ -75,7 +83,7 @@ function isRigid(values) {
 }
 
 /**
- * header: JSON kept as it is. arrays: [name, type, data, stride]. Types: u8, u16 (delta),
+ * header: JSON kept as it is. arrays: [name, type, data, stride]. Types: u8, u16 (delta), f32 (exact),
  * n8 (unit normals), q16 (float32, `stride` channels, optional coarser
  * `limit`), joints (3x4 rigid matrices, `stride` joints).
  */
@@ -87,6 +95,7 @@ export function encodeMotion(header, arrays) {
     let bytes;
     const entry = { name, type, offset, count: data.length };
     if (type === 'u8') bytes = Buffer.from(data);
+    else if (type === 'f32') bytes = shuffleFloats(data);
     else if (type === 'n8') // Steps of about 4 degrees: unseen on dark steel, and they compress much better.
       bytes = Buffer.from(Int8Array.from(data, (v) => Math.round((Math.round(v * 15) * 127) / 15)).buffer);
     else if (type === 'u16') {
