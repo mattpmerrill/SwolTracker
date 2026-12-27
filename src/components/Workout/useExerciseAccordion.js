@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { headerToFocus, isStrayLogTap, withoutOverride } from '../../utils/sessionView';
+import { headerToFocus, isStrayFinishTap, isStrayLogTap, withoutOverride } from '../../utils/sessionView';
 
 /** The newest value behind a stable ref, for a handler that must not run on the render it was made in. */
 export function useLatest(value) {
@@ -34,6 +34,9 @@ export function useExerciseAccordion({ resetKey, currentIndex = null }) {
     return true;
   }, []);
 
+  /** Whether this press on "Finish workout" was meant for it. */
+  const admitFinishTap = useCallback((tap) => !isStrayFinishTap(lastLogTap.current, tap), []);
+
   // After whichever render the request caused: by then the new header exists.
   useEffect(() => {
     const request = focusRequest.current;
@@ -48,5 +51,5 @@ export function useExerciseAccordion({ resetKey, currentIndex = null }) {
 
   const nodeRef = (index) => (node) => { nodes.current[index] = node; };
 
-  return { manual, toggle, finish, admitLogTap, nodeRef, nodes };
+  return { manual, toggle, finish, admitLogTap, admitFinishTap, nodeRef, nodes };
 }

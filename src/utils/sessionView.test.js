@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAYS_OF_WEEK } from '../constants';
 import {
-  buildLedger, currentExerciseIndex, dayState, dayStatus, isExerciseOpen, isLastOpenSet, headerToFocus, isStrayLogTap, LOG_TAP_HOLD_MS,
+  buildLedger, currentExerciseIndex, dayState, dayStatus, isExerciseOpen, isLastOpenSet, headerToFocus, isStrayLogTap, LOG_TAP_HOLD_MS, isStrayFinishTap, editorSave, pressOf,
   programDayName, programRow, programToday, revealScroll, setCountLabel, splitFocus, withoutOverride,
 } from './sessionView';
 
@@ -218,12 +218,24 @@ describe('isStrayLogTap', () => {
     expect(isStrayLogTap(null, tap)).toBe(false);
   });
 
-  it('drops any press just after a log that changed the open card', () => {
-    const closing = { ...last, closesCard: true };
+  const closing = { ...last, closesCard: true };
+
+  it('drops a second tap on the spot after a log that changed the open card', () => {
     for (const after of [0, 100, 200, 450, 700]) {
-      expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + after, x: 40, y: 200 })).toBe(true);
+      expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + after, x: 372, y: 488 })).toBe(true);
     }
-    expect(isStrayLogTap(closing, { ...tap, at: 1000 + LOG_TAP_HOLD_MS })).toBe(false);
+    expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + LOG_TAP_HOLD_MS, x: 360, y: 500 })).toBe(false);
+  });
+
+  it('counts a tap aimed at another set after that log, as in a superset', () => {
+    for (const after of [300, 500, 700]) {
+      expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + after, x: 360, y: 580 })).toBe(false);
+    }
+  });
+
+  it('holds the keyboard after that log, whichever set it presses', () => {
+    const enter = { setKey: 'b', at: 1300, x: null, y: null };
+    expect(isStrayLogTap({ ...closing, x: null, y: null }, enter)).toBe(true);
   });
 
   it('drops a repeat on the same set, by finger or keyboard', () => {
@@ -234,6 +246,42 @@ describe('isStrayLogTap', () => {
   it('drops a press on the same spot that now holds another set: the page moved', () => {
     expect(isStrayLogTap(last, { setKey: 'b', at: 1200, x: 372, y: 488 })).toBe(true);
     expect(isStrayLogTap(last, { setKey: 'b', at: 1200, x: null, y: null })).toBe(false);
+  });
+});
+
+describe('isStrayFinishTap', () => {
+  const last = { setKey: 'a', at: 1000, x: 360, y: 500, closesCard: true };
+
+  it('drops the second half of a double tap, and nothing aimed or later', () => {
+    expect(isStrayFinishTap(last, { at: 1200, x: 355, y: 510 })).toBe(true);
+    expect(isStrayFinishTap(last, { at: 1200, x: 195, y: 500 })).toBe(false);
+    expect(isStrayFinishTap(last, { at: 1000 + LOG_TAP_HOLD_MS, x: 360, y: 500 })).toBe(false);
+    expect(isStrayFinishTap(null, { at: 1200, x: 360, y: 500 })).toBe(false);
+  });
+
+  it('never holds back the keyboard', () => {
+    expect(isStrayFinishTap(last, pressOf({ detail: 0, timeStamp: 1100, clientX: 0, clientY: 0 }))).toBe(false);
+  });
+});
+
+describe('editorSave', () => {
+  const weight = { shown: 80, prescribed: 100 };
+
+  it.each([null, '', 'abc', '-5', '0', 80, '80'])('writes nothing for %j', (draft) => {
+    expect(editorSave({ ...weight, draft })).toBeUndefined();
+  });
+
+  it('saves a new number, and clears the override back at the prescription', () => {
+    expect(editorSave({ ...weight, draft: '85' })).toBe(85);
+    expect(editorSave({ ...weight, draft: '100' })).toBeNull();
+    expect(editorSave({ draft: '45', shown: '', prescribed: null })).toBe(45);
+  });
+
+  it('keeps reps whole', () => {
+    const reps = { shown: 8, prescribed: 8, whole: true };
+    expect(editorSave({ ...reps, draft: '6.7' })).toBe(6);
+    expect(editorSave({ ...reps, draft: '8.5' })).toBeUndefined();
+    expect(editorSave({ ...reps, draft: '0.5' })).toBeUndefined();
   });
 });
 

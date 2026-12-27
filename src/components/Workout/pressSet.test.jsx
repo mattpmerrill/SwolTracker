@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '../../test/hookHarness.js';
 import ExerciseCard from './ExerciseCard';
+import SessionFinish from './SessionFinish';
 import SetRow from './SetRow';
 import { useExerciseAccordion } from './useExerciseAccordion';
 
@@ -90,6 +91,120 @@ describe('a check pressed while a weight is being typed', () => {
     editorFocused(calls);
     target(row(() => calls.push('logged'))).props.onClick(click);
     expect(calls).toEqual(['saved', 'logged']);
+  });
+});
+
+describe('going from one open editor to another', () => {
+  // The card and its rows rendered together, with a focused field whose blur is the open input's.
+  const session = (prescribed = 100) => {
+    const logs = new Map();
+    const saved = [];
+    const props = card(0, logs, {
+      exercise: { name: 'Lift', sets: 3, reps: '8', muscleGroups: 'Legs', weight_lbs: prescribed },
+      onLogSet: (e, s, data) => logs.set(`${e}-${s}`, `${data.actualWeight}x${data.actualReps}`),
+    });
+    const view = renderHook(() => setRows(ExerciseCard(props)).map((row) => SetRow({
+      ...row.props,
+      onWeightChange: (next) => { saved.push(['weight', next]); row.props.onWeightChange(next); },
+      onRepsChange: (next) => { saved.push(['reps', next]); row.props.onRepsChange(next); },
+    })));
+    const inRow = (i, matches) => find(view.result.current[i], matches)[0];
+    const input = (i) => inRow(i, (node) => node.type === 'input');
+    const event = { stopPropagation: () => {}, preventDefault: () => {}, detail: 1, clientX: 360, clientY: 500 };
+    const openRows = () => [0, 1, 2].filter(input);
+    vi.stubGlobal('document', {
+      get activeElement() {
+        const [open] = openRows();
+        return open === undefined ? null : { closest: () => ({}), blur: () => input(open).props.onBlur() };
+      },
+    });
+    return {
+      logs,
+      saved,
+      openRows,
+      value: (i) => input(i).props.value,
+      type: (i, text) => input(i).props.onChange({ target: { value: text } }),
+      open: (i, field) => inRow(i, (node) => node.props.title?.startsWith(field === 'reps' ? 'Tap to log actual' : 'Tap to adjust')).props.onClick(event),
+      close: (i) => input(i).props.onBlur(),
+      log: (i) => inRow(i, (node) => node.props['aria-label'] === `Log set ${i + 1}`).props.onClick({ ...event, timeStamp: 5000 + i * 1000 }),
+    };
+  };
+
+  it.each([
+    ['weight', '80', 80, ['80x8', '80x8', '80x8']],
+    ['reps', '5', 5, ['100x5', '100x5', '100x5']],
+  ])('keeps the %s just typed on the next set', (field, typed, shown, written) => {
+    const s = session();
+    s.open(0, field);
+    s.type(0, typed);
+    s.open(1, field);
+    expect(s.openRows()).toEqual([1]);
+    expect(s.value(1)).toBe(shown);
+    s.close(1);
+    for (const i of [0, 1, 2]) s.log(i);
+    expect([...s.logs.values()]).toEqual(written);
+  });
+
+  it('keeps it going back to an earlier set, and from weight to another set\'s reps', () => {
+    const s = session();
+    s.open(1, 'weight');
+    s.type(1, '80');
+    s.open(0, 'weight');
+    expect(s.value(0)).toBe(100);
+    s.open(1, 'reps');
+    s.type(1, '5');
+    s.open(2, 'weight');
+    expect(s.value(2)).toBe(80);
+    s.close(2);
+    for (const i of [0, 1, 2]) s.log(i);
+    expect([...s.logs.values()]).toEqual(['100x8', '80x5', '80x5']);
+  });
+
+  it.each(['', 'abc', '0'])('saves nothing for a typed %j', (typed) => {
+    const s = session();
+    s.open(0, 'weight');
+    s.type(0, typed);
+    s.open(1, 'weight');
+    expect(s.saved).toEqual([]);
+    expect(s.value(1)).toBe(100);
+  });
+
+  it('writes no override for an editor closed unchanged', () => {
+    const s = session();
+    for (const field of ['weight', 'reps']) {
+      s.open(0, field);
+      s.open(1, field);
+      s.close(1);
+    }
+    expect(s.saved).toEqual([]);
+  });
+});
+
+describe('"Finish workout" moving under a double tap', () => {
+  const setup = () => {
+    const finished = [];
+    const view = renderHook(() => {
+      const { admitLogTap, admitFinishTap } = useExerciseAccordion({ resetKey: 'day' });
+      const tree = SessionFinish({
+        ledger: { done: 1, total: 1 }, completionPercentage: 100, admitTap: admitFinishTap, onToggleComplete: () => finished.push(true),
+      });
+      return { admitLogTap, button: find(tree, (node) => node.props.children === 'Finish workout')[0] };
+    });
+    view.result.current.admitLogTap({ setKey: 'a', index: 0, at: 1000, x: 360, y: 500, keyboard: false, closesCard: true });
+    const click = (timeStamp, clientX, detail = 1) => view.result.current.button.props.onClick({ detail, timeStamp, clientX, clientY: 500 });
+    return { finished, click };
+  };
+
+  it('ignores the second tap on the spot', () => {
+    const { finished, click } = setup();
+    for (const after of [100, 200, 450, 700]) click(1000 + after, 350);
+    expect(finished).toEqual([]);
+  });
+
+  it.each([['aimed elsewhere', 1300, 195, 1], ['later', 1900, 360, 1], ['from the keyboard', 1100, 0, 0]])('takes a press %s', (_, at, x, detail) => {
+    const { finished, click } = setup();
+    click(at, x, detail);
+    expect(finished).toEqual([true]);
   });
 });
 

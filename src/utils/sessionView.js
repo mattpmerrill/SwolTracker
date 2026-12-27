@@ -144,18 +144,46 @@ export function dayStatus({
 export const LOG_TAP_HOLD_MS = 800;
 const SAME_SPOT_PX = 40;
 
+/** Where and when a click happened. A keyboard click (detail 0) has no place on screen. */
+export function pressOf({ detail, timeStamp, clientX, clientY }) {
+  const keyboard = detail === 0;
+  return { at: timeStamp, keyboard, x: keyboard ? null : clientX, y: keyboard ? null : clientY };
+}
+
 /**
  * True for the second half of a double tap, which must never write a set. For a moment after a log tap
- * (`last`) a press is stray when that log changed the open card, when it is on the same set again, or
- * when it lands on the same spot but another set: the page moved under the finger. A keyboard press has
- * no spot (`x` is null). A card opened by hand is not a log tap, so it holds nothing back.
+ * (`last`) a press is stray when it is on the same set again, or when it lands on the same spot but
+ * another set: the page moved under the finger. A press aimed elsewhere counts. A keyboard press has no
+ * spot (`x` is null), so after a log that changed the open card it waits the moment out. A card opened by
+ * hand is not a log tap, so it holds nothing back.
  */
 export function isStrayLogTap(last, tap) {
   if (!last) return false;
   const since = tap.at - last.at;
   if (!(since >= 0 && since < LOG_TAP_HOLD_MS)) return false;
-  if (last.closesCard || tap.setKey === last.setKey) return true;
-  return tap.x != null && last.x != null && Math.hypot(tap.x - last.x, tap.y - last.y) <= SAME_SPOT_PX;
+  if (tap.setKey === last.setKey) return true;
+  if (tap.x == null) return last.closesCard;
+  return last.x != null && Math.hypot(tap.x - last.x, tap.y - last.y) <= SAME_SPOT_PX;
+}
+
+/**
+ * The same for "Finish workout", which moves up under the finger when the last card closes. The keyboard
+ * cannot double tap onto it (focus has to be moved there first), so it is never held back.
+ */
+export function isStrayFinishTap(last, tap) {
+  return tap.x != null && isStrayLogTap(last, tap);
+}
+
+/**
+ * What closing a weight or reps editor saves: undefined to write nothing (empty, invalid, or the value
+ * already on the row), null to go back to the prescription, else the number. `draft` is null until the
+ * lifter types or steps.
+ */
+export function editorSave({ draft, shown, prescribed, whole = false }) {
+  const typed = Number(draft);
+  const value = whole ? Math.trunc(typed) : typed;
+  if (!Number.isFinite(value) || value <= 0 || value === Number(shown)) return undefined;
+  return value === prescribed ? null : value;
 }
 
 /**

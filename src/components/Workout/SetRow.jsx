@@ -4,6 +4,7 @@ import { Check, Minus, Plus, X } from 'lucide-react';
 import { isRepsAdjusted, parseRepsDraft, toActualRepsValue } from '../../utils/workout';
 import { bodyweightRowHint } from '../../utils/bodyweight';
 import { showsPercent } from '../../utils/exerciseView';
+import { editorSave, pressOf } from '../../utils/sessionView';
 import IconButton from '../ui/IconButton';
 import { FOCUS_RING } from '../ui/styles';
 
@@ -18,6 +19,12 @@ const INPUT = `h-11 bg-ground border border-edge rounded-control px-1 type-figur
 function focusedEditorField() {
   const focused = globalThis.document?.activeElement;
   return focused?.closest?.('[data-set-editor]') ? focused : null;
+}
+
+/** Saves what is being typed and renders it, so whatever this press does next reads the new values. */
+function commitOpenEditor() {
+  const field = focusedEditorField();
+  if (field) flushSync(() => field.blur());
 }
 
 // Without this a press on a row blurs the open editor first: it closes, the rows move up, and the press
@@ -85,8 +92,10 @@ export default function SetRow({
     : '';
 
   const [editingField, setEditingField] = useState(null); // 'weight' | 'reps' | null
-  const [draft, setDraft] = useState(displayedWeight ?? '');
-  const [repsDraft, setRepsDraft] = useState(parseRepsDraft(reps, repsOverride));
+  // Null until typed or stepped: the field shows the row's value as it is now, never an older copy.
+  const [draft, setDraft] = useState(null);
+  const shownValue = editingField === 'reps' ? parseRepsDraft(reps, repsOverride) : (displayedWeight ?? '');
+  const value = draft ?? shownValue;
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -101,46 +110,25 @@ export default function SetRow({
     if (editingField && (isLogged || isWorkoutComplete)) setEditingField(null);
   }, [isLogged, isWorkoutComplete, editingField]);
 
-  function openWeightEditor(e) {
+  function openEditor(field, onChange, e) {
     e.stopPropagation();
-    if (isDisabled || isLogged || !onWeightChange) return;
-    setDraft(displayedWeight ?? '');
-    setEditingField('weight');
+    if (isDisabled || isLogged || !onChange) return;
+    commitOpenEditor();
+    setDraft(null);
+    setEditingField(field);
   }
-
-  function openRepsEditor(e) {
-    e.stopPropagation();
-    if (isDisabled || isLogged || !onRepsChange) return;
-    setRepsDraft(parseRepsDraft(reps, repsOverride));
-    setEditingField('reps');
-  }
+  const openWeightEditor = (e) => openEditor('weight', onWeightChange, e);
+  const openRepsEditor = (e) => openEditor('reps', onRepsChange, e);
 
   function commitWeightDraft() {
-    const parsed = Number(draft);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setEditingField(null);
-      return;
-    }
-    if (hasPrescribedWeight && parsed === prescribedWeight) {
-      onWeightChange?.(null);
-    } else {
-      onWeightChange?.(parsed);
-    }
+    const next = editorSave({ draft, shown: shownValue, prescribed: prescribedWeight });
+    if (next !== undefined) onWeightChange?.(next);
     setEditingField(null);
   }
 
   function commitRepsDraft() {
-    const parsed = Number(repsDraft);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setEditingField(null);
-      return;
-    }
-    const next = Math.trunc(parsed);
-    if (prescribedRepsNumeric != null && next === prescribedRepsNumeric) {
-      onRepsChange?.(null);
-    } else {
-      onRepsChange?.(next);
-    }
+    const next = editorSave({ draft, shown: shownValue, prescribed: prescribedRepsNumeric, whole: true });
+    if (next !== undefined) onRepsChange?.(next);
     setEditingField(null);
   }
 
@@ -152,7 +140,7 @@ export default function SetRow({
 
   function bumpWeight(delta, e) {
     e.stopPropagation();
-    const next = Math.max(0, Number(draft || 0) + delta);
+    const next = Math.max(0, Number(value || 0) + delta);
     setDraft(next);
     if (hasPrescribedWeight && next === prescribedWeight) {
       onWeightChange?.(null);
@@ -163,8 +151,8 @@ export default function SetRow({
 
   function bumpReps(delta, e) {
     e.stopPropagation();
-    const next = Math.max(0, Number(repsDraft || 0) + delta);
-    setRepsDraft(next);
+    const next = Math.max(0, Number(value || 0) + delta);
+    setDraft(next);
     if (prescribedRepsNumeric != null && next === prescribedRepsNumeric) {
       onRepsChange?.(null);
     } else if (next <= 0) {
@@ -190,11 +178,8 @@ export default function SetRow({
 
   // Save what is being typed, then log: the pressed set takes the new weight if it cascades to it.
   function pressLog(e) {
-    const field = focusedEditorField();
-    if (field) flushSync(() => field.blur());
-    // A keyboard click (detail 0) has no place on screen.
-    const keyboard = e.detail === 0;
-    onLogSet({ at: e.timeStamp, keyboard, x: keyboard ? null : e.clientX, y: keyboard ? null : e.clientY });
+    commitOpenEditor();
+    onLogSet(pressOf(e));
   }
 
   const rowClickable = !isDisabled && !editingField;
@@ -210,7 +195,6 @@ export default function SetRow({
 
   if (editingField) {
     const isWeight = editingField === 'weight';
-    const value = isWeight ? draft : repsDraft;
     const step = isWeight ? STEP_LBS : STEP_REPS;
     const stepUnit = isWeight ? 'lbs' : 'rep';
     const bump = isWeight ? bumpWeight : bumpReps;
@@ -235,7 +219,7 @@ export default function SetRow({
             inputMode="numeric"
             aria-label={isWeight ? `Weight in lbs, set ${setIndex + 1}` : `Reps, set ${setIndex + 1}`}
             value={value}
-            onChange={(e) => (isWeight ? setDraft(e.target.value) : setRepsDraft(e.target.value))}
+            onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); commit(); }
               if (e.key === 'Escape') { e.preventDefault(); cancelEdit(e); }
