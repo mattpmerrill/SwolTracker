@@ -12,8 +12,14 @@ export const toggleSpeed = (speed) => (speed === SPEEDS.full ? SPEEDS.half : SPE
  */
 export function shownAs(name, libraryName) {
   if (!libraryName) return null;
-  const bare = String(name ?? '').replace(/\([^)]*\)/g, ' ');
+  const bare = String(name ?? '').replace(/\([^()]*\)/g, ' ');
   return motionKey(bare) === motionKey(libraryName) ? null : `Shown: ${libraryName}`;
+}
+
+/** What the sheet starts as. A browser that cannot unpack the clips will not on a retry either. */
+export function initialStatus(id, scope) {
+  if (!id) return 'missing';
+  return 'DecompressionStream' in scope ? 'loading' : 'unsupported';
 }
 
 /** With reduced motion the figure waits to be played. */

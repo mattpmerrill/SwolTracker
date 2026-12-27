@@ -5,16 +5,85 @@ const MOTION_MAX = 150;
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
-  event.waitUntil(caches.open(CACHE));
+  event.waitUntil(precacheShell());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
+    for (const key of keys.filter((name) => name.startsWith('swol-shell-') && name !== CACHE)) {
+      await carryOver(key);
+    }
     await Promise.all(keys.filter((key) => key !== CACHE && key !== MOTION_CACHE).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
+
+// Built files have a hash in their name and never change, and a server may add `Vary: Origin` that
+// would hide a copy stored by the worker from the page's own request.
+const ASSETS = '/assets/';
+const matchOptions = (path) => (path.startsWith(ASSETS) ? { ignoreVary: true } : undefined);
+
+// A missing file answers index.html with status 200. That must never be kept under the file's name.
+function keepable(response) {
+  const type = response.headers.get('content-type') || '';
+  return response.status === 200 && !type.includes('text/html');
+}
+
+async function fetchWithin(path, options = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 20000);
+  try {
+    const response = await fetch(path, { ...options, signal: abort.signal });
+    // The body is read inside the time limit too.
+    return new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Saves the current app page and the files it needs to start, so an offline start works straight
+// after an update. If the page or a built file cannot be fetched the install fails, and the old
+// worker and its cache stay in charge.
+async function precacheShell() {
+  const cache = await caches.open(CACHE);
+  const page = await fetchWithin('/index.html', { cache: 'no-cache' });
+  if (page.status !== 200 || !(page.headers.get('content-type') || '').includes('text/html')) {
+    throw new Error('No app page to save');
+  }
+  const save = async (path) => {
+    const response = await fetchWithin(path);
+    if (!keepable(response)) throw new Error(`Could not save ${path}`);
+    await cache.put(path, response.clone());
+    // The style sheet is what names the font.
+    if (!path.endsWith('.css')) return;
+    const css = await response.text();
+    await Promise.all([...css.matchAll(/url\(["']?(\/assets\/[^"')]+)/g)].map((match) => save(match[1])));
+  };
+  const html = await page.clone().text();
+  const named = [...html.matchAll(/(?:src|href)="(\/(?!\/)[^"]+)"/g)].map((match) => match[1]);
+  await Promise.all(named.map((path) =>
+    // Icons and the manifest are welcome but the app starts without them.
+    path.startsWith(ASSETS) ? save(path) : save(path).catch(() => {})));
+  // Last, so a page is never saved ahead of its files.
+  await cache.put('/index.html', page);
+}
+
+// The old worker also held the screens this device had opened. Keep those built files.
+async function carryOver(name) {
+  try {
+    const from = await caches.open(name);
+    const into = await caches.open(CACHE);
+    for (const request of await from.keys()) {
+      const path = new URL(request.url).pathname;
+      if (!path.startsWith(ASSETS) || (await into.match(request, matchOptions(path)))) continue;
+      const response = await from.match(request);
+      if (response && keepable(response)) await into.put(request, response);
+    }
+  } catch {
+    // Saving space matters less than letting the new worker take over.
+  }
+}
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -39,8 +108,10 @@ self.addEventListener('fetch', (event) => {
 async function networkFirst(request) {
   try {
     const fresh = await fetch(request);
-    const cache = await caches.open(CACHE);
-    cache.put(request, fresh.clone());
+    if (fresh.ok) {
+      const cache = await caches.open(CACHE);
+      cache.put(request, fresh.clone());
+    }
     return fresh;
   } catch {
     const cached = await caches.match(request);
@@ -49,22 +120,26 @@ async function networkFirst(request) {
 }
 
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
+  const cached = await caches.match(request, matchOptions(new URL(request.url).pathname));
   if (cached) return cached;
   const fresh = await fetch(request);
-  const cache = await caches.open(CACHE);
-  cache.put(request, fresh.clone());
+  if (keepable(fresh)) {
+    try {
+      const cache = await caches.open(CACHE);
+      await cache.put(request, fresh.clone());
+    } catch {
+      // A full or unavailable cache must not stop the file from being used.
+    }
+  }
   return fresh;
 }
 
-// A missing motion file answers index.html with status 200. That must never be kept.
 async function motionFirst(request) {
   const cache = await caches.open(MOTION_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
   const fresh = await fetch(request);
-  const type = fresh.headers.get('content-type') || '';
-  if (fresh.status === 200 && !type.includes('text/html')) {
+  if (keepable(fresh)) {
     try {
       await cache.put(request, fresh.clone());
       // Keys come back oldest first.

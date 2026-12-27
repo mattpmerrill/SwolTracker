@@ -10,6 +10,7 @@ import {
   SPEEDS,
   formChoices,
   formCue,
+  initialStatus,
   muscleRows,
   offeredMistakes,
   shownAs,
@@ -26,13 +27,13 @@ import { useDialog } from './useDialog';
 // Rigs and equipment are shared by many movements, so they are kept between openings.
 const library = new Library(MOTION_BASE, MOTION_VERSION);
 
-/** The form demo for one exercise. Load with lazy(): this is where three.js comes in. */
+/** The form demo for one exercise. Load through LazyExerciseDemoSheet: this is where three.js comes in. */
 export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
   const titleId = useId();
   const dialogRef = useDialog(onClose);
   const id = findMotion(name)?.id ?? null;
   const [reducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const [status, setStatus] = useState(id ? 'loading' : 'missing');
+  const [status, setStatus] = useState(() => initialStatus(id, window));
   const [entry, setEntry] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [playing, setPlaying] = useState(() => startsPlaying(reducedMotion));
@@ -78,6 +79,7 @@ export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
 
     let viewer = null;
     try {
+      if (initialStatus(id, window) === 'unsupported') throw new Error('No DecompressionStream');
       viewer = createViewer(canvas, {
         reducedMotion,
         onFrame: (fraction) => {

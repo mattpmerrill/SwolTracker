@@ -1,12 +1,13 @@
-import { lazy, Suspense, useId, useRef, useState } from 'react';
+import { Suspense, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { DaySelector } from '../Workout';
 import IconButton from '../ui/IconButton';
 import { FOCUS_RING } from '../ui/styles';
 import { programRow } from '../../utils/sessionView';
+import { lazyWithBoundary } from '../lazyWithBoundary';
 
 // Opened from a link inside the strip, so it ships as its own chunk and costs nothing until used.
-const ProgramOverviewSheet = lazy(() => import('./ProgramOverviewSheet'));
+const ProgramOverviewSheet = lazyWithBoundary(() => import('./ProgramOverviewSheet'), 'Whole program');
 
 function Chevron({ expanded }) {
   return <ChevronDown aria-hidden="true" className={`w-5 h-5 shrink-0 text-ash motion-safe:transition-transform ${expanded ? 'rotate-180' : ''}`} />;

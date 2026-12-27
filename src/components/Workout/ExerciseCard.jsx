@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Loader2, Check, ChevronDown, Play } from 'lucide-react';
 import SetRow from './SetRow';
 import ClampedNote from './ClampedNote';
@@ -14,7 +14,7 @@ import Button from '../ui/Button';
 import IconButton from '../ui/IconButton';
 import { FOCUS_RING } from '../ui/styles';
 
-const ExerciseDemoSheet = lazy(() => import('../Exercise/ExerciseDemoSheet'));
+import ExerciseDemoSheet from '../Exercise/LazyExerciseDemoSheet';
 
 /**
  * One exercise in the session's accordion. Closed it is a ledger row; open it is the stage (name,
@@ -318,9 +318,7 @@ export default function ExerciseCard({
       </div>
 
       {showForm && (
-        <Suspense fallback={null}>
-          <ExerciseDemoSheet name={exercise.name} body={body} onClose={() => setShowForm(false)} />
-        </Suspense>
+        <ExerciseDemoSheet name={exercise.name} body={body} onClose={() => setShowForm(false)} />
       )}
     </div>
   );

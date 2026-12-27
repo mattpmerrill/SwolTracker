@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MOTION_ALIASES, figureBody, findMotion, motionKey } from './exerciseMotion';
+import { MOTION_ALIASES, ONE_SIDED, figureBody, findMotion, motionKey } from './exerciseMotion';
 import { MOTION_IDS, MOTION_VERSION } from './exerciseMotionIndex';
 
 const manifest = JSON.parse(readFileSync('public/motion/manifest.json', 'utf8'));
@@ -81,11 +81,65 @@ describe('findMotion', () => {
   });
 });
 
+describe('a note about sides', () => {
+  it.each([
+    'Romanian Deadlift (each leg)',
+    'Barbell Back Squat (per side)',
+    'Leg Press (each leg)',
+    'Standing Calf Raise (per leg)',
+    'Hammer Curls (each arm)',
+    'Glute Bridge (each arm)',
+  ])('%s shows no two-sided figure', (name) => {
+    expect(findMotion(name)).toBeNull();
+  });
+
+  it.each([
+    ['Glute Bridge (each leg)', 'single-leg-glute-bridge'],
+    ['Glute Bridges (per side)', 'single-leg-glute-bridge'],
+    ['Single Leg Glute Bridge (each leg)', 'single-leg-glute-bridge'],
+    ['Reverse Lunge (each leg)', 'bodyweight-reverse-lunge'],
+    ['Bulgarian Split Squat (per leg)', 'bulgarian-split-squat'],
+    ['Dumbbell Row (each arm)', 'dumbbell-single-arm-row'],
+    ['Side Plank (each side)', 'elbow-side-plank'],
+    ['Russian Twist (per side)', 'bodyweight-russian-twist'],
+  ])('%s is %s', (name, id) => {
+    expect(findMotion(name)).toEqual({ id });
+  });
+
+  it('keeps the other harmless notes', () => {
+    expect(findMotion('Romanian Deadlift (heavy)')).toEqual({ id: 'barbell-romanian-deadlift' });
+    expect(findMotion('Plank (3 x 45 sec)')).toEqual({ id: 'front-plank-on-elbows' });
+    expect(findMotion('Rowing Intervals (500 m  x 4)')).toEqual({ id: 'rowing-intervals' });
+  });
+});
+
+// Names come from agents and are drawn for every group member, so none may stall the page.
+describe('hostile names', () => {
+  it.each([
+    ['repeated sets in a note', `Row (5${' x5'.repeat(30)} kg)`],
+    ['more repeated sets', `Row (5${' x5'.repeat(1600)} kg)`],
+    ['digits and units', `Row (${'5 m '.repeat(500)}!)`],
+    ['spaced dashes', `Row (1${' - 1'.repeat(1200)} ?)`],
+    ['unclosed brackets', '('.repeat(5000)],
+    ['nested brackets', `Row ${'('.repeat(2500)}${')'.repeat(2500)}`],
+    ['many notes', `Row ${'(heavy) '.repeat(600)}`],
+    ['plurals', `${'sses'.repeat(1250)}!`],
+    ['apostrophes and marks', `${"'-".repeat(2500)}`],
+    ['one long word', 'a'.repeat(5000)],
+  ])('%s is answered at once', (_label, name) => {
+    findMotion('squat'); // build the table first
+    const start = performance.now();
+    findMotion(name);
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+});
+
 describe('the built library', () => {
   it('has a manifest entry for every id in the index and alias table', () => {
     expect(manifest.version).toBe(MOTION_VERSION);
     expect([...MOTION_IDS].sort()).toEqual(Object.keys(manifest.exercises).sort());
     for (const id of Object.keys(MOTION_ALIASES)) expect(manifest.exercises[id], id).toBeDefined();
+    for (const id of ONE_SIDED) expect(manifest.exercises[id], id).toBeDefined();
   });
 
   it('has the clip and the still of every movement for both bodies', () => {

@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
+import { lazyWithBoundary } from '../lazyWithBoundary';
 
 // The builder, its screens and the generation engine are one chunk fetched the first time it opens.
 // Nothing here imports them statically: the app's first load pays for none of it.
-const ProgramBuilder = lazy(() => import('./ProgramBuilder'));
+const ProgramBuilder = lazyWithBoundary(() => import('./ProgramBuilder'), 'Program builder');
 
 /**
  * Mounts the next-program builder while `entry` is set. `entry` says what opened it (the first week

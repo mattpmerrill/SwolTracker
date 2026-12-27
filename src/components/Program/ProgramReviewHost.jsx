@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
+import { lazyWithBoundary } from '../lazyWithBoundary';
 
 // Opened from three places (the wrap-up card, the "Program complete" state, the overview), none of
 // which should pay for it: the sheet, its model and its data hook are one chunk fetched on first open.
-const ProgramReviewSheet = lazy(() => import('./ProgramReviewSheet'));
+const ProgramReviewSheet = lazyWithBoundary(() => import('./ProgramReviewSheet'), 'Program review');
 
 /**
  * Mounts the review sheet for `cycleId`. The cycle is looked up on every render, so the sheet sees

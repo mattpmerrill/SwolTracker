@@ -1,17 +1,18 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { supabase, db } from '../lib/supabase';
 import ProgramBuilderHost from './Program/ProgramBuilderHost';
 import Spinner from './ui/Spinner';
+import { lazyWithBoundary } from './lazyWithBoundary';
 
 // Modals render null while closed, so mount-on-open + lazy keeps them out of
 // the entry chunk without changing close behavior. Each loads once, on demand.
-const AgentChatPanel = lazy(() => import('./AgentChat/AgentChatPanel'));
-const ChadPanel = lazy(() => import('./Chad/ChadPanel'));
-const SettingsModal = lazy(() => import('./Modals/SettingsModal'));
-const EquipmentModal = lazy(() => import('./Modals/EquipmentModal'));
-const AddLiftModal = lazy(() => import('./Maxes/AddLiftModal'));
-const ProfileArea = lazy(() => import('./Profile/ProfileArea'));
-const AdminArea = lazy(() => import('./admin/AdminArea'));
+const AgentChatPanel = lazyWithBoundary(() => import('./AgentChat/AgentChatPanel'), 'Coach Board');
+const ChadPanel = lazyWithBoundary(() => import('./Chad/ChadPanel'), 'Chad');
+const SettingsModal = lazyWithBoundary(() => import('./Modals/SettingsModal'), 'Settings');
+const EquipmentModal = lazyWithBoundary(() => import('./Modals/EquipmentModal'), 'Add equipment');
+const AddLiftModal = lazyWithBoundary(() => import('./Maxes/AddLiftModal'), 'Add a lift');
+const ProfileArea = lazyWithBoundary(() => import('./Profile/ProfileArea'), 'Profile');
+const AdminArea = lazyWithBoundary(() => import('./admin/AdminArea'), 'Admin');
 
 function OverlayFallback() {
   return (
