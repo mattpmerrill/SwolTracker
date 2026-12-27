@@ -13,6 +13,10 @@
 --   Apply after the web release that stops asking for ai_notes. anon had rights here that no policy let
 --   it use; they go too.
 --
+-- Run it in one transaction: between the REVOKE and the GRANT no program can be read. Before rolling the
+-- web app back to a release from before this one, GRANT SELECT ON the table to authenticated again,
+-- which also makes the notes readable again.
+--
 -- Idempotent: REVOKE and GRANT.
 
 REVOKE ALL ON public.workout_programs FROM anon;

@@ -91,11 +91,23 @@ describe('IDOR guards in SQL (slice 2.5)', () => {
   });
 
   it("a program's private notes are not readable from the browser (054)", () => {
+    const reopensNotes = (sql: string) => sql.replace(/^--.*$/gm, '').split(';').some((statement) => {
+      const grant = statement.match(/GRANT\s+(.*?)\s+ON\s+(.*?)\s+TO\b/is);
+      if (!grant || !/SELECT|ALL/i.test(grant[1]) || !/\bworkout_programs\b|ALL TABLES/i.test(grant[2])) return false;
+      return !grant[1].includes('(') || /ai_notes/i.test(grant[1]);
+    });
     const sql = readMigration('054-private-program-notes.sql').replace(/^--.*$/gm, '');
     expect(sql).toContain('REVOKE SELECT ON public.workout_programs FROM authenticated');
     expect(sql.match(/GRANT SELECT \(([^)]*)\)/)?.[1]).not.toContain('ai_notes');
     for (const name of readdirSync(join(root, 'migrations')).filter((file) => file > '054-z')) {
-      expect(readMigration(name), name).not.toMatch(/GRANT[^;(]*(SELECT|ALL)[^;(]*ON (TABLE )?(public\.)?workout_programs\b/i);
+      expect(reopensNotes(readMigration(name)), name).toBe(false);
     }
+    for (const grant of [
+      'GRANT SELECT ON public.workout_programs TO authenticated;',
+      'GRANT ALL ON TABLE workout_programs TO authenticated;',
+      'GRANT SELECT (id, ai_notes) ON public.workout_programs TO authenticated;',
+      'GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;',
+    ]) expect(reopensNotes(grant), grant).toBe(true);
+    expect(reopensNotes('GRANT SELECT (id, created_at) ON public.workout_programs TO authenticated;')).toBe(false);
   });
 });
