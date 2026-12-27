@@ -13,6 +13,8 @@ Exercise library: ADR-010.
   watched (`reviewedMistakes.js`); Burpees has no figure because its still was unreadable.
 - **Groups see less.** Migration 050: a buddy sees a name, a picture and whether you trained. Before it,
   the whole profile row (e-mail, age, body weight) and some logged sets were readable.
+- **Group links and skip reasons.** Migration 051: a group link is only written by the invite functions
+  (before, a signed-in user could add anyone to their group), and why a day was skipped is private.
 - **People search works again.** Migration 049: it had been failing with 42804 on every search, which
   the app showed as "no one found". A failed search now says so.
 - Migrations 047 to 050 were applied to production on 2026-12-26 and checked there.
@@ -522,7 +524,7 @@ was written on the branch `docs/readme-and-agents` and changes no app code.
 - An admin panel: usage stats, LLM provider selection, prompt templates, error logs.
 - Env-gated Sentry on web and functions (inert until a DSN is set).
 
-Migrations `001` to `050` are in `migrations/`. They are applied to production by hand, and the
+Migrations `001` to `051` are in `migrations/`. They are applied to production by hand, and the
 Supabase CLI history is incomplete, so check the live database rather than assuming a given
 migration is applied. `042` to `044` are applied (checked read-only against the live database on
 2026-11-28: the trigger `profiles_start_date_write_once` and the tables `workout_block_scores` and

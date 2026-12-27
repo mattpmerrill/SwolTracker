@@ -56,21 +56,6 @@ export function createSocialRepo(supabase) {
     return data || []
   }
 
-  const sendBuddyRequest = async (senderId, receiverId) => {
-    if (!supabase) return null
-    const { data, error } = await supabase
-      .from('buddy_requests')
-      .insert({ leader_id: senderId, member_id: receiverId })
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Error sending buddy request:', error)
-      return null
-    }
-    return data
-  }
-
   const sendMemberInvite = async (inviterId, targetId) => {
     if (!supabase) return { success: false, error: 'Not configured' }
     const { data, error } = await supabase
@@ -79,18 +64,6 @@ export function createSocialRepo(supabase) {
     if (error) {
       console.error('Error sending member invite:', error)
       return { success: false, error: error.message }
-    }
-    return data
-  }
-
-  const acceptBuddyRequest = async (requestId, userId) => {
-    if (!supabase) return false
-    const { data, error } = await supabase
-      .rpc('accept_buddy_request', { request_id: requestId, user_id: userId })
-
-    if (error) {
-      console.error('Error accepting buddy request:', error)
-      return false
     }
     return data
   }
@@ -221,8 +194,8 @@ export function createSocialRepo(supabase) {
   return {
     // Buddies
     getBuddies, getReceivedRequests, getSentRequests,
-    searchUsers, sendBuddyRequest, sendMemberInvite,
-    acceptBuddyRequest, declineBuddyRequest, removeBuddy,
+    searchUsers, sendMemberInvite,
+    declineBuddyRequest, removeBuddy,
     // Groups
     getGroupRole, getGroupMembers, getLeaderGymId,
     acceptGroupInvite, leaveWorkoutGroup, removeGroupMember,

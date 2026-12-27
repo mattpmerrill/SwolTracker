@@ -62,4 +62,16 @@ describe('IDOR guards in SQL (slice 2.5)', () => {
       expect(readMigration(name), name).not.toMatch(/CREATE POLICY[^;]*ON (public\.)?profiles[^;]*(buddy_requests|gym_members)/i);
     }
   });
+
+  it('group links go through the invite functions, and a skip reason is not shared (051)', () => {
+    const sql = readMigration('051-group-links-and-skip-reasons.sql');
+    expect(sql).toContain('DROP POLICY IF EXISTS "buddy_requests_insert" ON public.buddy_requests');
+    expect(sql).toContain('DROP POLICY IF EXISTS "buddy_requests_update" ON public.buddy_requests');
+    expect(sql).toContain('REVOKE INSERT, UPDATE ON public.buddy_requests FROM anon, authenticated');
+    expect(sql).toContain('DROP POLICY IF EXISTS "Users view gym missed days" ON public.missed_days');
+    const start = sql.indexOf('CREATE OR REPLACE FUNCTION public.get_gym_skipped_days');
+    const body = sql.slice(start, sql.indexOf('$function$;', start));
+    expect(body).toContain('gm.user_id = auth.uid()');
+    expect(body).not.toContain('reason');
+  });
 });

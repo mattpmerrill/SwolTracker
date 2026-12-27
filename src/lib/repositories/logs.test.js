@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createLogsRepo } from './logs';
 import { createMockSupabase } from '../../test/mockSupabase';
 
@@ -121,6 +121,23 @@ describe('logsRepo', () => {
     const repo = createLogsRepo(sb);
     const ok = await repo.clearMissedDay('u1', 'g1', 2, 'Wednesday');
     expect(ok).toBe(true);
+  });
+
+  it('getMissedDays reads own days with the reason and the group\'s without, and survives either failing', async () => {
+    const sb = createMockSupabase();
+    const own = { user_id: 'u1', week_number: 2, day_name: 'Monday', reason: 'Illness' };
+    const other = { user_id: 'u2', week_number: 2, day_name: 'Tuesday' };
+    sb.respond('missed_days', 'list', { data: [own], error: null });
+    sb.respond('rpc.get_gym_skipped_days', { data: [other], error: null });
+    const repo = createLogsRepo(sb);
+    expect(await repo.getMissedDays('g1', 'u1')).toEqual([own, { ...other, reason: null }]);
+    const filters = sb.calls.filter(([t, m]) => t === 'missed_days' && m === 'eq').map((c) => c[2]);
+    expect(filters).toContainEqual(['user_id', 'u1']);
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.respond('rpc.get_gym_skipped_days', { data: null, error: { code: '42501', message: 'forbidden' } });
+    expect(await repo.getMissedDays('g1', 'u1')).toEqual([own]);
+    consoleError.mockRestore();
   });
 
   it('getWorkoutLogsInWeekRange applies gte/lte week bounds', async () => {

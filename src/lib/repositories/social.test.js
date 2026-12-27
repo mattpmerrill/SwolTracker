@@ -39,17 +39,6 @@ describe('socialRepo', () => {
     });
   });
 
-  it('sendBuddyRequest inserts and returns the row', async () => {
-    const sb = createMockSupabase();
-    sb.respond('buddy_requests', 'single', {
-      data: { id: 'r1', leader_id: 'u1', member_id: 'u2' },
-      error: null,
-    });
-    const repo = createSocialRepo(sb);
-    const req = await repo.sendBuddyRequest('u1', 'u2');
-    expect(req?.id).toBe('r1');
-  });
-
   it('acceptGroupInvite returns the JSONB payload (success: false is still an object)', async () => {
     const sb = createMockSupabase();
     sb.respond('rpc.accept_group_invite', {

@@ -242,25 +242,24 @@ export function createLogsRepo(supabase) {
     return true
   }
 
-  /** All missed days for a gym (all members visible via RLS). */
-  const getMissedDays = async (gymId, weekNumber = null) => {
+  /**
+   * Skipped days in a gym: the user's own with their reasons, other members' without. The reason can be
+   * an illness, so the database does not hand out another person's (migration 051).
+   */
+  const getMissedDays = async (gymId, userId) => {
     if (!supabase) return []
-    let query = supabase
-      .from('missed_days')
-      .select('user_id, week_number, day_name, reason')
-      .eq('gym_id', gymId)
-      .order('week_number', { ascending: false })
-
-    if (weekNumber != null) {
-      query = query.eq('week_number', weekNumber)
-    }
-
-    const { data, error } = await query
-    if (error) {
-      console.error('Error fetching missed days:', error)
-      return []
-    }
-    return data || []
+    const [own, others] = await Promise.all([
+      supabase
+        .from('missed_days')
+        .select('user_id, week_number, day_name, reason')
+        .eq('gym_id', gymId)
+        .eq('user_id', userId)
+        .order('week_number', { ascending: false }),
+      supabase.rpc('get_gym_skipped_days', { p_gym_id: gymId }),
+    ])
+    if (own.error) console.error('Error fetching missed days:', own.error)
+    if (others.error) console.error('Error fetching the group\'s skipped days:', others.error)
+    return [...(own.data || []), ...(others.data || []).map((row) => ({ ...row, reason: null }))]
   }
 
   return {

@@ -219,7 +219,7 @@ async function loadUserBundle(authUser) {
       db.hasProgramWeeks(programGymId).catch(() => null),
       db.getWorkoutLogsInWeekRange(gymId, logFromWeek),
       db.getWorkoutCompletions(gymId),
-      db.getMissedDays(gymId),
+      db.getMissedDays(gymId, userId),
       // Same gym as the program rows, so a group member sees the leader's programs.
       readProgramCycles(programGymId),
     ]);
