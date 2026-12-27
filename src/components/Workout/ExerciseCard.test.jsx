@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ExerciseCard from './ExerciseCard';
 
@@ -6,7 +6,7 @@ import ExerciseCard from './ExerciseCard';
 const stored = vi.hoisted(() => ({}));
 vi.mock('../../utils/storage', () => ({ getItem: (key) => stored[key] ?? null, setItem: () => {} }));
 
-const render = (exercise, { logged = false, complete = false } = {}) => renderToStaticMarkup(
+const render = (exercise, { logged = false, complete = false, skipped = false } = {}) => renderToStaticMarkup(
   <ExerciseCard
     exercise={{ sets: 2, reps: '8', muscleGroups: 'Legs', ...exercise }}
     exerciseIndex={0}
@@ -14,6 +14,7 @@ const render = (exercise, { logged = false, complete = false } = {}) => renderTo
     currentDay="Monday"
     userMaxes={{}}
     isWorkoutComplete={complete}
+    isSkipped={skipped}
     isSetLogged={() => logged}
     onLogSet={() => {}}
     onAddMax={() => {}}
@@ -76,11 +77,33 @@ describe('ExerciseCard bodyweight row can still take a weight', () => {
     stored['weightOverrides-1-Monday-Pull-Ups'] = { 0: 25, 1: 25 };
     try {
       const html = render({ name: 'Pull-Ups' });
-      expect(html).toContain('25 lbs');
+      expect(html).toMatch(/>25<span[^>]*> lb<\/span>/);
       expect(html).not.toContain('+ weight');
       expect(html).not.toContain('s rest');
     } finally {
       delete stored['weightOverrides-1-Monday-Pull-Ups'];
     }
+  });
+});
+
+describe('ExerciseCard on a skipped day', () => {
+  const squat = { name: 'Goblet Squat', percentages: [75, 75] };
+  // With a weight on the row, the percent is written out only on the set to do now.
+  const key = 'weightOverrides-1-Monday-Goblet Squat';
+  beforeEach(() => { stored[key] = { 0: 90, 1: 90 }; });
+  afterEach(() => { delete stored[key]; });
+
+  it('quiets the rows and offers no set as the one to do now', () => {
+    const html = render(squat, { skipped: true });
+    expect(html).not.toContain('text-ember');
+    expect(html).toContain('border-dashed');
+    expect(html).toContain('<span class="sr-only">75% of max</span>');
+    expect(render(squat)).toContain('text-ember');
+  });
+
+  it('still logs on a tap, as before', () => {
+    const html = render(squat, { skipped: true });
+    expect(html).toContain('cursor-pointer');
+    expect(html).not.toMatch(/disabled="" aria-pressed/);
   });
 });

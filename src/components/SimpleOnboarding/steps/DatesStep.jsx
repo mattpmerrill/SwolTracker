@@ -1,4 +1,7 @@
-import { Calendar } from 'lucide-react';
+import { FIELD, FOCUS_RING } from '../../ui/styles';
+import { formatCalendarDate, parseCalendarDate } from '../../../utils/date';
+import { StepHeading } from '../OnboardingShell';
+import { FITNESS_GOALS } from '../../../constants/onboardingOptions';
 
 export default function DatesStep({ onboarding }) {
   const {
@@ -6,8 +9,8 @@ export default function DatesStep({ onboarding }) {
     displayName, fitnessGoals, workoutDays, workoutDuration, equipment,
   } = onboarding;
 
-  const today = new Date().toISOString().split('T')[0];
-  const selectedDate = new Date(programStartDate);
+  const today = formatCalendarDate(new Date());
+  const selectedDate = parseCalendarDate(programStartDate);
   const formattedDate = selectedDate.toLocaleDateString('en-US', {
     weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
   });
@@ -15,60 +18,56 @@ export default function DatesStep({ onboarding }) {
   const setNextMonday = () => {
     const nextMonday = new Date();
     nextMonday.setDate(nextMonday.getDate() + ((1 + 7 - nextMonday.getDay()) % 7 || 7));
-    setProgramStartDate(nextMonday.toISOString().split('T')[0]);
+    setProgramStartDate(formatCalendarDate(nextMonday));
   };
 
-  return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-8">
-      <div className="text-center">
-        <div className="w-16 h-16 bg-emerald-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 ring-1 ring-emerald-500/20">
-          <Calendar className="w-8 h-8 text-emerald-400" />
-        </div>
-        <h2 className="text-3xl font-black tracking-tight">Start date</h2>
-        <p className="text-zinc-400 mt-2">Pick week 1's first day. You can start now or wait.</p>
-      </div>
+  const quickPick = `min-h-11 px-4 rounded-full border text-sm font-semibold transition-colors ${FOCUS_RING}`;
 
-      <div className="max-w-md mx-auto space-y-4">
+  return (
+    <div className="space-y-8">
+      <StepHeading title="Start date">Pick the first day of week 1. You can start now or wait.</StepHeading>
+
+      <div className="space-y-3">
         <input
           type="date"
+          aria-label="Start date"
           value={programStartDate}
           min={today}
           onChange={(e) => setProgramStartDate(e.target.value)}
-          className="w-full bg-zinc-900 border border-zinc-700/50 rounded-2xl py-4 px-5 text-center text-lg font-bold outline-none text-white focus:border-emerald-500/50 transition-all cursor-pointer [color-scheme:dark]"
+          className={`${FIELD} [color-scheme:dark]`}
         />
-
-        <div className="p-4 bg-zinc-900/50 rounded-2xl border border-zinc-800/50 text-center">
-          <p className="text-emerald-400 font-semibold">{formattedDate}</p>
-          <p className="text-zinc-500 text-sm mt-1">Week 1 begins on this day</p>
-        </div>
-
-        <div className="flex gap-2 justify-center">
+        <p className="text-base text-chalk">Week 1 begins {formattedDate}.</p>
+        <div className="flex gap-2">
           <button
+            type="button"
+            aria-pressed={programStartDate === today}
             onClick={() => setProgramStartDate(today)}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
-              programStartDate === today
-                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                : 'bg-zinc-800/50 text-zinc-400 border border-zinc-700/50 hover:border-zinc-600'
-            }`}
+            className={`${quickPick} ${programStartDate === today ? 'bg-chalk border-chalk text-ground' : 'border-edge text-chalk hover:bg-raise-2'}`}
           >
             Today
           </button>
-          <button
-            onClick={setNextMonday}
-            className="px-4 py-2 rounded-xl text-sm font-medium bg-zinc-800/50 text-zinc-400 border border-zinc-700/50 hover:border-zinc-600 transition-all"
-          >
+          <button type="button" onClick={setNextMonday} className={`${quickPick} border-edge text-chalk hover:bg-raise-2`}>
             Next Monday
           </button>
         </div>
+      </div>
 
-        <div className="pt-4 p-4 rounded-2xl bg-zinc-900/40 border border-zinc-800/50 text-sm text-zinc-300 space-y-1">
-          <div className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2">Review</div>
-          <div><span className="text-zinc-500">Name:</span> {displayName || '—'}</div>
-          <div><span className="text-zinc-500">Goals:</span> {fitnessGoals.join(', ') || '—'}</div>
-          <div><span className="text-zinc-500">Days:</span> {workoutDays.join(', ') || '—'}</div>
-          <div><span className="text-zinc-500">Session:</span> {workoutDuration || '—'}</div>
-          <div><span className="text-zinc-500">Equipment:</span> {equipment.length} item{equipment.length === 1 ? '' : 's'}</div>
-        </div>
+      <div>
+        <p className="text-sm font-semibold text-chalk pb-1 border-b border-line">Review</p>
+        <dl>
+          {[
+            ['Name', displayName || 'Not set'],
+            ['Goals', fitnessGoals.map((id) => FITNESS_GOALS.find((goal) => goal.id === id)?.label ?? id).join(', ') || 'Not set'],
+            ['Days', workoutDays.join(', ') || 'Not set'],
+            ['Session', workoutDuration || 'Not set'],
+            ['Equipment', `${equipment.length} item${equipment.length === 1 ? '' : 's'}`],
+          ].map(([term, value]) => (
+            <div key={term} className="flex justify-between gap-4 py-2 border-b border-line text-base">
+              <dt className="text-ash">{term}</dt>
+              <dd className="text-right text-chalk break-words min-w-0">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 /**
  * Buddy system, Workout groups & Chat repository
  */
-export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
+export function createSocialRepo(supabase) {
   // Buddy System
   const getBuddies = async (userId) => {
     if (!supabase) return []
@@ -50,24 +50,10 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
       if (error.message?.includes('Too many')) {
         return { rateLimited: true, error: error.message }
       }
-      return []
+      // Not an empty list: "no one found" would hide that the search itself is broken.
+      return { failed: true }
     }
     return data || []
-  }
-
-  const sendBuddyRequest = async (senderId, receiverId) => {
-    if (!supabase) return null
-    const { data, error } = await supabase
-      .from('buddy_requests')
-      .insert({ leader_id: senderId, member_id: receiverId })
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Error sending buddy request:', error)
-      return null
-    }
-    return data
   }
 
   const sendMemberInvite = async (inviterId, targetId) => {
@@ -78,18 +64,6 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
     if (error) {
       console.error('Error sending member invite:', error)
       return { success: false, error: error.message }
-    }
-    return data
-  }
-
-  const acceptBuddyRequest = async (requestId, userId) => {
-    if (!supabase) return false
-    const { data, error } = await supabase
-      .rpc('accept_buddy_request', { request_id: requestId, user_id: userId })
-
-    if (error) {
-      console.error('Error accepting buddy request:', error)
-      return false
     }
     return data
   }
@@ -128,13 +102,6 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
       return false
     }
     return true
-  }
-
-  const getBuddyProfile = async (buddyId) => {
-    if (!supabase) return null
-    const profile = await getProfile(buddyId)
-    const maxes = await getUserMaxes(buddyId)
-    return profile ? { ...profile, maxes } : null
   }
 
   // Workout Groups
@@ -227,8 +194,8 @@ export function createSocialRepo(supabase, { getProfile, getUserMaxes }) {
   return {
     // Buddies
     getBuddies, getReceivedRequests, getSentRequests,
-    searchUsers, sendBuddyRequest, sendMemberInvite,
-    acceptBuddyRequest, declineBuddyRequest, removeBuddy, getBuddyProfile,
+    searchUsers, sendMemberInvite,
+    declineBuddyRequest, removeBuddy,
     // Groups
     getGroupRole, getGroupMembers, getLeaderGymId,
     acceptGroupInvite, leaveWorkoutGroup, removeGroupMember,

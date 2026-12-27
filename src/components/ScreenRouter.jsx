@@ -1,20 +1,11 @@
-import { lazy, Suspense } from 'react';
-import { Loader2 } from 'lucide-react';
 import WorkoutScreen from '../screens/WorkoutScreen';
+import { lazyWithBoundary } from './lazyWithBoundary';
 
 // Workout is the cold-open screen and stays in the entry chunk; the other
 // tabs load on first visit so the first paint isn't paying for them.
-const MaxesScreen = lazy(() => import('../screens/MaxesScreen'));
-const ProgressScreen = lazy(() => import('../screens/ProgressScreen'));
-const BuddiesScreen = lazy(() => import('../screens/BuddiesScreen'));
-
-function ScreenFallback() {
-  return (
-    <div className="py-16 flex justify-center">
-      <Loader2 className="w-7 h-7 animate-spin text-orange-500" />
-    </div>
-  );
-}
+const MaxesScreen = lazyWithBoundary(() => import('../screens/MaxesScreen'), 'Maxes');
+const ProgressScreen = lazyWithBoundary(() => import('../screens/ProgressScreen'), 'Progress');
+const BuddiesScreen = lazyWithBoundary(() => import('../screens/BuddiesScreen'), 'Buddies');
 
 /**
  * Dispatches to the active tab's screen. Pass-through for all screen props.
@@ -24,11 +15,11 @@ export default function ScreenRouter({ activeTab, workoutProps, maxesProps, prog
     case 'workout':
       return <WorkoutScreen {...workoutProps} />;
     case 'maxes':
-      return <Suspense fallback={<ScreenFallback />}><MaxesScreen {...maxesProps} /></Suspense>;
+      return <MaxesScreen {...maxesProps} />;
     case 'progress':
-      return <Suspense fallback={<ScreenFallback />}><ProgressScreen {...progressProps} /></Suspense>;
+      return <ProgressScreen {...progressProps} />;
     case 'buddies':
-      return <Suspense fallback={<ScreenFallback />}><BuddiesScreen {...buddiesProps} /></Suspense>;
+      return <BuddiesScreen {...buddiesProps} />;
     default:
       return null;
   }

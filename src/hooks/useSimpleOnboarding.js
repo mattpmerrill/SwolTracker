@@ -1,3 +1,4 @@
+import { formatCalendarDate } from '../utils/date';
 import { useState } from 'react';
 import { canProceed as canProceedFor, compileData } from '../components/SimpleOnboarding/validation';
 
@@ -26,7 +27,7 @@ export function useSimpleOnboarding({ user, onComplete, onSaveProfile }) {
   const [workoutDuration, setWorkoutDuration] = useState('');
   const [equipment, setEquipment] = useState([]);
   const [workoutLocation, setWorkoutLocation] = useState('');
-  const [programStartDate, setProgramStartDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [programStartDate, setProgramStartDate] = useState(() => formatCalendarDate(new Date()));
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);

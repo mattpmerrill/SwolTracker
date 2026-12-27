@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Bot, Send, Loader2, X } from 'lucide-react';
+import { Send, Loader2, X } from 'lucide-react';
+import Button from '../ui/Button';
+import IconButton from '../ui/IconButton';
+import { FIELD, FOCUS_RING } from '../ui/styles';
 import { getString, setString } from '../../utils/storage';
 import { recordWeekSessionNote } from '../../lib/sessionNotes';
 
@@ -71,38 +74,28 @@ export default function PostWorkoutCoachPrompt({
   };
 
   return (
-    <div className="mt-4 mb-2 rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-cyan-500/10 via-zinc-900/80 to-teal-500/5 p-4">
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-teal-600 flex items-center justify-center shrink-0">
-            <Bot className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <p className="font-semibold text-white text-sm">How was training?</p>
-            <p className="text-xs text-zinc-400">Send a note to your coach for the next check-in</p>
-          </div>
+    <div className="mt-4 mb-4 border-y border-line py-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-base font-semibold text-chalk">How was training?</p>
+          <p className="text-sm text-ash text-pretty">Your agent reads this note at its next check-in.</p>
         </div>
-        <button
-          type="button"
-          onClick={handleDismiss}
-          className="p-1 text-zinc-500 hover:text-zinc-300 transition-colors"
-          aria-label="Dismiss"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <IconButton label="Dismiss" onClick={handleDismiss} className="-mr-3 -mt-1">
+          <X aria-hidden="true" className="w-4 h-4" />
+        </IconButton>
       </div>
 
-      <div className="flex flex-wrap gap-2 mb-3">
+      <div className="flex flex-wrap gap-2 my-3">
         {QUICK_CHIPS.map((chip) => (
           <button
             key={chip.id}
             type="button"
             disabled={sending}
             onClick={() => handleChip(chip)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors disabled:opacity-50 ${
+            className={`min-h-11 px-4 rounded-full text-sm font-semibold border transition-colors disabled:opacity-50 ${FOCUS_RING} ${
               activeChip === chip.id
-                ? 'bg-cyan-500/25 border-cyan-400/50 text-cyan-200'
-                : 'bg-zinc-800/80 border-zinc-700 text-zinc-300 hover:border-cyan-500/40 hover:text-cyan-200'
+                ? 'bg-chalk border-chalk text-ground'
+                : 'border-edge text-chalk hover:bg-raise-2'
             }`}
           >
             {chip.label}
@@ -121,29 +114,19 @@ export default function PostWorkoutCoachPrompt({
               handleSendCustom();
             }
           }}
-          placeholder="Or type a quick note…"
+          placeholder="Or type a quick note"
+          aria-label="Quick note for your coach"
           maxLength={500}
           disabled={sending}
-          className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl py-2.5 px-3 focus:outline-none focus:border-cyan-500/50 transition-colors text-sm disabled:opacity-50"
+          className={`${FIELD} flex-1 min-w-0 disabled:opacity-50`}
         />
-        <button
-          type="button"
-          onClick={handleSendCustom}
-          disabled={sending || !custom.trim()}
-          className="px-3.5 py-2.5 bg-gradient-to-r from-cyan-500 to-teal-600 text-white rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:from-cyan-400 hover:to-teal-500 transition-all"
-        >
-          {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-        </button>
+        <Button aria-label="Send note" onClick={handleSendCustom} disabled={sending || !custom.trim()}>
+          {sending ? <Loader2 aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin" /> : <Send aria-hidden="true" className="w-5 h-5" />}
+        </Button>
       </div>
 
       {onOpenFullBoard && (
-        <button
-          type="button"
-          onClick={onOpenFullBoard}
-          className="mt-3 text-xs font-medium text-cyan-400 hover:underline underline-offset-2"
-        >
-          Open full Coach Board
-        </button>
+        <Button variant="quiet" onClick={onOpenFullBoard} className="-ml-5 mt-1">Open full Coach Board</Button>
       )}
     </div>
   );

@@ -3,7 +3,6 @@ import { validate, searchQuerySchema } from '../lib/validation';
 import { reportWriteFailure } from '../lib/errorService';
 import { inviteSucceeded, programMapFromRepo } from '../lib/groupJoin';
 import { readProgramCycles } from '../lib/programCycleState';
-import confetti from 'canvas-confetti';
 
 /**
  * Buddy + group membership side-effects. All handlers return void; they mutate
@@ -91,7 +90,6 @@ export function useBuddyActions({
       u.buddyProfiles = { ...(u.buddyProfiles || {}), [requesterId]: { id: requesterId, name: requesterName, avatar: requesterAvatar } };
       return { ...prev, [currentUser]: u };
     });
-    confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
     toast.success?.('You joined the group!');
   };
 
@@ -174,6 +172,8 @@ export function useBuddyActions({
     if (results?.rateLimited) {
       toast.error(results.error);
       setSearchResults([]);
+    } else if (results?.failed) {
+      setSearchResults(null);
     } else {
       setSearchResults(results);
     }

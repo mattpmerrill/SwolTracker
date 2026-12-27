@@ -14,7 +14,7 @@ falls short of the rules in [AGENTS.md](../AGENTS.md), [status.md](status.md) li
 | MCP package | `mcp/` | TypeScript package with the agent tool kit: 45 tools in `mcp/src/tools/*`, wrapped as SDK tools in `mcp/src/sdk-adapter.ts`, plus context modules. Compiled to `mcp/dist/`, which the functions import. |
 | Shared core | `shared/` | Pure TypeScript with no I/O: week math, exercise aliases and name normalizer, estimated 1RM, set outcomes, workout blocks (AMRAP / For Time sections and scores), program cycles (`program-cycle.ts`: "Week 2 of 4" math). Imported by the web app (through `src/utils/*` re-exports) and by `mcp/` (through thin re-export shims). `mcp`'s `tsc` compiles it to `mcp/dist/shared/`. |
 | Vendored SDK | `vendor/bot-native-sdk/` | Built `dist/` of `@bot-native/sdk`, committed on purpose. It owns MCP protocol dispatch, scope checks, the skill loader, the OpenAPI export and the context-bundle builder. |
-| Database | `migrations/` | Numbered SQL files, `001` to `048`. This folder is the source of truth for schema intent, but it starts after the base objects, which were created by hand in 2026-01 and are no longer in the repository: the core tables and views (profiles, gyms, members, equipment, exercises, programs, logs, maxes) are in `git show 78cac35:swoltracker-schema.sql`, `prompt_templates` in `onboarding-schema.sql` and `buddy_requests` in `buddy-system-schema.sql` at the same commit ([status.md](status.md) lists each object). `supabase/` holds `config.toml` for the Supabase CLI link and a `.gitignore`; there is no `supabase/migrations/`, so do not `supabase db push`. |
+| Database | `migrations/` | Numbered SQL files, `001` to `053`. This folder is the source of truth for schema intent, but it starts after the base objects, which were created by hand in 2026-01 and are no longer in the repository: the core tables and views (profiles, gyms, members, equipment, exercises, programs, logs, maxes) are in `git show 78cac35:swoltracker-schema.sql`, `prompt_templates` in `onboarding-schema.sql` and `buddy_requests` in `buddy-system-schema.sql` at the same commit ([status.md](status.md) lists each object). `supabase/` holds `config.toml` for the Supabase CLI link and a `.gitignore`; there is no `supabase/migrations/`, so do not `supabase db push`. |
 
 The old Expo iOS app (`mobile/`) was removed on 2026-12-17; an archived copy lives in the `swoltracker-ios` repository. See [ADR-004](decisions/ADR-004-web-first-ios-paused.md).
 
@@ -79,14 +79,13 @@ the code is arranged and how new code should be placed.
   Overlays are `/settings` and `/admin`. `/onboarding` is the gate. Paths live in
   `src/lib/routes.js` and `useAppNavigation` maps URL to tab. The week and day cursor and the
   Coach Board panel are React state, not URLs. The PWA `start_url` is `/workout`.
-- **Styling** is Tailwind utility classes on a dark zinc palette (`bg-zinc-900` and `bg-zinc-800`
-  cards, `rounded-xl` to `rounded-3xl` corners, `text-orange-500` and orange-to-red gradients as the brand accent, cyan and teal for
-  anything that belongs to the AI agent). There are no custom theme tokens yet; `src/index.css`
-  only imports Tailwind and adds safe-area helpers for iPhone standalone mode.
+- **Styling** is Tailwind utility classes on the tokens in `src/index.css` (`@theme`): an iron ground,
+  chalk text and one ember accent, in Archivo. [ADR-009](decisions/ADR-009-design-system.md) is the
+  reference. `src/index.css` also holds the safe-area helpers for iPhone standalone mode.
 
 The admin panel (`/admin`, gated by the `is_admin` RPC) has four tabs: dashboard stats, API and
-provider settings, prompt-template editor and error logs. Icons come from `lucide-react` and the
-PR confetti from `canvas-confetti`.
+provider settings, prompt-template editor and error logs. Icons come from `lucide-react`. An
+estimated PR is announced by a banner (`EstimatedPrBanner`).
 
 ### The workout screen: weights and empty states
 
@@ -108,6 +107,13 @@ Pure rules, with tests, keep the components thin:
   a weight (once entered it is a normal weight row, cascades to later sets and logs `actual_weight`). `logSet` stores `actual_weight ?? prescribed_weight`, so a typed 0
   stays 0; a logged blank row reads "No weight" and can be unticked, filled in and ticked again. `mergeNewMaxes` lets a max recorded mid-session in without
   re-prescribing sets that are not done.
+- A set press goes through `isStrayLogTap` (`src/utils/sessionView.js`): for a moment after a log it
+  drops a second press on the same set, or on the same spot where another set now is (and, from the
+  keyboard, any press after the open card changed). "Finish workout" drops the same-spot press too, never
+  a keyboard one. A press while a weight or reps editor is open, on a set or on another editor, saves the
+  typed value first (`SetRow`); an editor closed without a new value writes nothing (`editorSave`).
+- `dayStatus` (same file) compares calendar dates on the lifter's program clock, so a day before
+  `program_start_date`, today and the future are never shown as not logged.
 - `src/utils/workoutEmptyState.js` decides the body of the screen. A day missing from a saved week is a
   rest day (generated weeks list only training days). `noWorkoutView` gives an owner with no program in
   any week first-program wording and one button into the whole-program builder (the shell's
@@ -136,7 +142,10 @@ Bootstrap loads set logs for the most recent 8 calendar weeks only. Completions 
 load in full because the rows are small and Progress totals need them. Moving the week cursor
 outside the loaded window fetches that range on demand (`WorkoutLogContext`, `src/lib/bootstrapLogs.js`).
 Screens and modals are lazy-loaded on first open, and `vite.config.js` splits React and
-Supabase/Zod into stable vendor chunks.
+Supabase/Zod into stable vendor chunks. Each lazy part is made with `lazyWithBoundary`, which owns its
+loading and failure states, so call sites add no `Suspense`. Lazy imports get no
+`<link rel="modulepreload">`: WebKit keeps a failed one failed until the tab is closed. The service
+worker saves a visited page only once the built files it names are cached.
 
 ## Request flow: external AI agent over MCP
 

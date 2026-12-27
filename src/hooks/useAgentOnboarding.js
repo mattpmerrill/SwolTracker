@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import confetti from 'canvas-confetti';
+import { useEffect, useState } from 'react';
 import { db } from '../lib/supabase';
 import { findOrCreatePersonalGym } from '../lib/ensureGym';
 import { logError, ErrorCategory, ErrorSeverity } from '../lib/errorService';
@@ -25,7 +24,6 @@ export function useAgentOnboarding({ user, onComplete, supabase }) {
   const [profile, setProfile] = useState(null);
   const [equipment, setEquipment] = useState([]);
   const [pollTimeout, setPollTimeout] = useState(false);
-  const celebratedRef = useRef(false);
 
   const ensureGym = async () => {
     if (gymId) return gymId;
@@ -89,14 +87,6 @@ export function useAgentOnboarding({ user, onComplete, supabase }) {
         if (nextProfile) setProfile(nextProfile);
         if (Array.isArray(nextEquipment)) {
           setEquipment(nextEquipment.map((r) => (typeof r === 'string' ? r : r.name)));
-        }
-        if (isOnboardingDone(nextProfile) && !celebratedRef.current) {
-          celebratedRef.current = true;
-          confetti({ particleCount: 200, spread: 100, origin: { y: 0.6 } });
-          setTimeout(() => {
-            confetti({ particleCount: 100, angle: 60, spread: 55, origin: { x: 0 } });
-            confetti({ particleCount: 100, angle: 120, spread: 55, origin: { x: 1 } });
-          }, 250);
         }
       } catch (err) {
         console.error('Agent onboarding refetch failed:', err);

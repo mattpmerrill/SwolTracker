@@ -1,5 +1,6 @@
-import { UserPlus, AlertCircle } from 'lucide-react';
 import AvatarDisplay from '../Profile/AvatarDisplay';
+import Button from '../ui/Button';
+import { inviteBlocker } from '../../lib/groupCopy';
 
 /**
  * Pending group invites section
@@ -12,77 +13,44 @@ export default function GroupInvites({
   onDecline,
 }) {
   if (!invites?.length) return null;
+  const blocker = inviteBlocker(groupRole);
 
   return (
-    <div className="mb-8">
-      <h3 className="font-semibold mb-3 flex items-center gap-2 text-orange-400">
-        <UserPlus className="w-5 h-5" />
-        Group Invites ({invites.length})
+    <section className="mt-6">
+      <h3 className="text-[17px] font-semibold pb-1 border-b border-line">
+        Invites <span className="type-figure text-ash">{invites.length}</span>
       </h3>
-      <div className="space-y-3">
-        {invites.map((req) => {
+      <ul>
+        {invites.map((req, index) => {
           const requester = { ...profiles[req.from], ...req };
           const requesterName = requester.name || 'Unknown';
-          const canAccept = groupRole === 'independent';
 
           return (
-            <div
-              key={req.from}
-              className="bg-zinc-800/80 p-4 rounded-xl border border-orange-500/30"
-            >
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <AvatarDisplay user={requester} size="sm" />
-                  <div>
-                    <p className="font-semibold">{requesterName}</p>
-                    <p className="text-xs text-zinc-400">
-                      Wants you to follow their workouts
-                    </p>
-                  </div>
-                </div>
+            <li key={req.from} className="py-4 border-b border-line">
+              <div className="flex items-center gap-3">
+                <AvatarDisplay user={requester} size="md" className="shrink-0" />
+                <p className="min-w-0 font-semibold break-words text-balance">{requesterName} invited you to their group</p>
               </div>
-
-              {/* Warning message */}
-              <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 mb-3">
-                <p className="text-xs text-yellow-400">
-                  <AlertCircle className="w-4 h-4 inline mr-1" />
-                  Accepting will replace your workouts with {requesterName}'s
-                  program. You won't be able to generate your own workouts until
-                  you leave the group.
-                </p>
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  onClick={() =>
-                    onAccept(req.id, req.from, requesterName, requester.avatar)
-                  }
-                  disabled={!canAccept}
-                  className={`flex-1 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg font-medium ${
-                    !canAccept ? 'opacity-50 cursor-not-allowed' : ''
-                  }`}
+              <p className="mt-2 max-w-prose text-sm text-pretty">
+                Accepting replaces your workouts with {requesterName}&rsquo;s program. You cannot plan your own
+                until you leave the group.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <Button
+                  variant={index === 0 && !blocker ? 'primary' : 'secondary'}
+                  onClick={() => onAccept(req.id, req.from, requesterName, requester.avatar)}
+                  disabled={Boolean(blocker)}
+                  className="flex-1 sm:flex-none"
                 >
-                  Accept & Follow
-                </button>
-                <button
-                  onClick={() => onDecline(req.id, req.from)}
-                  className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg"
-                >
-                  Decline
-                </button>
+                  Accept and follow
+                </Button>
+                <Button variant="quiet" onClick={() => onDecline(req.id, req.from)}>Decline</Button>
               </div>
-
-              {!canAccept && (
-                <p className="text-xs text-red-400 mt-2">
-                  {groupRole === 'leader'
-                    ? 'You have followers. Remove them first to join another group.'
-                    : 'You are already following someone. Leave that group first.'}
-                </p>
-              )}
-            </div>
+              {blocker && <p className="mt-2 text-sm text-ash">{blocker}</p>}
+            </li>
           );
         })}
-      </div>
-    </div>
+      </ul>
+    </section>
   );
 }

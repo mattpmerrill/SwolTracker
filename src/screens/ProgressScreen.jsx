@@ -1,5 +1,6 @@
-import { Check } from 'lucide-react';
-import { ProgressStats, StrengthLevels, StrengthTrends } from '../components/Progress';
+import { LiftList, ProgressStats } from '../components/Progress';
+import { figureBody } from '../lib/exerciseMotion';
+import { buildLiftRows } from '../lib/liftBoard';
 
 /**
  * Progress tab screen composition
@@ -11,30 +12,10 @@ export default function ProgressScreen({
   strengthTrends,
 }) {
   return (
-    <>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold mb-2">Progress</h2>
-        <p className="text-zinc-400">Track your gains over time</p>
-      </div>
-
-      <ProgressStats
-        totalCompletedWorkouts={totalCompletedWorkouts}
-        programStatus={programStatus}
-      />
-
-      <StrengthLevels maxes={user?.maxes} />
-
-      <StrengthTrends trends={strengthTrends} />
-
-      <div className="mt-6 p-4 bg-green-500/10 border border-green-500/20 rounded-xl">
-        <div className="flex items-center gap-2 text-green-400">
-          <Check className="w-5 h-5" />
-          <span className="text-sm font-medium">Progress auto-saved</span>
-        </div>
-        <p className="text-xs text-zinc-400 mt-1">
-          Your data persists between sessions
-        </p>
-      </div>
-    </>
+    <div className="@container mx-auto max-w-3xl">
+      <h2 className="type-title text-[32px]">Progress</h2>
+      <ProgressStats totalCompletedWorkouts={totalCompletedWorkouts} programStatus={programStatus} />
+      <LiftList rows={buildLiftRows({ maxes: user?.maxes, trends: strengthTrends })} body={figureBody(user)} />
+    </div>
   );
 }

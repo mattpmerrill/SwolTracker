@@ -1,11 +1,12 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { FOCUS_RING } from '../ui/styles';
 
 /**
  * A note clamped to a few lines with a Show more / Show less toggle. The
  * toggle appears only when the text really overflows, measured from the DOM,
  * so a short note does not get a pointless button.
  */
-export default function ClampedNote({ text, lines = 3, className = 'text-xs text-zinc-400' }) {
+export default function ClampedNote({ text, lines = 3, className = 'text-sm text-chalk' }) {
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const textRef = useRef(null);
@@ -39,7 +40,7 @@ export default function ClampedNote({ text, lines = 3, className = 'text-xs text
           onClick={() => setExpanded((open) => !open)}
           aria-expanded={expanded}
           aria-controls={textId}
-          className="mt-1 text-xs font-medium text-orange-400 hover:text-orange-300 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+          className={`mt-0.5 text-sm font-semibold text-ash hover:text-chalk underline underline-offset-4 rounded ${FOCUS_RING}`}
         >
           {expanded ? 'Show less' : 'Show more'}
         </button>

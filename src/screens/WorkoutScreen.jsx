@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOverloadRecommendations } from '../hooks/useOverloadRecommendations';
 import {
   shouldPromptWeekEndReview,
@@ -14,8 +14,14 @@ import { unlockRestAudio } from '../utils/restCue';
 import { buildDaySections } from '../utils/workoutBlocks';
 import { dayHasLoggedSet, getCoachNotes } from '../utils/blockScoreEntry';
 import { dayBodyKind, noWorkoutView } from '../utils/workoutEmptyState';
+import { buildLedger, currentExerciseIndex, isExerciseOpen, isLastOpenSet, programDayName, programToday } from '../utils/sessionView';
+import { figureBody } from '../lib/exerciseMotion';
+import { REST_BAR_HEIGHT } from '../components/Workout/RestTimer';
+import { useExerciseAccordion } from '../components/Workout/useExerciseAccordion';
+import { useRevealNextSet } from '../components/Workout/useRevealNextSet';
 import {
-  WorkoutFocus,
+  SessionHeading,
+  SessionFinish,
   ExerciseCard,
   CoachNotesCard,
   WorkoutBlockCard,
@@ -90,6 +96,7 @@ export default function WorkoutScreen({
 }) {
   const [dismissedWeekEndReview, setDismissedWeekEndReview] = useState(null);
   const [sessionRest, setSessionRest] = useState(null);
+  const [skipAsking, setSkipAsking] = useState(false);
   const availableWeeks = Object.keys(workoutProgram || {})
     .map((week) => Number(week))
     .filter((week) => Number.isFinite(week))
@@ -104,7 +111,11 @@ export default function WorkoutScreen({
   const coachNotes = getCoachNotes(todayWorkout);
   const daySections = useMemo(() => buildDaySections(todayWorkout), [todayWorkout]);
   const todayDayName = getTodayDayName();
-  const isViewingToday = currentWeek === actualCurrentWeek && currentDay === todayDayName;
+  // "Today" in the strip and the overview follows the program clock, which also numbers the week, so
+  // a day is never marked today and past at once.
+  const clockDayName = programDayName(user?.timezone);
+  const clockDate = programToday(user?.timezone);
+  const isViewingToday = currentWeek === actualCurrentWeek && currentDay === clockDayName;
   const dayComplete = user?.id
     ? isWorkoutComplete(currentWeek, currentDay, user.id)
     : false;
@@ -193,7 +204,7 @@ export default function WorkoutScreen({
       groupLeader,
       groupMembers,
       week: actualCurrentWeek,
-      day: todayDayName,
+      day: clockDayName,
       isWorkoutComplete,
       isWorkoutMissed,
     });
@@ -206,13 +217,13 @@ export default function WorkoutScreen({
     groupLeader,
     groupMembers,
     actualCurrentWeek,
-    todayDayName,
+    clockDayName,
     isWorkoutComplete,
     isWorkoutMissed,
   ]);
 
-  // These two depend on completions only, never on the set log, so tapping a set leaves their
-  // identity (and everything memoized on them below and in the overview sheet) alone.
+  // These depend on completions only, never on the set log, so tapping a set leaves their identity
+  // (and the strip model memoized on them below) alone.
   const isDayDone = useCallback(
     (week, day) => isWorkoutComplete(week, day, user?.id),
     [isWorkoutComplete, user?.id],
@@ -220,6 +231,15 @@ export default function WorkoutScreen({
   const isDayMissed = useCallback(
     (week, day) => isWorkoutMissed(week, day, user?.id),
     [isWorkoutMissed, user?.id],
+  );
+  const isDayPartial = useCallback(
+    (week, day) => Boolean(isWorkoutPartial?.(week, day, user?.id)),
+    [isWorkoutPartial, user?.id],
+  );
+  // For a past day that was never finished: sets logged on it make it part done, not "not logged".
+  const hasDayLogs = useCallback(
+    (week, day) => getCompletionPercentage(week, day, user?.id) > 0,
+    [getCompletionPercentage, user?.id],
   );
 
   const isOwner = groupRole !== 'member';
@@ -278,6 +298,10 @@ export default function WorkoutScreen({
     programStartDate,
     isDayDone,
     isDayMissed,
+    isDayPartial,
+    hasDayLogs,
+    todayDayName: clockDayName,
+    todayDate: clockDate,
     isOwner,
     onSelectWeek,
     onReviewProgram: programReview.open,
@@ -291,6 +315,10 @@ export default function WorkoutScreen({
     programStartDate,
     isDayDone,
     isDayMissed,
+    isDayPartial,
+    hasDayLogs,
+    clockDayName,
+    clockDate,
     isOwner,
     onSelectWeek,
     programReview.open,
@@ -307,9 +335,41 @@ export default function WorkoutScreen({
   };
 
   const handleRestStart = (payload) => {
+    // Nothing left to rest for. A block still to do is not in the set log, so it keeps the timer.
+    const hasBlock = daySections.some((section) => section.kind === 'block');
+    if (!hasBlock && isLastOpenSet(exercises, logged, payload)) {
+      setSessionRest(null);
+      return;
+    }
     unlockRestAudio();
-    setSessionRest({ ...payload, id: Date.now() });
+    setNextSetText('');
+    setSessionRest({ ...payload, week: currentWeek, day: currentDay, id: Date.now() });
   };
+
+  const rootRef = useRef(null);
+  const exercises = todayWorkout?.exercises ?? [];
+  const logged = (exerciseIndex, setIndex) => isSetLogged(exerciseIndex, setIndex, user.id);
+  // Block movements are scored as a block, so only the plain exercises take part in the accordion.
+  const currentIndex = currentExerciseIndex(
+    daySections.filter((section) => section.kind !== 'block').map((section) => section.index),
+    exercises,
+    logged,
+  );
+  const accordion = useExerciseAccordion({ resetKey: `${currentWeek}-${currentDay}-${dayComplete}`, currentIndex });
+  useRevealNextSet({ rest: sessionRest, currentIndex, nodes: accordion.nodes, rootRef });
+  const dayMissed = Boolean(todayWorkout && isWorkoutMissed?.(currentWeek, currentDay, user.id));
+  const training = dayBody === 'workout';
+  const completionPercentage = training ? getCompletionPercentage(currentWeek, currentDay, user.id) : 0;
+  const open = training && !dayComplete && !dayMissed;
+  // Ember means "do this now", so a completed or skipped day marks no set.
+  const ledger = buildLedger(exercises, logged, open ? currentIndex : -1);
+
+  const [nextSetText, setNextSetText] = useState('');
+  const restingHere = sessionRest?.week === currentWeek && sessionRest?.day === currentDay;
+  // The next set of this exercise; else the next exercise; on another day, what was just done.
+  const restNext = !sessionRest ? '' : !restingHere
+    ? `After ${sessionRest.exerciseName}, set ${sessionRest.setIndex + 1}`
+    : nextSetText || (currentIndex === null ? 'That was the last set' : `Then ${exercises[currentIndex].name}`);
 
   const session = (
     <>
@@ -337,24 +397,27 @@ export default function WorkoutScreen({
         />
       )}
 
-      {hasWorkoutProgrammed && todayWorkout && (
-        <WorkoutFocus
+      {training && (
+        <SessionHeading
+          key={`${currentWeek}-${currentDay}-heading`}
           currentDay={currentDay}
           isViewingToday={isViewingToday}
           workout={todayWorkout}
-          completionPercentage={getCompletionPercentage(currentWeek, currentDay, user.id)}
+          ledger={ledger}
           isWorkoutComplete={dayComplete}
           isWorkoutPartial={isWorkoutPartial?.(currentWeek, currentDay, user.id)}
-          isWorkoutMissed={isWorkoutMissed?.(currentWeek, currentDay, user.id)}
+          isWorkoutMissed={dayMissed}
           missedReason={getMissedReason?.(currentWeek, currentDay, user.id)}
+          canSkip={open && completionPercentage === 0}
           onToggleComplete={(fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing)}
           onMarkMissed={onMarkMissed}
           onClearMissed={onClearMissed}
+          onSkipOpenChange={setSkipAsking}
         />
       )}
 
       {isViewingToday && squad.length > 0 && (
-        <SquadStrip people={squad} dayLabel={todayDayName} />
+        <SquadStrip people={squad} dayLabel={clockDayName} />
       )}
 
       {hasAgentKey && hasWorkoutProgrammed && dayComplete && todayWorkout?.focus !== 'Rest Day' && (
@@ -373,7 +436,7 @@ export default function WorkoutScreen({
         dayBody === 'rest' ? (
           <RestDayState />
         ) : (
-          <div className="space-y-4">
+          <div className={`motion-safe:transition-opacity ${skipAsking ? 'opacity-40' : ''}`}>
             {coachNotes && (
               <CoachNotesCard
                 key={`${currentWeek}-${currentDay}`}
@@ -407,8 +470,25 @@ export default function WorkoutScreen({
               }
               const exIdx = section.index;
               const exercise = todayWorkout.exercises[exIdx];
+              const isOpen = isExerciseOpen({
+                index: exIdx,
+                currentIndex,
+                manual: accordion.manual,
+                dayComplete,
+                hasAlternative: Boolean(swapState?.exerciseIndex === exIdx && swapState?.alternative),
+              });
               return (
                 <ExerciseCard
+                  isOpen={isOpen}
+                  onToggleOpen={(event) => accordion.toggle(exIdx, isOpen, event)}
+                  admitLogTap={accordion.admitLogTap}
+                  isCurrent={open && exIdx === currentIndex}
+                  isSkipped={dayMissed}
+                  onFinished={accordion.finish}
+                  isResting={restingHere && sessionRest?.exerciseIndex === exIdx}
+                  onNextLabel={setNextSetText}
+                  body={figureBody(user)}
+                  nodeRef={accordion.nodeRef(exIdx)}
                   key={`${currentWeek}-${currentDay}-${exIdx}-${exercise.name}`}
                   exercise={exercise}
                   exerciseIndex={exIdx}
@@ -432,6 +512,17 @@ export default function WorkoutScreen({
           </div>
         )
       )}
+
+      {open && completionPercentage > 0 && (
+        <SessionFinish
+          key={`${currentWeek}-${currentDay}-finish`}
+          ledger={ledger}
+          completionPercentage={completionPercentage}
+          onToggleComplete={(fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing)}
+          onMarkMissed={onMarkMissed}
+          admitTap={accordion.admitFinishTap}
+        />
+      )}
     </>
   );
 
@@ -451,7 +542,7 @@ export default function WorkoutScreen({
   );
 
   return (
-    <>
+    <div ref={rootRef} className="mx-auto w-full max-w-[480px] -mt-3">
       <ProgramStrip
         strip={programStrip}
         currentWeek={currentWeek}
@@ -459,6 +550,9 @@ export default function WorkoutScreen({
         actualCurrentWeek={actualCurrentWeek}
         weekDates={weekDates}
         isViewingToday={isViewingToday}
+        todayDayName={clockDayName}
+        todayDate={clockDate}
+        programStartDate={programStartDate}
         minAvailableWeek={minAvailableWeek}
         maxAvailableWeek={maxAvailableWeek}
         onPreviousWeek={onPreviousWeek}
@@ -468,6 +562,7 @@ export default function WorkoutScreen({
         isWorkoutComplete={isWorkoutComplete}
         isWorkoutPartial={isWorkoutPartial}
         isWorkoutMissed={isWorkoutMissed}
+        getCompletionPercentage={getCompletionPercentage}
         workoutProgram={workoutProgram}
         userId={user?.id}
         overview={overview}
@@ -521,21 +616,19 @@ export default function WorkoutScreen({
           {checkinCard}
         </div>
       )}
-      <div className="mt-4">
+      <div className="mt-8">
         <ChadEntry onOpen={onOpenChad} />
-      </div>
-      {hasAgentKey && (
-        <div className="mt-4">
+        {hasAgentKey && (
           <CoachBoardEntry
             hasUnread={coachHasUnread}
             hasLatestNote={!!latestCoachNote}
             onOpen={onOpenAgentChat}
           />
-        </div>
-      )}
-      {latestCoachNote && (
-        <CoachNoteCard note={latestCoachNote} onOpenChat={onOpenAgentChat} />
-      )}
+        )}
+        {latestCoachNote && (
+          <CoachNoteCard note={latestCoachNote} onOpenChat={onOpenAgentChat} />
+        )}
+      </div>
 
       <ProgramReviewHost
         cycleId={programReview.cycleId}
@@ -547,15 +640,18 @@ export default function WorkoutScreen({
       />
 
       {sessionRest && (
-        <RestTimer
-          key={sessionRest.id}
-          exerciseName={sessionRest.exerciseName}
-          setIndex={sessionRest.setIndex}
-          totalSets={sessionRest.totalSets}
-          restSeconds={sessionRest.restSeconds}
-          onDismiss={() => setSessionRest(null)}
-        />
+        <>
+          {/* Room to scroll the last set clear of the docked timer. */}
+          <div aria-hidden="true" style={{ height: REST_BAR_HEIGHT }} />
+          <RestTimer
+            key={sessionRest.id}
+            restSeconds={sessionRest.restSeconds}
+            next={restNext}
+            anchorRef={rootRef}
+            onDismiss={() => setSessionRest(null)}
+          />
+        </>
       )}
-    </>
+    </div>
   );
 }

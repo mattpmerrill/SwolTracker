@@ -1,25 +1,30 @@
-import { Flame, TrendingUp } from 'lucide-react';
+import { describePosition } from '../../lib/liftBoard';
+
+const FIGURE = 'type-figure text-[52px] leading-none font-bold';
 
 /**
- * Progress stats grid: workouts completed and where the lifter is in their program.
- * `programStatus` comes from buildProgramStatus, which owns every word shown in the second card.
+ * Workouts done and where the lifter is in their program, as figures.
+ * `programStatus` comes from buildProgramStatus, which owns every word of the position.
  */
-export default function ProgressStats({
-  totalCompletedWorkouts,
-  programStatus,
-}) {
+export default function ProgressStats({ totalCompletedWorkouts, programStatus }) {
+  const position = describePosition(programStatus);
   return (
-    <div className="grid grid-cols-2 gap-4 mb-6">
-      <div className="bg-gradient-to-br from-orange-500/10 to-red-500/10 rounded-2xl p-5 border border-orange-500/20">
-        <Flame className="w-8 h-8 text-orange-500 mb-3" />
-        <p className="text-3xl font-bold">{totalCompletedWorkouts}</p>
-        <p className="text-sm text-zinc-400">Workouts Completed</p>
+    <div className="grid grid-cols-2 gap-5 @2xl:flex @2xl:gap-x-20 -mx-5 px-5 pt-4 pb-4 border-b border-line">
+      <div>
+        <p className={FIGURE}>{totalCompletedWorkouts}</p>
+        <p className="mt-1 text-sm text-ash">{totalCompletedWorkouts === 1 ? 'workout done' : 'workouts done'}</p>
       </div>
-      <div className="min-w-0 bg-gradient-to-br from-green-500/10 to-emerald-500/10 rounded-2xl p-5 border border-green-500/20">
-        <TrendingUp className="w-8 h-8 text-green-500 mb-3" />
-        {/* A phrase, not a number: smaller than the count beside it so 'Week 4 of 12' stays on one line. */}
-        <p className="text-xl font-bold leading-9">{programStatus.headline}</p>
-        {programStatus.subline && <p className="text-sm text-zinc-400 line-clamp-2 break-words">{programStatus.subline}</p>}
+      <div className="min-w-0">
+        {position.figure ? (
+          <p className={FIGURE}>
+            {position.figure}
+            <span className="ml-2 text-2xl font-medium tracking-normal text-ash">{position.total}</span>
+          </p>
+        ) : (
+          <p className="type-title text-[25px] min-h-13 flex items-end">{position.phrase}</p>
+        )}
+        {position.caption && <p className="mt-1 text-sm text-ash break-words">{position.caption}</p>}
+        {position.detail && <p className="text-sm text-ash break-words line-clamp-2">{position.detail}</p>}
       </div>
     </div>
   );

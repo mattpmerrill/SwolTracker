@@ -1,25 +1,16 @@
-import { lazy, Suspense } from 'react';
-import { Loader2 } from 'lucide-react';
 import { supabase, db } from '../lib/supabase';
 import ProgramBuilderHost from './Program/ProgramBuilderHost';
+import { lazyWithBoundary } from './lazyWithBoundary';
 
 // Modals render null while closed, so mount-on-open + lazy keeps them out of
 // the entry chunk without changing close behavior. Each loads once, on demand.
-const AgentChatPanel = lazy(() => import('./AgentChat/AgentChatPanel'));
-const ChadPanel = lazy(() => import('./Chad/ChadPanel'));
-const SettingsModal = lazy(() => import('./Modals/SettingsModal'));
-const EquipmentModal = lazy(() => import('./Modals/EquipmentModal'));
-const AddLiftModal = lazy(() => import('./Maxes/AddLiftModal'));
-const ProfileArea = lazy(() => import('./Profile/ProfileArea'));
-const AdminArea = lazy(() => import('./admin/AdminArea'));
-
-function OverlayFallback() {
-  return (
-    <div className="fixed inset-0 z-50 bg-zinc-950/60 flex items-center justify-center">
-      <Loader2 className="w-8 h-8 animate-spin text-orange-500" />
-    </div>
-  );
-}
+const AgentChatPanel = lazyWithBoundary(() => import('./AgentChat/AgentChatPanel'), 'Coach Board');
+const ChadPanel = lazyWithBoundary(() => import('./Chad/ChadPanel'), 'Chad');
+const SettingsModal = lazyWithBoundary(() => import('./Modals/SettingsModal'), 'Settings');
+const EquipmentModal = lazyWithBoundary(() => import('./Modals/EquipmentModal'), 'Add equipment');
+const AddLiftModal = lazyWithBoundary(() => import('./Maxes/AddLiftModal'), 'Add a lift');
+const ProfileArea = lazyWithBoundary(() => import('./Profile/ProfileArea'), 'Profile');
+const AdminArea = lazyWithBoundary(() => import('./admin/AdminArea'), 'Admin');
 
 /**
  * Aggregated mount point for every app-level modal / overlay so the root
@@ -39,81 +30,67 @@ export default function AppModals({
   return (
     <>
       {agentChat.showPanel && (
-        <Suspense fallback={<OverlayFallback />}>
-          <AgentChatPanel
-            isOpen
-            messages={agentChat.messages}
-            loading={agentChat.loading}
-            input={agentChat.input}
-            sending={agentChat.sending}
-            chatEndRef={agentChat.chatEndRef}
-            onClose={agentChat.close}
-            onInputChange={agentChat.setInput}
-            onSend={agentChat.send}
-            onDelete={agentChat.remove}
-          />
-        </Suspense>
+        <AgentChatPanel
+          isOpen
+          messages={agentChat.messages}
+          loading={agentChat.loading}
+          input={agentChat.input}
+          sending={agentChat.sending}
+          chatEndRef={agentChat.chatEndRef}
+          onClose={agentChat.close}
+          onInputChange={agentChat.setInput}
+          onSend={agentChat.send}
+          onDelete={agentChat.remove}
+        />
       )}
 
       {chad.isOpen && (
-        <Suspense fallback={<OverlayFallback />}>
-          <ChadPanel
-            messages={chad.messages}
-            pending={chad.pending}
-            loading={chad.loading}
-            onClose={chad.close}
-            onSend={chad.send}
-            onDecide={chad.decide}
-            onReset={chad.reset}
-          />
-        </Suspense>
+        <ChadPanel
+          messages={chad.messages}
+          pending={chad.pending}
+          loading={chad.loading}
+          onClose={chad.close}
+          onSend={chad.send}
+          onDecide={chad.decide}
+          onReset={chad.reset}
+        />
       )}
 
       {settings.isOpen && (
-        <Suspense fallback={<OverlayFallback />}>
-          <SettingsModal supabase={supabase} {...settings} />
-        </Suspense>
+        <SettingsModal supabase={supabase} {...settings} />
       )}
 
       {equipment.isOpen && (
-        <Suspense fallback={<OverlayFallback />}>
-          <EquipmentModal
-            isOpen
-            equipmentName={equipment.name}
-            onNameChange={equipment.onNameChange}
-            onAdd={equipment.onAdd}
-            onClose={equipment.onClose}
-          />
-        </Suspense>
+        <EquipmentModal
+          isOpen
+          equipmentName={equipment.name}
+          onNameChange={equipment.onNameChange}
+          onAdd={equipment.onAdd}
+          onClose={equipment.onClose}
+        />
       )}
 
-      {/* Renders nothing until an entry point sets `entry`; it has its own lazy chunk and fallback. */}
+      {/* Renders nothing until an entry point sets `entry`; it has its own lazy chunk and loading state. */}
       <ProgramBuilderHost {...programBuilder} />
 
       {addLift.isOpen && (
-        <Suspense fallback={<OverlayFallback />}>
-          <AddLiftModal
-            isOpen
-            liftName={addLift.name}
-            liftWeight={addLift.weight}
-            onLiftNameChange={addLift.onNameChange}
-            onLiftWeightChange={addLift.onWeightChange}
-            onAdd={addLift.onAdd}
-            onClose={addLift.onClose}
-          />
-        </Suspense>
+        <AddLiftModal
+          isOpen
+          liftName={addLift.name}
+          liftWeight={addLift.weight}
+          onLiftNameChange={addLift.onNameChange}
+          onLiftWeightChange={addLift.onWeightChange}
+          onAdd={addLift.onAdd}
+          onClose={addLift.onClose}
+        />
       )}
 
       {admin.isOpen && (
-        <Suspense fallback={<OverlayFallback />}>
-          <AdminArea onClose={admin.onClose} db={db} />
-        </Suspense>
+        <AdminArea onClose={admin.onClose} db={db} />
       )}
 
       {profile && (
-        <Suspense fallback={<OverlayFallback />}>
-          <ProfileArea {...profile} />
-        </Suspense>
+        <ProfileArea {...profile} />
       )}
     </>
   );

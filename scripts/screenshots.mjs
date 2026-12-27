@@ -130,9 +130,9 @@ async function openApp(page) {
 async function selectWorkoutDay(page) {
   const abbr = workoutDay().slice(0, 3);
   const dayButton = page.getByRole('button', { name: new RegExp(`^${abbr}\\s*\\d+$`) });
-  // The week strip is collapsed behind "This week" on the today-first layout.
+  // The week strip can be collapsed behind its toggle.
   if (!(await dayButton.isVisible())) {
-    await page.getByRole('button', { name: /This week/ }).click();
+    await page.getByTestId('program-strip-toggle').click();
   }
   await dayButton.click();
   // First exercise card proves the day's program rendered
@@ -153,7 +153,7 @@ async function main() {
         const context = await newContext(browser, viewport, null);
         const page = await context.newPage();
         await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-        await page.getByText('Welcome Back').waitFor({ timeout: 30000 });
+        await page.getByRole('button', { name: 'Continue with Google' }).waitFor({ timeout: 30000 });
         await shoot(page, `login-${suffix}`);
         await context.close();
       }
@@ -176,20 +176,20 @@ async function main() {
         await shoot(page, `workout-${suffix}`);
       }
       if (wanted('maxes')) {
-        await tab(page, '1RM');
+        await tab(page, 'Maxes');
         await page.getByText(/Barbell Bench Press|Bench/).first().waitFor({ timeout: 15000 });
         await shoot(page, `maxes-${suffix}`);
       }
       if (wanted('progress')) {
         await tab(page, 'Progress');
-        await page.getByText('Track your gains over time').waitFor({ timeout: 15000 });
+        await page.getByRole('heading', { name: /Progress/ }).waitFor({ timeout: 15000 });
         await shoot(page, `progress-${suffix}`);
       }
 
       if (suffix === 'mobile') {
         if (wanted('coach-board')) {
           await tab(page, 'Workout');
-          await page.getByRole('button', { name: /Open Coach Board/ }).click();
+          await page.getByRole('button', { name: /Open Coach Board/ }).first().click();
           await page.getByText(/Week 3 review/).first().waitFor({ timeout: 15000 });
           await shoot(page, 'coach-board-mobile');
           await page.keyboard.press('Escape');

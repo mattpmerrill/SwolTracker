@@ -170,7 +170,6 @@ async function loadUserBundle(authUser) {
         member_name: b.buddy_name,
         member_avatar: b.buddy_avatar,
         member_avatar_url: b.buddy_avatar_url || null,
-        member_email: b.buddy_email,
         joined_at: b.connected_at,
       }));
     }
@@ -184,7 +183,7 @@ async function loadUserBundle(authUser) {
     maxes: maxes || {},
     buddies: buddies.map((b) => b.buddy_id),
     buddyProfiles: buddies.reduce((acc, b) => {
-      acc[b.buddy_id] = { id: b.buddy_id, name: b.buddy_name, avatar: b.buddy_avatar, email: b.buddy_email };
+      acc[b.buddy_id] = { id: b.buddy_id, name: b.buddy_name, avatar: b.buddy_avatar };
       return acc;
     }, {}),
     receivedRequests: receivedRequests.map((r) => ({ id: r.request_id, from: r.sender_id, name: r.sender_name, avatar: r.sender_avatar, timestamp: r.created_at })),
@@ -220,7 +219,7 @@ async function loadUserBundle(authUser) {
       db.hasProgramWeeks(programGymId).catch(() => null),
       db.getWorkoutLogsInWeekRange(gymId, logFromWeek),
       db.getWorkoutCompletions(gymId),
-      db.getMissedDays(gymId),
+      db.getMissedDays(gymId, userId),
       // Same gym as the program rows, so a group member sees the leader's programs.
       readProgramCycles(programGymId),
     ]);

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
@@ -43,5 +43,50 @@ describe('IDOR guards in SQL (slice 2.5)', () => {
       expect(body).toContain('is_admin(auth.uid())');
       expect(body).toContain('forbidden');
     }
+  });
+
+  it('a buddy sees a name and a picture, never the profile row, sets, maxes or e-mail (050)', () => {
+    const sql = readMigration('050-buddies-name-and-picture.sql');
+    for (const policy of [
+      '"Users can view buddy profiles" ON public.profiles',
+      '"Users can view gym member profiles" ON public.profiles',
+      '"View gym buddy maxes" ON public.user_maxes',
+      '"view_gym_buddy_maxes" ON public.user_maxes',
+      '"View gym buddy logs" ON public.workout_logs',
+      '"view_gym_buddy_logs" ON public.workout_logs',
+    ]) expect(sql).toContain(`DROP POLICY IF EXISTS ${policy}`);
+    expect(sql).not.toContain('p.email');
+    // A later migration must not open them again.
+    const later = readdirSync(join(root, 'migrations')).filter((name) => name > '050-z');
+    for (const name of later) {
+      expect(readMigration(name), name).not.toMatch(/CREATE POLICY[^;]*ON (public\.)?profiles[^;]*(buddy_requests|gym_members)/i);
+    }
+  });
+
+  it('group links go through the invite functions, and a skip reason is not shared (051)', () => {
+    const sql = readMigration('051-group-links-and-skip-reasons.sql');
+    expect(sql).toContain('DROP POLICY IF EXISTS "buddy_requests_insert" ON public.buddy_requests');
+    expect(sql).toContain('DROP POLICY IF EXISTS "buddy_requests_update" ON public.buddy_requests');
+    expect(sql).toContain('REVOKE INSERT, UPDATE ON public.buddy_requests FROM anon, authenticated');
+    expect(sql).toContain('DROP POLICY IF EXISTS "Users view gym missed days" ON public.missed_days');
+    const start = sql.indexOf('CREATE OR REPLACE FUNCTION public.get_gym_skipped_days');
+    const body = sql.slice(start, sql.indexOf('$function$;', start));
+    expect(body).toContain('gm.user_id = auth.uid()');
+    expect(body).not.toContain('reason');
+  });
+
+  it('nobody can add themselves to a gym or change a role (052)', () => {
+    const sql = readMigration('052-gym-membership-writes.sql');
+    expect(sql).toContain('DROP POLICY IF EXISTS "gym_members_insert" ON public.gym_members');
+    expect(sql).toContain('REVOKE INSERT, UPDATE ON public.gym_members FROM anon, authenticated');
+    for (const name of readdirSync(join(root, 'migrations')).filter((file) => file > '052-z')) {
+      expect(readMigration(name), name).not.toMatch(/GRANT[^;]*(INSERT|UPDATE|ALL)[^;]*ON (TABLE )?(public\.)?(gym_members|buddy_requests)\b/i);
+    }
+  });
+
+  it('an anonymous caller cannot create a gym (053)', () => {
+    const sql = readMigration('053-create-user-gym-signed-in-only.sql');
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.create_user_gym(uuid, text) FROM PUBLIC, anon');
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.create_user_gym(uuid, text) TO authenticated, service_role');
   });
 });

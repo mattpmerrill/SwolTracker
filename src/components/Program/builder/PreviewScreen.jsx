@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import { describePreviewWeeks, describeScrollEdges, describeWeekForPreview, scrollLeftByPage, scrollLeftToReveal, STRIP_FADE_PX } from '../../../lib/programBuilderFlow';
 import { isRedoing } from '../../../lib/programBuilderState';
+import ExerciseFigure from '../../Exercise/ExerciseFigure';
+import { findMotion } from '../../../lib/exerciseMotion';
 import { FOCUS_RING, PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING, SECONDARY_BUTTON } from './styles';
 
 // Where a tab sits in the strip's scrolled content, which is what the pure scroll functions take.
@@ -16,9 +18,9 @@ const measureTabs = (strip, tabs) => tabs.filter(Boolean).map((tab) => measureTa
 // strings, so Tailwind finds them. Keyed by "<fade the start>-<fade the end>".
 const FADE = {
   'false-false': '',
-  'false-true': '[mask-image:linear-gradient(to_right,#000_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
-  'true-false': '[mask-image:linear-gradient(to_left,#000_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
-  'true-true': '[mask-image:linear-gradient(to_right,transparent_28px,#000_44px,#000_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
+  'false-true': '[mask-image:linear-gradient(to_right,black_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
+  'true-false': '[mask-image:linear-gradient(to_left,black_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
+  'true-true': '[mask-image:linear-gradient(to_right,transparent_28px,black_44px,black_calc(100%_-_44px),transparent_calc(100%_-_28px))]',
 };
 
 const NO_EDGES = { start: false, end: false, hiddenStart: 0, hiddenEnd: 0 };
@@ -37,7 +39,7 @@ function StripArrow({ side, count, onClick }) {
       aria-hidden="true"
       data-testid={`builder-weeks-${side}`}
       onClick={onClick}
-      className={`absolute inset-y-0 z-10 w-7 flex flex-col items-center justify-center text-orange-300 ${start ? 'left-0' : 'right-0'}`}
+      className={`absolute inset-y-0 z-10 w-7 flex flex-col items-center justify-center text-chalk ${start ? 'left-0' : 'right-0'}`}
     >
       <Icon className="w-5 h-5" />
       {count > 0 && <span className="text-xs font-semibold tabular-nums">+{count}</span>}
@@ -49,14 +51,14 @@ function VarietyLine({ program, busy, onMoreVariety }) {
   const { level, headline, detail } = program.varietyText;
   const low = level === 'low';
   return (
-    <div className={`rounded-2xl border px-4 py-3 ${low ? 'border-amber-500/40 bg-amber-500/10' : 'border-zinc-800 bg-zinc-950/60'}`}>
-      <p className={`flex items-start gap-2 text-sm font-semibold ${low ? 'text-amber-200' : 'text-white'}`}>
-        {low && <AlertTriangle aria-hidden="true" className="mt-0.5 w-4 h-4 shrink-0" />}
+    <div className="border-y border-line py-3">
+      <p className={`flex items-start gap-2 text-base font-semibold text-balance ${low ? 'text-warn' : 'text-chalk'}`}>
+        {low && <AlertTriangle aria-hidden="true" className="mt-1 w-4 h-4 shrink-0" />}
         <span>{headline}</span>
       </p>
-      {detail && <p className="mt-1 text-sm text-zinc-300">{detail}</p>}
+      {detail && <p className="mt-1 text-sm text-ash">{detail}</p>}
       {low && (
-        <button type="button" data-testid="builder-more-variety" onClick={onMoreVariety} disabled={busy} className={`mt-2 ${SECONDARY_BUTTON}`}>
+        <button type="button" data-testid="builder-more-variety" onClick={onMoreVariety} disabled={busy} className={`mt-3 ${SECONDARY_BUTTON}`}>
           More variety
         </button>
       )}
@@ -64,27 +66,35 @@ function VarietyLine({ program, busy, onMoreVariety }) {
   );
 }
 
-function Day({ day }) {
+function Day({ day, body }) {
+  // A column for figures only when this day has at least one, so names line up and no day shows empty tiles.
+  const hasFigures = day.exercises.some((exercise) => findMotion(exercise.name));
   return (
-    <li className="rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-3">
-      <p className="text-sm font-semibold text-white">
-        <span className="text-orange-300">{day.day.slice(0, 3)}</span>
-        <span className="mx-1.5 text-zinc-600" aria-hidden="true">&middot;</span>
-        {day.focus}
-      </p>
-      <ul className="mt-2 space-y-1">
+    <li>
+      <h3 className="pt-4 pb-2 border-b border-line text-lg leading-snug">
+        <span className="font-semibold text-chalk">{day.day.slice(0, 3)}</span>
+        <span className="ml-2 text-ash">{day.focus}</span>
+      </h3>
+      <ul>
         {day.exercises.map((exercise, index) => (
           // Names repeat in a day (two sets of the same lift as separate rows), so the position is part of the key.
-          <li key={`${exercise.name}-${index}`} className="min-w-0">
-            <div className="flex items-baseline justify-between gap-3 text-sm min-w-0">
-              <span className="min-w-0 text-zinc-100">{exercise.name}</span>
-              <span className="shrink-0 whitespace-nowrap text-right tabular-nums text-zinc-300">
-                {exercise.setsReps}
-                {exercise.load && <span className="block text-xs text-zinc-400">{exercise.load}</span>}
+          <li key={`${exercise.name}-${index}`} className="flex gap-3 py-3 border-b border-line min-w-0">
+            {hasFigures && (
+              <span aria-hidden="true" className="w-12 h-12 shrink-0 rounded-thumb bg-raise overflow-hidden">
+                <ExerciseFigure name={exercise.name} body={body} className="w-full h-full" />
               </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-3 min-w-0">
+                <span className="min-w-0 text-base font-semibold text-chalk break-words">{exercise.name}</span>
+                <span className="shrink-0 whitespace-nowrap text-right text-base text-chalk type-figure">
+                  {exercise.setsReps}
+                  {exercise.load && <span className="block text-sm text-ash">{exercise.load}</span>}
+                </span>
+              </div>
+              {/* The coaching cue wraps under the name, full width, instead of being cut off in the narrow right column. */}
+              {exercise.note && <p className="mt-1 text-sm leading-snug text-ash break-words max-w-[60ch]">{exercise.note}</p>}
             </div>
-            {/* The coaching cue wraps under the name, full width, instead of being cut off in the narrow right column. */}
-            {exercise.note && <p className="mt-0.5 text-xs leading-snug text-zinc-400 break-words line-clamp-3">{exercise.note}</p>}
           </li>
         ))}
       </ul>
@@ -92,31 +102,31 @@ function Day({ day }) {
   );
 }
 
-function WeekPanel({ program, index, view, busy, error, onRedo, panelId, tabId }) {
+function WeekPanel({ program, index, view, busy, error, onRedo, panelId, tabId, body }) {
   const week = describeWeekForPreview(program.weeks[index], program.filledRestDays[index] ?? []);
   return (
-    <div id={panelId} role="tabpanel" aria-labelledby={tabId} aria-busy={busy || undefined} className="space-y-3">
+    <div id={panelId} role="tabpanel" aria-labelledby={tabId} aria-busy={busy || undefined} className="mt-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-base font-semibold text-white">{view.title}</p>
-          <p className="text-sm text-zinc-300">{view.dateRange}</p>
-          {view.copied && <p className="mt-1 text-sm font-semibold text-amber-300">Same as the week before</p>}
+          <p className="text-xl font-semibold text-chalk">{view.title}</p>
+          <p className="text-sm text-ash">{view.dateRange}</p>
+          {view.copied && <p className="mt-1 text-sm font-semibold text-warn">Same as the week before</p>}
         </div>
-        <button type="button" data-testid={`builder-redo-${index}`} onClick={onRedo} disabled={busy} className={`${SECONDARY_BUTTON} shrink-0 flex items-center gap-2`}>
+        <button type="button" data-testid={`builder-redo-${index}`} onClick={onRedo} disabled={busy} className={`${SECONDARY_BUTTON} shrink-0`}>
           {busy
             ? <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin" />
             : <RefreshCw aria-hidden="true" className="w-4 h-4" />}
           {busy ? 'Writing...' : 'Redo this week'}
         </button>
       </div>
-      {error && <p role="alert" className="text-sm text-amber-300">{error}</p>}
-      {busy && <p role="status" className="text-sm text-orange-300">Writing this week again. The days below are the old version.</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-warn">{error}</p>}
+      {busy && <p role="status" className="mt-2 text-sm text-chalk">Writing this week again. The days below are the old version.</p>}
       <div className={busy ? 'opacity-40' : undefined}>
-        <ul className="space-y-2">
-          {week.days.map((day) => <Day key={day.day} day={day} />)}
+        <ul>
+          {week.days.map((day) => <Day key={day.day} day={day} body={body} />)}
         </ul>
-        {week.restLine && <p className="mt-2 text-sm text-zinc-400">{week.restLine}</p>}
-        {week.filledLine && <p className="mt-1 text-xs text-zinc-500">{week.filledLine}</p>}
+        {week.restLine && <p className="mt-3 text-sm text-ash">{week.restLine}</p>}
+        {week.filledLine && <p className="mt-1 text-sm text-ash">{week.filledLine}</p>}
       </div>
     </div>
   );
@@ -126,7 +136,7 @@ function WeekPanel({ program, index, view, busy, error, onRedo, panelId, tabId }
  * The program as written, to read before saving: its name and goal, how new it is, and every week
  * on its own tab. A redo marks only its own week busy; the other weeks stay usable.
  */
-export default function PreviewScreen({ builder, headingRef }) {
+export default function PreviewScreen({ builder, headingRef, body }) {
   const { state, actions } = builder;
   const { program } = state;
   const [selected, setSelected] = useState(0);
@@ -189,7 +199,7 @@ export default function PreviewScreen({ builder, headingRef }) {
     <div className="space-y-5">
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>{program.name}</h2>
-        {program.goal && <p className="mt-1 text-sm text-zinc-300">{program.goal}</p>}
+        {program.goal && <p className="mt-2 text-base text-ash">{program.goal}</p>}
       </div>
 
       <VarietyLine program={program} busy={isRedoing(state)} onMoreVariety={actions.moreVariety} />
@@ -213,11 +223,11 @@ export default function PreviewScreen({ builder, headingRef }) {
                   aria-controls={`${tabsId}-panel-${view.index}`}
                   tabIndex={active ? 0 : -1}
                   onClick={() => setSelected(view.index)}
-                  className={`shrink-0 min-h-11 rounded-xl border px-3 text-left text-sm font-semibold ${active ? 'border-orange-500 bg-orange-500/10 text-white' : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'} ${FOCUS_RING}`}
+                  className={`shrink-0 min-h-12 rounded-control border px-3 py-1 text-left text-sm font-semibold ${active ? 'border-chalk bg-chalk text-ground' : 'border-line text-chalk hover:bg-raise'} ${FOCUS_RING}`}
                 >
                   <span className="block whitespace-nowrap">{view.title}</span>
-                  <span className="block whitespace-nowrap text-xs font-medium text-zinc-400">{view.dateRange}</span>
-                  {view.copied && <span className="block whitespace-nowrap text-xs font-medium text-amber-300">Same as the week before</span>}
+                  <span className={`block whitespace-nowrap font-normal ${active ? '' : 'text-ash'}`}>{view.dateRange}</span>
+                  {view.copied && <span className={`block whitespace-nowrap font-normal ${active ? '' : 'text-warn'}`}>Same as the week before</span>}
                 </button>
               );
             })}
@@ -232,10 +242,11 @@ export default function PreviewScreen({ builder, headingRef }) {
           onRedo={() => actions.redoWeek(selected)}
           panelId={`${tabsId}-panel-${selected}`}
           tabId={`${tabsId}-tab-${selected}`}
+          body={body}
         />
       </div>
 
-      <button type="button" onClick={actions.changeRequest} className={`${QUIET_BUTTON} -ml-3`}>Change the request</button>
+      <button type="button" onClick={actions.changeRequest} className={`${QUIET_BUTTON} -ml-5`}>Change the request</button>
     </div>
   );
 }
@@ -250,12 +261,12 @@ export function PreviewFooter({ builder }) {
   return (
     <div className="space-y-2">
       {state.saveError && (
-        <p role="alert" data-testid="builder-save-error" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+        <p role="alert" data-testid="builder-save-error" className="text-sm text-warn">
           {state.saveError.message}
         </p>
       )}
-      <p className="text-sm text-zinc-300" data-testid="builder-target">
-        {target?.dateRange && <span className="font-semibold text-white">Covers {target.dateRange}. </span>}
+      <p className="text-sm text-ash" data-testid="builder-target">
+        {target?.dateRange && <span className="font-semibold text-chalk">Covers {target.dateRange}. </span>}
         {redoing ? 'Saving waits for the week being written.' : target?.summary}
       </p>
       <button type="button" data-testid="builder-save" onClick={actions.requestSave} disabled={redoing} className={PRIMARY_BUTTON}>Save program</button>
