@@ -5,6 +5,12 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   build: {
+    // No <link rel="modulepreload"> for lazy imports. WebKit remembers a failed one until the tab is
+    // closed, reload included, so a part that missed its signal once could never load there.
+    modulePreload: {
+      resolveDependencies: (_file, deps, { hostType }) =>
+        (hostType === 'js' ? deps.filter((dep) => !dep.endsWith('.js')) : deps),
+    },
     rollupOptions: {
       output: {
         // Stable vendor chunks: cached across deploys, so repeat opens only

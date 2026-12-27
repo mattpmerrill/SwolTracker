@@ -1,5 +1,5 @@
-import { Suspense, useId, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DaySelector } from '../Workout';
 import IconButton from '../ui/IconButton';
 import { FOCUS_RING } from '../ui/styles';
@@ -201,15 +201,7 @@ export default function ProgramStrip({
       )}
 
       {sheetOpen && (
-        <Suspense
-          fallback={(
-            <div className="fixed inset-0 z-50 bg-ground/80 flex items-center justify-center" role="status" aria-label="Loading program">
-              <Loader2 className="w-8 h-8 motion-safe:animate-spin text-chalk" />
-            </div>
-          )}
-        >
-          <ProgramOverviewSheet {...overview} onSelectWeek={selectWeek} onReviewProgram={reviewProgram} onPlanProgram={planProgram} onClose={closeSheet} />
-        </Suspense>
+        <ProgramOverviewSheet {...overview} onSelectWeek={selectWeek} onReviewProgram={reviewProgram} onPlanProgram={planProgram} onClose={closeSheet} />
       )}
     </section>
   );

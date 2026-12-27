@@ -5,7 +5,9 @@ import IconButton from '../ui/IconButton';
 import Button from '../ui/Button';
 import { FOCUS_RING } from '../ui/styles';
 import { MOTION_BASE, MOTION_VERSION, findMotion, stillUrl } from '../../lib/exerciseMotion';
-import { logError, ErrorCategory, ErrorSeverity } from '../../lib/errorService';
+import { ErrorSeverity } from '../../lib/errorService';
+import { db } from '../../lib/supabase';
+import { reportFailure } from '../lazyLoad';
 import {
   SPEEDS,
   formChoices,
@@ -63,7 +65,14 @@ export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
 
     const fail = (state, error) => {
       if (abort.signal.aborted) return;
-      logError(error, { category: ErrorCategory.UNKNOWN, severity: ErrorSeverity.WARNING, action: 'exerciseDemo' });
+      reportFailure(error, {
+        db,
+        component: 'ExerciseDemoSheet',
+        operation: 'exerciseDemo',
+        message: `Form demo ${state}`,
+        severity: ErrorSeverity.WARNING,
+        context: { movement: id },
+      });
       canvas.classList.add('opacity-0');
       setStatus(state);
     };

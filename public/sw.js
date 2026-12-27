@@ -42,6 +42,23 @@ async function fetchWithin(path, options = {}) {
   }
 }
 
+// The files a page names: its scripts, style sheet, icons and manifest.
+const namedIn = (html) => [...html.matchAll(/(?:src|href)="(\/(?!\/)[^"]+)"/g)].map((match) => match[1]);
+
+// Puts one file in the cache, or throws. A built file already there is not fetched again.
+async function saveFile(cache, path) {
+  let response = path.startsWith(ASSETS) ? await cache.match(path, matchOptions(path)) : undefined;
+  if (!response) {
+    response = await fetchWithin(path);
+    if (!keepable(response)) throw new Error(`Could not save ${path}`);
+    await cache.put(path, response.clone());
+  }
+  // The style sheet is what names the font.
+  if (!path.endsWith('.css')) return;
+  const css = await response.text();
+  await Promise.all([...css.matchAll(/url\(["']?(\/assets\/[^"')]+)/g)].map((match) => saveFile(cache, match[1])));
+}
+
 // Saves the current app page and the files it needs to start, so an offline start works straight
 // after an update. If the page or a built file cannot be fetched the install fails, and the old
 // worker and its cache stay in charge.
@@ -51,22 +68,22 @@ async function precacheShell() {
   if (page.status !== 200 || !(page.headers.get('content-type') || '').includes('text/html')) {
     throw new Error('No app page to save');
   }
-  const save = async (path) => {
-    const response = await fetchWithin(path);
-    if (!keepable(response)) throw new Error(`Could not save ${path}`);
-    await cache.put(path, response.clone());
-    // The style sheet is what names the font.
-    if (!path.endsWith('.css')) return;
-    const css = await response.text();
-    await Promise.all([...css.matchAll(/url\(["']?(\/assets\/[^"')]+)/g)].map((match) => save(match[1])));
-  };
-  const html = await page.clone().text();
-  const named = [...html.matchAll(/(?:src|href)="(\/(?!\/)[^"]+)"/g)].map((match) => match[1]);
-  await Promise.all(named.map((path) =>
+  await Promise.all(namedIn(await page.clone().text()).map((path) =>
     // Icons and the manifest are welcome but the app starts without them.
-    path.startsWith(ASSETS) ? save(path) : save(path).catch(() => {})));
+    path.startsWith(ASSETS) ? saveFile(cache, path) : saveFile(cache, path).catch(() => {})));
   // Last, so a page is never saved ahead of its files.
   await cache.put('/index.html', page);
+}
+
+// The same rule for a page the lifter visits. It is kept only when every built file it names is, so a
+// deploy whose page arrives and whose script does not leaves the older, complete copy in place.
+async function savePage(request, page) {
+  const cache = await caches.open(CACHE);
+  if ((page.headers.get('content-type') || '').includes('text/html')) {
+    const built = namedIn(await page.clone().text()).filter((path) => path.startsWith(ASSETS));
+    await Promise.all(built.map((path) => saveFile(cache, path)));
+  }
+  await cache.put(request, page);
 }
 
 // The old worker also held the screens this device had opened. Keep those built files.
@@ -98,20 +115,19 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(event));
     return;
   }
 
   event.respondWith(cacheFirst(request));
 });
 
-async function networkFirst(request) {
+async function networkFirst(event) {
+  const { request } = event;
   try {
     const fresh = await fetch(request);
-    if (fresh.ok) {
-      const cache = await caches.open(CACHE);
-      cache.put(request, fresh.clone());
-    }
+    // Saved behind the answer, so the page is not kept waiting.
+    if (fresh.ok) event.waitUntil(savePage(request, fresh.clone()).catch(() => {}));
     return fresh;
   } catch {
     const cached = await caches.match(request);

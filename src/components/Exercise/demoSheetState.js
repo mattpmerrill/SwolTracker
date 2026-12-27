@@ -1,20 +1,11 @@
 // The decisions of the form sheet: what each state says, the choices, and the labels.
-import { motionKey } from '../../lib/exerciseMotion';
 import { REVIEWED_MISTAKES } from './reviewedMistakes';
+
+export { shownAs } from './shownAs';
 
 export const SPEEDS = { full: 1, half: 0.5 };
 
 export const toggleSpeed = (speed) => (speed === SPEEDS.full ? SPEEDS.half : SPEEDS.full);
-
-/**
- * A program's "Reverse Lunges" or "Skull Crushers" does not say which version it means, and the figure
- * has to pick one. When the library's name differs from the program's, say which one is on screen.
- */
-export function shownAs(name, libraryName) {
-  if (!libraryName) return null;
-  const bare = String(name ?? '').replace(/\([^()]*\)/g, ' ');
-  return motionKey(bare) === motionKey(libraryName) ? null : `Shown: ${libraryName}`;
-}
 
 /** What the sheet starts as. A browser that cannot unpack the clips will not on a retry either. */
 export function initialStatus(id, scope) {
