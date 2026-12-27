@@ -74,7 +74,7 @@ export async function buildTrainingInsights(supabase, userId, gymId, lookbackWee
       .gte('week_number', fromWeek),
     supabase
       .from('workout_programs')
-      .select('week_number, program_data, ai_notes')
+      .select('week_number, program_data')
       .eq('gym_id', gymId)
       .gte('week_number', fromWeek)
       .order('week_number', { ascending: false }),
@@ -238,7 +238,6 @@ export async function buildTrainingInsights(supabase, userId, gymId, lookbackWee
       `Current 1RMs: ${Object.keys(maxesMap).length ? Object.entries(maxesMap).map(([n, v]) => `${n} ${v} lbs`).join(', ') : 'None recorded'}.`,
       `Recommended next week: Week ${currentWeek + 1}.`,
     ].join('\n'),
-    programs_context: programs.map((e) => ({ week_number: e.week_number, ai_notes: e.ai_notes || null })),
   }
 }
 
