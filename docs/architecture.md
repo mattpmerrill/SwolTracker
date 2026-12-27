@@ -141,7 +141,10 @@ Bootstrap loads set logs for the most recent 8 calendar weeks only. Completions 
 load in full because the rows are small and Progress totals need them. Moving the week cursor
 outside the loaded window fetches that range on demand (`WorkoutLogContext`, `src/lib/bootstrapLogs.js`).
 Screens and modals are lazy-loaded on first open, and `vite.config.js` splits React and
-Supabase/Zod into stable vendor chunks.
+Supabase/Zod into stable vendor chunks. Each lazy part is made with `lazyWithBoundary`, which owns its
+loading and failure states, so call sites add no `Suspense`. Lazy imports get no
+`<link rel="modulepreload">`: WebKit keeps a failed one failed until the tab is closed. The service
+worker saves a visited page only once the built files it names are cached.
 
 ## Request flow: external AI agent over MCP
 

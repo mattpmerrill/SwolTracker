@@ -1,7 +1,8 @@
 // What to do when a lazily loaded part of the app does not arrive. Plain decisions, no React.
+import { logError, ErrorCategory, ErrorSeverity } from '../lib/errorService';
 
 /** The browsers' words for an import() that failed to fetch or parse (Chrome, Firefox, Safari, Vite). */
-const LOAD_ERROR = /dynamically imported module|module script failed|unable to preload/i;
+const LOAD_ERROR = /dynamically imported module|module script failed|unable to preload|not a valid javascript mime type/i;
 
 export const isLoadError = (error) => LOAD_ERROR.test(String(error?.message));
 
@@ -10,6 +11,13 @@ export function chunkUrl(error, origin) {
   const url = String(error?.message).match(/https?:\/\/[^\s'"]+?\.jsx?(?:\?[^\s'"]*)?(?=$|[\s'"])/)?.[0];
   return url?.startsWith(`${origin}/assets/`) ? url : null;
 }
+
+/**
+ * The module that was asked for, when the message names it. Only the "dynamically imported module"
+ * wording does: Safari's names whichever file answered wrongly, which may be one the part depends on.
+ */
+export const requestedUrl = (error, origin) =>
+  (/dynamically imported module/i.test(String(error?.message)) ? chunkUrl(error, origin) : null);
 
 /** Some browsers remember a failed import for the life of the page; a new address is fetched again. */
 export function retryUrl(url, attempt) {
@@ -35,6 +43,36 @@ export async function probeChunk(url, { fetcher = fetch, online = navigator.onLi
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 'broken' for a part that arrived and then threw, otherwise what probeChunk finds. */
+export async function diagnose(error, origin, options) {
+  return isLoadError(error) ? probeChunk(chunkUrl(error, origin), options) : 'broken';
+}
+
+/** A request that did not get through, in the words of the browsers and of fetchOk. */
+const NETWORK_ERROR = /failed to fetch|load failed|networkerror|network connection was lost|^5\d\d for /i;
+
+/** A weak signal or an update, not a bug in the app. */
+export const isExpectedFailure = (error) =>
+  isLoadError(error) || error?.name === 'AbortError' || NETWORK_ERROR.test(String(error?.message));
+
+/**
+ * Notes a failure. A bug is saved to the error log; an expected one only reaches the console.
+ * Returns whether it was a bug. Only the path of the page is kept: a query or hash can carry tokens.
+ */
+export function reportFailure(error, {
+  db, component, operation, message, severity = ErrorSeverity.ERROR, context = {}, path = globalThis.location?.pathname,
+}) {
+  if (isExpectedFailure(error)) {
+    console.warn(`${message}: not loaded`, error?.message);
+    return false;
+  }
+  logError(db, {
+    category: ErrorCategory.UNKNOWN, severity, component, operation, message, originalError: error,
+    context: { ...context, url: path },
+  });
+  return true;
 }
 
 /**

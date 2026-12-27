@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import Button from './ui/Button';
 import Spinner from './ui/Spinner';
 import { useDialog } from './Exercise/useDialog';
-import { chunkUrl, isLoadError, loadFailure, probeChunk } from './lazyLoad';
-import { logError, ErrorCategory, ErrorSeverity } from '../lib/errorService';
+import { diagnose, loadFailure, reportFailure } from './lazyLoad';
+import { db } from '../lib/supabase';
 
 /** An overlay when there is something to close, otherwise a block where the screen would be. */
 function Notice({ title, onClose, children }) {
@@ -38,7 +38,7 @@ function Dialog({ title, onClose, children }) {
 export function Loading({ title, onClose }) {
   return (
     <Notice title={title} onClose={onClose}>
-      <Spinner className="w-8 h-8 text-ash" />
+      <Spinner label={`Loading ${title}`} className="w-8 h-8 text-ash" />
     </Notice>
   );
 }
@@ -51,12 +51,12 @@ export class Boundary extends Component {
   }
 
   componentDidCatch(error) {
-    logError(error, { category: ErrorCategory.UNKNOWN, severity: ErrorSeverity.WARNING, action: 'lazyLoad' });
-    this.props.onFailed(error);
-    const found = isLoadError(error)
-      ? probeChunk(chunkUrl(error, window.location.origin))
-      : Promise.resolve('broken');
-    found.then((chunk) => this.setState({ chunk }));
+    const { title, onFailed } = this.props;
+    const bug = reportFailure(error, { db, component: 'LazyBoundary', operation: title, message: `${title} failed to render` });
+    // React keeps a caught error away from the window's handler, which is what Sentry listens to.
+    if (bug) window.reportError?.(error);
+    onFailed(error);
+    diagnose(error, window.location.origin).then((chunk) => this.setState({ chunk }));
   }
 
   retry = () => this.setState(({ retries }) => ({ error: null, chunk: null, retries: retries + 1 }));

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { chunkUrl, isLoadError, loadFailure, probeChunk, retryUrl } from '../../lazyLoad';
+import { chunkUrl, diagnose, isExpectedFailure, isLoadError, loadFailure, probeChunk, reportFailure, requestedUrl, retryUrl } from '../../lazyLoad';
 
 const ORIGIN = 'https://app.test';
 const failed = new TypeError(`Failed to fetch dynamically imported module: ${ORIGIN}/assets/Sheet-abc.js`);
@@ -60,10 +60,65 @@ describe('a part of the app that did not load', () => {
   });
 });
 
+describe("Safari's words for a file an update removed", () => {
+  const removed = new TypeError(`'text/html' is not a valid JavaScript MIME type for module script '${ORIGIN}/assets/Sheet-abc.js'.`);
+
+  it('is a load failure, and says the app was updated', async () => {
+    expect(isLoadError(removed)).toBe(true);
+    expect(isLoadError(new TypeError("'text/html' is not a valid JavaScript MIME type."))).toBe(true);
+    const chunk = await diagnose(removed, ORIGIN, { fetcher: answers(200, 'text/html'), online: true });
+    expect(loadFailure({ chunk, retries: 0 }).text).toContain('has been updated');
+  });
+
+  it('is not used to pick the module to retry: it may name a file the part depends on', () => {
+    expect(requestedUrl(removed, ORIGIN)).toBeNull();
+    expect(requestedUrl(failed, ORIGIN)).toBe(`${ORIGIN}/assets/Sheet-abc.js`);
+  });
+});
+
+describe('noting a failure', () => {
+  const places = () => ({ db: { logError: vi.fn() }, component: 'C', operation: 'o', message: 'Maxes failed to render', path: '/maxes' });
+
+  it.each([
+    failed,
+    new TypeError('Importing a module script failed.'),
+    new TypeError('Failed to fetch'),
+    new TypeError('Load failed'),
+    new Error('503 for /motion/clips/a.swm'),
+    Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }),
+  ])('does not report a weak signal as a bug: $message', (error) => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const to = places();
+    expect(isExpectedFailure(error)).toBe(true);
+    expect(reportFailure(error, to)).toBe(false);
+    expect(to.db.logError).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('saves a bug under its own message, with the path only', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const to = places();
+    expect(reportFailure(new TypeError('x is not a function'), to)).toBe(true);
+    const [category, message, severity, userId, component, operation, stack, context] = to.db.logError.mock.calls[0];
+    expect([category, message, severity, userId, component, operation]).toEqual(['unknown', 'Maxes failed to render', 'error', null, 'C', 'o']);
+    expect(stack).toContain('TypeError');
+    expect(context).toMatchObject({ url: '/maxes', originalMessage: 'x is not a function' });
+    spy.mockRestore();
+  });
+});
+
 // One unhandled rejected lazy() unmounts the whole app, in the middle of a workout.
 it('every lazily loaded part of the app has the failure boundary', () => {
   const bare = readdirSync('src', { recursive: true })
     .filter((file) => /\.jsx?$/.test(file) && !/\.test\.|lazyWithBoundary\.js$/.test(file))
     .filter((file) => /(?<![\w.])lazy\(/.test(readFileSync(`src/${file}`, 'utf8')));
   expect(bare).toEqual([]);
+});
+
+// The first argument of logError is the database; an error passed there is logged as "undefined" and lost.
+it('components report failures through reportFailure, never straight to logError', () => {
+  const direct = readdirSync('src/components', { recursive: true })
+    .filter((file) => /\.jsx?$/.test(file) && !/\.test\.|lazyLoad\.js$/.test(file))
+    .filter((file) => /\blogError\(\s*(?!db\b)/.test(readFileSync(`src/components/${file}`, 'utf8')));
+  expect(direct).toEqual([]);
 });

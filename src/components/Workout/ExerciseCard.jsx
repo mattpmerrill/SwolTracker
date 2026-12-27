@@ -10,6 +10,7 @@ import { getRestSeconds } from '../../utils/restCue';
 import { getItem, setItem } from '../../utils/storage';
 import { coachingLine, nextSetLabel, prescriptionLine, splitMuscles } from '../../utils/exerciseView';
 import ExerciseFigure from '../Exercise/ExerciseFigure';
+import { figureCaption } from '../Exercise/shownAs';
 import { findMotion } from '../../lib/exerciseMotion';
 import Button from '../ui/Button';
 import IconButton from '../ui/IconButton';
@@ -56,6 +57,7 @@ export default function ExerciseCard({
   const storageKey = overrideStorageKey('weightOverrides', currentWeek, currentDay, exercise.name);
   const repsStorageKey = overrideStorageKey('repsOverrides', currentWeek, currentDay, exercise.name);
   const [showForm, setShowForm] = useState(false);
+  const [missingFigure, setMissingFigure] = useState(null);
   const [weightOverrides, setWeightOverrides] = useState(() => getItem(storageKey) || {});
   const [repsOverrides, setRepsOverrides] = useState(() => getItem(repsStorageKey) || {});
 
@@ -162,6 +164,8 @@ export default function ExerciseCard({
   const coaching = coachingLine(overloadRecommendation);
   const muscles = splitMuscles(exercise.muscleGroups);
   const hasFigure = Boolean(findMotion(exercise.name));
+  // Only under a picture that is there.
+  const caption = missingFigure === `${exercise.name}|${body}` ? null : figureCaption(exercise.name);
   // A very long name beside the figure would run to seven lines at the full size.
   const longName = hasFigure && exercise.name.length > 28;
   const prescription = prescriptionLine({
@@ -223,9 +227,9 @@ export default function ExerciseCard({
 
   return (
     <div ref={nodeRef}>
-      <div className={`relative -mx-5 px-5 bg-raise lg:rounded-t-control ${hasFigure ? 'min-h-[188px] sm:min-h-[208px] flex flex-col pt-3 pb-1' : 'py-3'}`}>
+      <div className={`relative -mx-5 px-5 bg-raise lg:rounded-t-control ${hasFigure ? `${caption ? 'min-h-[208px] sm:min-h-[228px]' : 'min-h-[188px] sm:min-h-[208px]'} flex flex-col pt-3 pb-1` : 'py-3'}`}>
         {hasFigure && (
-          <ExerciseFigure name={exercise.name} body={body} className={`absolute right-1 top-1 aspect-square ${longName ? 'w-[170px]' : 'w-[180px] sm:w-[200px]'} ${isSkipped ? 'opacity-40' : ''}`} />
+          <ExerciseFigure name={exercise.name} body={body} onMissing={() => setMissingFigure(`${exercise.name}|${body}`)} className={`absolute right-1 top-1 aspect-square ${longName ? 'w-[170px]' : 'w-[180px] sm:w-[200px]'} ${isSkipped ? 'opacity-40' : ''}`} />
         )}
         <div className={hasFigure ? (longName ? 'w-[52%]' : 'w-[46%]') : 'flex items-start gap-2'}>
           <h3 className="min-w-0 flex-1">
@@ -259,6 +263,8 @@ export default function ExerciseCard({
             {swapButton}
           </div>
         )}
+        {/* The extra height above keeps this line clear of the figure's feet. */}
+        {hasFigure && caption && <p className="relative pb-1 text-right text-xs text-ash text-pretty">{caption}</p>}
       </div>
 
       {hasAlternative && (

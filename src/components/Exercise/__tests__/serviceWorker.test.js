@@ -32,17 +32,24 @@ function worker(network, stores = new Map()) {
   };
   new Function('self', 'caches', 'fetch', source)(self, caches, (request, options) =>
     network(typeof request === 'string' ? { url: ORIGIN + request } : request, options));
+  const waiting = [];
   const get = (path, mode = 'cors') => {
     let answer;
-    listeners.fetch({ request: { method: 'GET', mode, url: ORIGIN + path }, respondWith: (r) => (answer = r) });
+    listeners.fetch({
+      request: { method: 'GET', mode, url: ORIGIN + path },
+      respondWith: (r) => (answer = r),
+      waitUntil: (p) => waiting.push(p),
+    });
     return answer;
   };
+  /** What the worker still does after it has answered. */
+  const settled = () => Promise.all(waiting);
   const lifecycle = (type) => async () => {
     let done;
     listeners[type]({ waitUntil: (p) => (done = p) });
     await done;
   };
-  return { stores, open, get, install: lifecycle('install'), activate: lifecycle('activate') };
+  return { stores, open, get, settled, install: lifecycle('install'), activate: lifecycle('activate') };
 }
 
 const file = () => new Response('bytes', { headers: { 'content-type': 'application/octet-stream' } });
@@ -164,5 +171,51 @@ describe('service worker update', () => {
     await sw.get('/assets/Late-new.js');
     net.files = { ...build('new'), '/assets/Late-new.js': () => answer('late', 'text/javascript') };
     expect(await (await sw.get('/assets/Late-new.js')).text()).toBe('late');
+  });
+
+  /** The old build is installed, then a deploy whose page arrives and whose script does not. */
+  async function halfArrived(path) {
+    const net = host(build('old'));
+    const sw = worker(net.fetch);
+    await sw.install();
+    await (await sw.get(path, 'navigate')).text();
+    await sw.settled();
+    net.files = build('new');
+    const real = net.fetch;
+    net.fetch = async (request) => {
+      if (request.url.endsWith('index-new.js')) throw new TypeError('Failed to fetch');
+      return real(request);
+    };
+    return { net, sw: worker((request) => net.fetch(request), sw.stores) };
+  }
+
+  it.each(['/workout', '/index.html'])('keeps the complete page at %s when the new one\'s script is lost', async (path) => {
+    const { net, sw } = await halfArrived(path);
+    expect(await (await sw.get(path, 'navigate')).text()).toContain('index-new.js');
+    await sw.settled();
+    net.online = false;
+    const offline = await sw.get(path, 'navigate');
+    expect(await offline.text()).toContain('/assets/index-old.js');
+    expect(await (await sw.get('/assets/index-old.js')).text()).toBe('js old');
+  });
+
+  it('saves the new page once every built file it names is in the cache', async () => {
+    const net = host(build('old'));
+    const sw = worker(net.fetch);
+    await sw.install();
+    net.files = build('new');
+    await sw.get('/workout', 'navigate');
+    await sw.settled();
+    net.online = false;
+    expect(await (await sw.get('/workout', 'navigate')).text()).toContain('/assets/index-new.js');
+    expect(await (await sw.get('/assets/index-new.js')).text()).toBe('js new');
+    expect(await (await sw.get('/assets/font-new.woff2')).text()).toBe('font');
+  });
+
+  it('answers with the page without waiting for its files', async () => {
+    const files = build('new');
+    const net = host(files);
+    const sw = worker((request) => (request.url.includes('/assets/') ? new Promise(() => {}) : net.fetch(request)));
+    expect(await (await sw.get('/workout', 'navigate')).text()).toContain('index-new.js');
   });
 });
