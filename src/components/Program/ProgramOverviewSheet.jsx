@@ -8,7 +8,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabin
 
 // Shape tells the states apart; color only repeats it.
 function Mark({ state }) {
-  if (state === 'rest') return <span className="w-1 h-1 rounded-full bg-edge" />;
+  if (state === 'rest') return <span className="w-1.5 h-1.5 rounded-full bg-ash" />;
   return (
     <svg viewBox="0 0 16 16" className="w-4 h-4">
       {state === 'done' && <circle cx="8" cy="8" r="7" className="fill-chalk" />}
@@ -18,13 +18,15 @@ function Mark({ state }) {
           <path d="M1.75 8a6.25 6.25 0 0 0 12.5 0Z" className="fill-chalk" />
         </>
       )}
+      {state === 'unlogged' && <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" className="fill-none stroke-warn" strokeWidth="1.75" strokeLinejoin="round" />}
       {state === 'missed' && <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" className="stroke-warn" strokeWidth="2.25" strokeLinecap="round" />}
       {state === 'planned' && <circle cx="8" cy="8" r="6.25" className="fill-none stroke-edge" strokeWidth="1.5" />}
     </svg>
   );
 }
 
-const LEGEND = [['done', 'Done'], ['partial', 'Part done'], ['missed', 'Skipped'], ['planned', 'Planned'], ['rest', 'Rest']];
+// Seven entries with Today: four columns on a phone, so none is left alone on a line.
+const LEGEND = [['done', 'Done'], ['partial', 'Part done'], ['unlogged', 'Not logged'], ['missed', 'Skipped'], ['planned', 'Planned'], ['rest', 'Rest']];
 const COLUMNS = 'grid grid-cols-[5.25rem_repeat(7,minmax(0,1fr))] items-center';
 
 function WeekRow({ week, onSelect }) {
@@ -37,7 +39,7 @@ function WeekRow({ week, onSelect }) {
         type="button"
         onClick={() => onSelect(week.week)}
         aria-label={describeWeekRow(week)}
-        className={`w-full text-left px-5 py-2 -outline-offset-2 hover:bg-raise-2 ${week.isCurrent ? 'bg-raise-2' : ''} ${FOCUS_RING}`}
+        className={`w-full text-left px-5 py-1 -outline-offset-2 hover:bg-raise-2 ${week.isCurrent ? 'bg-raise-2' : ''} ${FOCUS_RING}`}
       >
         <span className={`${COLUMNS} min-h-10`}>
           <span className="min-w-0">
@@ -57,7 +59,7 @@ function WeekRow({ week, onSelect }) {
             : <span className="col-span-7 text-sm text-ash text-center">Not planned</span>}
         </span>
         {week.isCurrent && training.length > 0 && (
-          <span className="mt-1 block text-sm text-ash">
+          <span className="mt-1 block text-sm text-ash lg:grid lg:grid-cols-2 lg:gap-x-6">
             {training.map((day) => (
               <span key={day.day} className="flex">
                 <span className={`w-13 shrink-0 ${day.isToday ? 'text-ember font-semibold' : 'text-chalk'}`}>{day.isToday ? 'Today' : day.day.slice(0, 3)}</span>
@@ -97,7 +99,7 @@ function Group({ group, open, onToggle, onSelectWeek, onReviewProgram }) {
           onClick={onToggle}
           aria-expanded={open}
           aria-controls={bodyId}
-          className={`w-full flex items-center gap-3 px-5 py-4 text-left -outline-offset-2 ${FOCUS_RING}`}
+          className={`w-full flex items-center gap-3 px-5 pt-3 text-left -outline-offset-2 ${group.canReview ? '' : 'pb-3'} ${FOCUS_RING}`}
         >
           <span className="min-w-0 flex-1 block">
             <span className="block text-xl font-bold leading-tight break-words">{group.title}</span>
@@ -112,22 +114,23 @@ function Group({ group, open, onToggle, onSelectWeek, onReviewProgram }) {
           <ChevronDown aria-hidden="true" className={`w-5 h-5 shrink-0 text-ash ${open ? 'rotate-180' : ''}`} />
         </button>
       </h3>
+      {/* Part of the program's heading, and named, so it is never a lone button over the grid. */}
       {group.canReview && (
-        <div className="px-5 pb-3">
+        <div className="px-5 -mt-1.5">
           <button
             type="button"
             data-testid="program-review-open"
             onClick={() => onReviewProgram(group.cycle)}
             aria-label={`Review ${group.title}`}
-            className={`min-h-11 px-5 rounded-control border border-edge text-sm font-semibold hover:bg-raise-2 ${FOCUS_RING}`}
+            className={`min-h-11 text-sm font-semibold text-chalk underline underline-offset-4 rounded ${FOCUS_RING}`}
           >
-            Review
+            Review this program
           </button>
         </div>
       )}
       {open && (
         <div id={bodyId}>
-          <div aria-hidden="true" className={`${COLUMNS} px-5 pb-1 text-xs text-ash border-b border-line`}>
+          <div aria-hidden="true" className={`${COLUMNS} sticky top-0 z-10 bg-raise px-5 py-0.5 text-xs text-ash border-b border-line`}>
             <span />
             {DAYS_OF_WEEK.map((day) => <span key={day} className="text-center">{day.slice(0, 3)}</span>)}
           </div>
@@ -155,6 +158,7 @@ export default function ProgramOverviewSheet({
   isDayDone,
   isDayMissed,
   isDayPartial,
+  hasDayLogs,
   todayDayName,
   isOwner,
   onSelectWeek,
@@ -170,8 +174,8 @@ export default function ProgramOverviewSheet({
   const [openOverrides, setOpenOverrides] = useState({});
 
   const groups = useMemo(
-    () => buildProgramOverview({ workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, todayDayName }),
-    [workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, todayDayName],
+    () => buildProgramOverview({ workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, hasDayLogs, todayDayName }),
+    [workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, hasDayLogs, todayDayName],
   );
 
   useEffect(() => {
@@ -205,13 +209,14 @@ export default function ProgramOverviewSheet({
     };
   }, []);
 
-  // The current week can sit below the fold of a long program. 'center' puts it mid-sheet: with
-  // 'nearest' a current week that is the last row stopped flush against the bottom edge, where
-  // it read as cut off. A list too short to scroll simply stays put. Reduced motion gets an
+  // The current week can sit below the fold of a long program. A week already on screen stays put
+  // (the program's heading stays with it); otherwise 'center' puts it mid-sheet, because 'nearest'
+  // left a last row flush against the bottom edge, where it read as cut off. Reduced motion gets an
   // instant jump instead of a smooth scroll.
   useEffect(() => {
     const row = dialogRef.current?.querySelector('[data-current-week]');
-    if (!row) return;
+    const list = row?.closest('[data-weeks]');
+    if (!list || row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom) return;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
     row.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
   }, []);
@@ -234,7 +239,7 @@ export default function ProgramOverviewSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative flex flex-col w-full max-w-lg max-h-[92dvh] overflow-hidden bg-raise border border-line rounded-t-sheet sm:rounded-sheet"
+        className="relative flex flex-col w-full max-w-lg lg:max-w-3xl max-h-[96dvh] overflow-hidden bg-raise border border-line rounded-t-sheet sm:rounded-sheet"
       >
         <div className="flex items-center justify-between pl-5 pr-3 py-2 border-b border-line shrink-0">
           <h2 id={titleId} className="type-title text-xl">Your program</h2>
@@ -251,15 +256,7 @@ export default function ProgramOverviewSheet({
         {/* The loud action stays under the header instead of in the list: the list scrolls to this week
             when it opens, which would take a button at its top out of sight. */}
         {plan.placement === 'top' && <div className="px-5 py-3 shrink-0 border-b border-line">{planBlock}</div>}
-        <ul aria-hidden="true" className="flex flex-wrap gap-x-3 gap-y-1 px-5 py-2 shrink-0 border-b border-line text-xs text-ash">
-          {/* "Part done" can only be drawn when the caller can tell it apart. */}
-          {LEGEND.filter(([state]) => state !== 'partial' || isDayPartial).map(([state, word]) => (
-            <li key={state} className="flex items-center gap-1.5"><Mark state={state} />{word}</li>
-          ))}
-          <li className="flex items-center gap-1.5"><span className="w-3.5 h-0.5 rounded-full bg-ember" />Today</li>
-        </ul>
-        {/* The bottom padding adds the home-indicator inset, so the last row can scroll clear of the screen edge. */}
-        <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+        <div data-weeks className="flex-1 min-h-0 overflow-y-auto pb-4">
           {!cycles?.length && <p className="px-5 pt-4 text-sm text-ash">{emptyNote}</p>}
           {groups.length === 0 && <p className="px-5 pt-3 text-sm text-ash">No weeks have been planned yet.</p>}
           {groups.map((group) => (
@@ -272,8 +269,16 @@ export default function ProgramOverviewSheet({
               onReviewProgram={onReviewProgram}
             />
           ))}
-          {plan.placement === 'bottom' && <div className="px-5 pt-4">{planBlock}</div>}
+          {plan.placement === 'bottom' && <div className="px-5 pt-4 lg:max-w-sm">{planBlock}</div>}
         </div>
+        {/* The legend sits under the list, so nothing comes between a program's name and its weeks. */}
+        <ul aria-hidden="true" className="grid grid-cols-[repeat(4,auto)] justify-between gap-y-1 sm:flex sm:flex-wrap sm:justify-start sm:gap-x-4 px-5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))] shrink-0 border-t border-line text-xs text-ash">
+          {/* "Part done" can only be drawn when the caller can tell it apart. */}
+          {LEGEND.filter(([state]) => state !== 'partial' || isDayPartial).map(([state, word]) => (
+            <li key={state} className="flex items-center gap-1.5"><span className="w-4 flex justify-center"><Mark state={state} /></span>{word}</li>
+          ))}
+          <li className="flex items-center gap-1.5"><span className="w-4 flex justify-center"><span className="w-3.5 h-0.5 rounded-full bg-ember" /></span>Today</li>
+        </ul>
       </div>
     </div>
   );

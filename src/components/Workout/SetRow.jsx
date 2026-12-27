@@ -26,6 +26,8 @@ function Delta({ from, to, unit = '' }) {
 /**
  * One set in the ledger: number, weight, reps and a round check.
  * `isActive` is the exercise's next unlogged set; `isNext` is the session's (the ember ring).
+ * `isOpenSet` marks the row the screen scrolls to during a rest. `quiet` (a skipped day) takes the
+ * weight off the row; it still logs on a tap.
  *
  * Interaction surfaces:
  *  - Tap the weight text → inline weight editor (stepper + input + reset).
@@ -53,6 +55,8 @@ export default function SetRow({
   lastAvgReps = null,
   isActive = false,
   isNext = false,
+  isOpenSet = false,
+  quiet = false,
 }) {
   const isDisabled = isWorkoutComplete;
   const hasPrescribedWeight = prescribedWeight != null;
@@ -174,7 +178,8 @@ export default function SetRow({
   const rowClickable = !isDisabled && !editingField;
   const canEditWeight = !isDisabled && !isLogged && Boolean(onWeightChange);
   const canEditReps = !isDisabled && !isLogged && Boolean(onRepsChange);
-  const tone = isLogged ? 'text-ash font-medium' : 'text-chalk font-bold';
+  const dim = isLogged || quiet;
+  const tone = dim ? 'text-ash font-medium' : 'text-chalk font-bold';
   const percentText = percentage == null ? '' : `${percentage}% of max`;
   const percentShown = showsPercent({ percentage, isActive, hasWeight });
   const repsText = repsOverride != null ? String(repsOverride) : (reps == null ? '' : String(reps));
@@ -193,7 +198,7 @@ export default function SetRow({
       ? (hasPrescribedWeight ? `Reset to ${prescribedWeight}` : 'Clear weight')
       : (prescribedRepsNumeric != null ? `Reset to ${prescribedRepsNumeric}` : 'Clear reps');
     return (
-      <div data-set-row className="-mx-5 pl-5 pr-2.5 min-h-[60px] py-2 border-b border-line" onClick={(e) => e.stopPropagation()}
+      <div data-set-row data-set-editor className="-mx-5 pl-5 pr-2.5 min-h-[60px] py-2 border-b border-line" onClick={(e) => e.stopPropagation()}
         // A press on a stepper must not blur the input: the blur commits and closes the editor first.
         onMouseDown={(e) => { if (e.target.closest('button')) e.preventDefault(); }}
       >
@@ -245,8 +250,9 @@ export default function SetRow({
   return (
     <div
       data-set-row
+      data-open-set={isOpenSet || undefined}
       onClick={rowClickable ? onLogSet : undefined}
-      className={`-mx-5 pl-5 pr-1 grid grid-cols-[26px_minmax(0,1fr)_auto_60px] items-center min-h-[60px] border-b border-line ${rowClickable ? 'cursor-pointer' : ''}`}
+      className={`scroll-mt-(--header-h) -mx-5 pl-5 pr-1 grid grid-cols-[26px_minmax(0,1fr)_auto_60px] items-center min-h-[60px] border-b border-line ${rowClickable ? 'cursor-pointer' : ''}`}
     >
       <span className="text-sm text-ash type-figure">{setIndex + 1}</span>
 
@@ -258,7 +264,7 @@ export default function SetRow({
               onClick={openWeightEditor}
               disabled={!canEditWeight}
               className={`relative type-figure rounded before:absolute before:-inset-x-2 before:-inset-y-2 ${FOCUS_RING} ${
-                hasWeight ? `text-[25px] leading-tight ${tone}` : 'text-base text-ash'
+                hasWeight ? `${quiet ? 'text-[19px]' : 'text-[25px]'} leading-tight ${tone}` : 'text-base text-ash'
               }`}
               title={canEditWeight ? [isBlankWeight ? 'Tap to record the weight you lifted' : 'Tap to adjust weight', percentText].filter(Boolean).join(', ') : percentText || undefined}
             >
@@ -301,7 +307,7 @@ export default function SetRow({
         title={canEditReps ? 'Tap to log actual reps' : undefined}
       >
         {/* Free text such as "AMRAP, two in reserve" wraps to two lines; the clamp stops a polluted string there. */}
-        <span className={`min-w-0 line-clamp-2 break-words text-right leading-tight type-figure ${isCount ? 'text-[19px]' : 'text-base'} ${isLogged ? 'text-ash font-medium' : `text-chalk ${repsAdjusted ? 'font-extrabold' : 'font-semibold'}`}`}>
+        <span className={`min-w-0 line-clamp-2 break-words text-right leading-tight type-figure ${isCount && !quiet ? 'text-[19px]' : 'text-base'} ${dim ? 'text-ash font-medium' : `text-chalk ${repsAdjusted ? 'font-extrabold' : 'font-semibold'}`}`}>
           {isCount && <span className="mr-1 text-[15px] font-normal text-ash">×</span>}
           {repsText}
         </span>
@@ -320,7 +326,7 @@ export default function SetRow({
           className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
             isLogged
               ? 'bg-chalk text-ground'
-              : isNext ? 'border-[2.5px] border-ember' : 'border-[1.75px] border-edge group-hover:border-chalk'
+              : isNext ? 'border-[2.5px] border-ember' : `${quiet ? 'border border-dashed' : 'border-[1.75px]'} border-edge group-hover:border-chalk`
           }`}
         >
           {isLogged && <Check aria-hidden="true" className="w-[18px] h-[18px]" strokeWidth={3} />}

@@ -101,6 +101,7 @@ describe('buildProgramOverview', () => {
       cycles,
       actualCurrentWeek: 6,
       programStartDate: START,
+      todayDayName: 'Monday',
       isDayDone: doneSet('5-Monday', '5-Friday', '6-Monday'),
       isDayMissed: doneSet('5-Wednesday'),
     });
@@ -243,6 +244,22 @@ describe('day marks in the overview grid', () => {
     expect([first.days[0].state, second.days[0].state]).toEqual(['partial', 'done']);
     expect(first.days.some((day) => day.isToday)).toBe(false);
     expect(second.days.filter((day) => day.isToday).map((day) => day.day)).toEqual(['Wednesday']);
+  });
+
+  it('marks a past training day with nothing recorded as not logged, in the grid and in words', () => {
+    const [past] = buildProgramOverview({
+      workoutProgram: { 2: threeDayWeek() },
+      cycles: [cycle('c1', 'Base', 1, 4)],
+      actualCurrentWeek: 2,
+      programStartDate: START,
+      isDayDone: () => false,
+      isDayMissed: () => false,
+      hasDayLogs: (week, day) => day === 'Wednesday',
+      todayDayName: 'Friday',
+    });
+    const week = past.weeks[1];
+    expect(week.days.map((day) => day.state)).toEqual(['unlogged', 'rest', 'partial', 'rest', 'planned', 'rest', 'rest']);
+    expect(describeWeekRow(week)).toContain('Monday Squat: not logged Wednesday Bench: part done Friday (today) Deadlift: planned');
   });
 
   it('puts a week row into words', () => {

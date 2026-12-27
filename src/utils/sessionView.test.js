@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildLedger, currentExerciseIndex, dayState, isExerciseOpen, isLastOpenSet, needsScroll,
-  programRow, setCountLabel, splitFocus, withoutOverride,
+  buildLedger, currentExerciseIndex, dayState, dayStatus, isExerciseOpen, isLastOpenSet,
+  programDayName, programRow, revealScroll, setCountLabel, splitFocus, withoutOverride,
 } from './sessionView';
 
 const logged = (keys) => (e, s) => keys.includes(`${e}-${s}`);
@@ -90,26 +90,104 @@ describe('the accordion', () => {
   it('forgets the tap on a finished exercise', () => {
     expect(withoutOverride({ 0: true, 2: true }, 0)).toEqual({ 2: true });
   });
+});
 
-  it('scrolls only when the next exercise is out of sight', () => {
-    expect(needsScroll(-20, 800)).toBe(true);
-    expect(needsScroll(700, 800)).toBe(true);
-    expect(needsScroll(200, 800)).toBe(false);
+describe('revealScroll', () => {
+  const view = { viewTop: 60, viewBottom: 700 };
+
+  it('stays put when the next set is already in view, whatever its heading does', () => {
+    expect(revealScroll({ ...view, top: 600, bottom: 660 })).toBe(0);
+    expect(revealScroll({ ...view, top: 60, bottom: 120, headTop: -200 })).toBe(0);
+  });
+
+  it('moves just far enough to clear the rest bar', () => {
+    expect(revealScroll({ ...view, top: 681, bottom: 741 })).toBe(41);
+  });
+
+  it('brings a set above the header down to it', () => {
+    expect(revealScroll({ ...view, top: -10, bottom: 50 })).toBe(-70);
+  });
+
+  it('never pushes the top of the row under the header', () => {
+    expect(revealScroll({ viewTop: 60, viewBottom: 100, top: 90, bottom: 150 })).toBe(30);
+  });
+
+  it('keeps the name of a newly opened exercise on screen when the two fit', () => {
+    expect(revealScroll({ ...view, top: 300, bottom: 360, headTop: -40 })).toBe(0);
+    expect(revealScroll({ ...view, top: 20, bottom: 80, headTop: -230 })).toBe(-290);
+    expect(revealScroll({ ...view, top: 800, bottom: 860, headTop: 500 })).toBe(160);
+  });
+
+  it('never scrolls while a weight or reps editor is open', () => {
+    expect(revealScroll({ ...view, top: 681, bottom: 741, editorOpen: true })).toBe(0);
+  });
+});
+
+describe('dayStatus', () => {
+  const workout = { focus: 'Lower Body', exercises: [{ name: 'Squat', sets: 3 }] };
+  const thursday = { week: 4, actualCurrentWeek: 4, todayDayName: 'Thursday', workout };
+
+  it('calls a past training day nobody finished or skipped not logged', () => {
+    expect(dayStatus({ ...thursday, day: 'Tuesday' })).toBe('unlogged');
+    expect(dayStatus({ ...thursday, week: 3, day: 'Sunday' })).toBe('unlogged');
+  });
+
+  it('keeps today and the future planned', () => {
+    expect(dayStatus({ ...thursday, day: 'Thursday' })).toBe('planned');
+    expect(dayStatus({ ...thursday, day: 'Sunday' })).toBe('planned');
+    expect(dayStatus({ ...thursday, week: 5, day: 'Monday' })).toBe('planned');
+  });
+
+  it('lets what was recorded win over the date', () => {
+    const past = { ...thursday, day: 'Monday' };
+    expect(dayStatus({ ...past, isDone: true })).toBe('done');
+    expect(dayStatus({ ...past, isDone: true, isPartial: true })).toBe('partial');
+    expect(dayStatus({ ...past, isMissed: true })).toBe('missed');
+    expect(dayStatus({ ...past, isDone: true, isMissed: true })).toBe('done');
+  });
+
+  it('does not call a day with sets logged but never finished not logged', () => {
+    expect(dayStatus({ ...thursday, day: 'Monday', hasLogs: true })).toBe('partial');
+    expect(dayStatus({ ...thursday, day: 'Thursday', hasLogs: true })).toBe('planned');
+  });
+
+  it('is rest without exercises or on a day marked as rest', () => {
+    expect(dayStatus({ ...thursday, day: 'Monday', workout: undefined })).toBe('rest');
+    expect(dayStatus({ ...thursday, day: 'Monday', workout: { focus: 'Legs', exercises: [] } })).toBe('rest');
+    expect(dayStatus({ ...thursday, day: 'Monday', workout: { ...workout, focus: 'Rest Day' } })).toBe('rest');
+  });
+});
+
+describe('programDayName', () => {
+  // 03:00 UTC on a Friday is still Thursday evening in Denver.
+  const now = new Date('2026-10-02T03:00:00Z');
+
+  it('names today in the profile zone', () => {
+    expect(programDayName('America/Denver', now)).toBe('Thursday');
+    expect(programDayName('Europe/Berlin', now)).toBe('Friday');
+  });
+
+  it('falls back to the device clock without a usable zone', () => {
+    const local = new Date(2026, 9, 1, 12);
+    expect(programDayName(null, local)).toBe('Thursday');
+    expect(programDayName('Not/AZone', local)).toBe('Thursday');
   });
 });
 
 describe('dayState', () => {
-  const day = { weekPlanned: true, hasWorkout: true };
+  const day = { weekPlanned: true };
 
-  it('names done, partly done, skipped, today and rest', () => {
-    expect(dayState({ ...day, isDone: true })).toMatchObject({ marker: 'done', label: ', done' });
-    expect(dayState({ ...day, isDone: true, isPartial: true })).toMatchObject({ marker: 'partial', label: ', partly done' });
-    expect(dayState({ ...day, isMissed: true, isToday: true })).toMatchObject({ marker: 'skipped', label: ', today, skipped' });
-    expect(dayState({ weekPlanned: true, hasWorkout: false })).toMatchObject({ rest: true, label: ', rest day' });
+  it('names done, partly done, skipped, not logged, today and rest', () => {
+    expect(dayState({ ...day, status: 'done' })).toMatchObject({ marker: 'done', label: ', done' });
+    expect(dayState({ ...day, status: 'partial' })).toMatchObject({ marker: 'partial', label: ', partly done' });
+    expect(dayState({ ...day, status: 'missed', isToday: true })).toMatchObject({ marker: 'skipped', label: ', today, skipped' });
+    expect(dayState({ ...day, status: 'unlogged' })).toMatchObject({ marker: 'unlogged', label: ', not logged' });
+    expect(dayState({ ...day, status: 'planned' })).toMatchObject({ marker: null, label: '' });
+    expect(dayState({ ...day, status: 'rest' })).toMatchObject({ rest: true, label: ', rest day' });
   });
 
   it('does not call a day of an unplanned week a rest day', () => {
-    expect(dayState({ weekPlanned: false, hasWorkout: false }).rest).toBe(false);
+    expect(dayState({ weekPlanned: false, status: 'rest' }).rest).toBe(false);
   });
 });
 

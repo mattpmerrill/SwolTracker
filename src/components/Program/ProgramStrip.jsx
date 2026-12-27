@@ -53,6 +53,7 @@ export default function ProgramStrip({
   actualCurrentWeek,
   weekDates,
   isViewingToday,
+  todayDayName,
   minAvailableWeek,
   maxAvailableWeek,
   onPreviousWeek,
@@ -62,6 +63,7 @@ export default function ProgramStrip({
   isWorkoutComplete,
   isWorkoutPartial,
   isWorkoutMissed,
+  getCompletionPercentage,
   workoutProgram,
   userId,
   overview,
@@ -99,17 +101,17 @@ export default function ProgramStrip({
   };
 
   return (
-    <section data-testid="program-strip" aria-label="Program" className="mb-6">
-      <div className="flex items-center gap-2 mb-2">
+    <section data-testid="program-strip" aria-label="Program" className="mb-4">
+      <div className="flex items-center gap-3 mb-1">
         <button
           type="button"
           data-testid="program-strip-toggle"
           onClick={() => setExpanded((open) => !open)}
           aria-expanded={expanded}
           aria-controls={panelId}
-          className={`min-h-11 min-w-0 flex-1 flex items-center gap-2.5 text-left rounded-control ${FOCUS_RING}`}
+          className={`min-h-11 min-w-0 flex-1 flex items-center gap-1.5 text-left rounded-control ${FOCUS_RING}`}
         >
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0" aria-live="polite">
             {/* One line that never wraps: a long date range truncates instead of orphaning a word. */}
             <span className="flex items-baseline gap-2.5 min-w-0 text-sm">
               <span className="shrink-0 font-semibold text-chalk">{row.title}</span>
@@ -124,26 +126,20 @@ export default function ProgramStrip({
               </span>
             )}
           </span>
-          {isViewingToday && <Chevron expanded={expanded} />}
+          <Chevron expanded={expanded} />
         </button>
         {!isViewingToday && (
-          <>
-            <button
-              type="button"
-              data-testid="program-today"
-              onClick={() => {
-                onGoToCurrentWeek();
-                setExpanded(false);
-              }}
-              className={`shrink-0 min-h-11 px-4 rounded-control border border-edge text-sm font-semibold text-chalk hover:bg-raise-2 ${FOCUS_RING}`}
-            >
-              Today
-            </button>
-            {/* The chevron stays last in the row; the toggle beside it is the labelled control. */}
-            <span onClick={() => setExpanded((open) => !open)} aria-hidden="true" className="shrink-0 h-11 flex items-center cursor-pointer">
-              <Chevron expanded={expanded} />
-            </span>
-          </>
+          <button
+            type="button"
+            data-testid="program-today"
+            onClick={() => {
+              onGoToCurrentWeek();
+              setExpanded(false);
+            }}
+            className={`shrink-0 min-h-11 min-w-11 text-sm text-ash hover:text-chalk underline underline-offset-4 rounded-control ${FOCUS_RING}`}
+          >
+            Today
+          </button>
         )}
       </div>
 
@@ -151,47 +147,51 @@ export default function ProgramStrip({
         currentDay={currentDay}
         currentWeek={currentWeek}
         actualCurrentWeek={actualCurrentWeek}
+        todayDayName={todayDayName}
         weekDates={weekDates}
         onDayChange={onDayChange}
         isWorkoutComplete={isWorkoutComplete}
         isWorkoutPartial={isWorkoutPartial}
         isWorkoutMissed={isWorkoutMissed}
+        getCompletionPercentage={getCompletionPercentage}
         workoutProgram={workoutProgram}
         userId={userId}
       />
 
+      {/* The dates are already in the row above, so the panel holds only what that row does not. */}
       {expanded && (
-        <div id={panelId} className="mt-3 pt-3 pb-1 border-y border-line">
-          <div className="flex items-center justify-between gap-2">
+        <div id={panelId} className="mt-2 border-y border-line">
+          <div className="flex items-center gap-2">
             <IconButton label="Previous week" data-testid="program-week-prev" onClick={onPreviousWeek} disabled={currentWeek <= minAvailableWeek} className="-ml-2.5">
               <ChevronLeft aria-hidden="true" className="w-5 h-5" />
             </IconButton>
-            <p className="min-w-0 text-sm text-chalk text-center" aria-live="polite">
-              {strip.dateRange}
-              <span className="block text-ash">{strip.weekSummaryLabel}</span>
-            </p>
+            <div className="min-w-0 flex-1">
+              {strip.segments.length > 0 && (
+                <>
+                  <p className="mb-2 text-sm leading-tight text-ash truncate">{strip.programName}</p>
+                  <div role="img" aria-label={strip.segmentsLabel} className="flex gap-1.5">
+                    {strip.segments.map((segment) => <Segment key={segment.week} segment={segment} />)}
+                  </div>
+                </>
+              )}
+            </div>
             <IconButton label="Next week" data-testid="program-week-next" onClick={onNextWeek} disabled={currentWeek >= maxAvailableWeek} className="-mr-2.5">
               <ChevronRight aria-hidden="true" className="w-5 h-5" />
             </IconButton>
           </div>
-          {strip.segments.length > 0 && (
-            <>
-              <p className="mt-2 mb-2 text-sm text-ash truncate">{strip.programName}</p>
-              <div role="img" aria-label={strip.segmentsLabel} className="flex gap-1.5">
-                {strip.segments.map((segment) => <Segment key={segment.week} segment={segment} />)}
-              </div>
-            </>
-          )}
-          <button
-            ref={overviewButtonRef}
-            type="button"
-            data-testid="program-overview-open"
-            onClick={() => setSheetOpen(true)}
-            aria-haspopup="dialog"
-            className={`mt-1 min-h-11 text-sm font-semibold text-chalk underline underline-offset-4 rounded-control ${FOCUS_RING}`}
-          >
-            See the whole program
-          </button>
+          <div className="flex items-center justify-between gap-3 pb-1">
+            <p className="min-w-0 truncate text-sm text-ash">{strip.weekSummaryLabel}</p>
+            <button
+              ref={overviewButtonRef}
+              type="button"
+              data-testid="program-overview-open"
+              onClick={() => setSheetOpen(true)}
+              aria-haspopup="dialog"
+              className={`shrink-0 min-h-11 text-sm font-semibold text-chalk underline underline-offset-4 rounded-control ${FOCUS_RING}`}
+            >
+              See the whole program
+            </button>
+          </div>
         </div>
       )}
 

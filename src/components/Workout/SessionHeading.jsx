@@ -21,6 +21,7 @@ export default function SessionHeading({
   onToggleComplete,
   onMarkMissed,
   onClearMissed,
+  onSkipOpenChange,
 }) {
   if (!workout) return null;
 
@@ -28,15 +29,15 @@ export default function SessionHeading({
   const training = workout.focus !== 'Rest Day';
 
   return (
-    <header className="mb-4">
+    <header className="mb-3">
       {/* One wrapping row, so the skip reasons (order-last) open under the ledger. */}
       <div className="flex flex-wrap items-start gap-x-3">
         <h2 className="flex-1 min-w-0 type-title text-[32px] text-chalk break-words">
           <span className="sr-only">{isViewingToday ? `Today, ${currentDay}: ` : `${currentDay}: `}</span>
           {title || currentDay}
         </h2>
-        {canSkip && <SkipDay onMarkMissed={onMarkMissed} className="-my-[5px]" />}
-        <p className="basis-full mt-1.5 flex items-baseline justify-between gap-3 text-[15px] text-ash">
+        {canSkip && <SkipDay onMarkMissed={onMarkMissed} onOpenChange={onSkipOpenChange} className="-my-[5px]" />}
+        <p className="basis-full mt-0.5 flex items-baseline justify-between gap-3 text-[15px] text-ash">
           <span className="min-w-0 break-words">{detail}</span>
           {training && ledger.total > 0 && <span className="shrink-0 type-figure">{setCountLabel(ledger)}</span>}
         </p>
@@ -46,7 +47,7 @@ export default function SessionHeading({
       {training && isWorkoutMissed && (
         <div className="mt-3 flex items-center justify-between gap-3">
           <p className="min-w-0 text-base font-semibold text-warn">Skipped{missedReason ? `: ${missedReason}` : ''}</p>
-          <Button onClick={() => onClearMissed?.()} className="shrink-0">
+          <Button variant="primary" onClick={() => onClearMissed?.()} className="shrink-0">
             <Undo2 aria-hidden="true" className="w-4 h-4" />
             Undo skip
           </Button>
