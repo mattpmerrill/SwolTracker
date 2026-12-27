@@ -1,7 +1,7 @@
 // Class strings for the few controls every screen shares, so they look, size and focus the same.
 // Links and non-button elements use these directly; buttons use Button.jsx.
 
-export const FOCUS_RING = 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chalk';
+export const FOCUS_RING = 'outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chalk';
 
 const BUTTON_BASE = `inline-flex items-center justify-center gap-2 min-h-12 px-5 rounded-control text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 
