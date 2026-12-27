@@ -236,7 +236,7 @@ export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
                   ))}
                 </div>
               )}
-              <p aria-live="polite" className="text-sm text-ash">
+              <p aria-live="polite" className="text-sm text-ash text-pretty">
                 {formCue(mistake)}
               </p>
             </>
