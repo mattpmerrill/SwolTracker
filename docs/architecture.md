@@ -79,14 +79,13 @@ the code is arranged and how new code should be placed.
   Overlays are `/settings` and `/admin`. `/onboarding` is the gate. Paths live in
   `src/lib/routes.js` and `useAppNavigation` maps URL to tab. The week and day cursor and the
   Coach Board panel are React state, not URLs. The PWA `start_url` is `/workout`.
-- **Styling** is Tailwind utility classes on a dark zinc palette (`bg-zinc-900` and `bg-zinc-800`
-  cards, `rounded-xl` to `rounded-3xl` corners, `text-orange-500` and orange-to-red gradients as the brand accent, cyan and teal for
-  anything that belongs to the AI agent). There are no custom theme tokens yet; `src/index.css`
-  only imports Tailwind and adds safe-area helpers for iPhone standalone mode.
+- **Styling** is Tailwind utility classes on the tokens in `src/index.css` (`@theme`): an iron ground,
+  chalk text and one ember accent, in Archivo. [ADR-009](decisions/ADR-009-design-system.md) is the
+  reference. `src/index.css` also holds the safe-area helpers for iPhone standalone mode.
 
 The admin panel (`/admin`, gated by the `is_admin` RPC) has four tabs: dashboard stats, API and
-provider settings, prompt-template editor and error logs. Icons come from `lucide-react` and the
-PR confetti from `canvas-confetti`.
+provider settings, prompt-template editor and error logs. Icons come from `lucide-react`. An
+estimated PR is announced by a banner (`EstimatedPrBanner`).
 
 ### The workout screen: weights and empty states
 
@@ -108,6 +107,12 @@ Pure rules, with tests, keep the components thin:
   a weight (once entered it is a normal weight row, cascades to later sets and logs `actual_weight`). `logSet` stores `actual_weight ?? prescribed_weight`, so a typed 0
   stays 0; a logged blank row reads "No weight" and can be unticked, filled in and ticked again. `mergeNewMaxes` lets a max recorded mid-session in without
   re-prescribing sets that are not done.
+- A set press goes through `isStrayLogTap` (`src/utils/sessionView.js`): for a moment after a log it
+  drops a second press that would hit the card the log just opened, the same set again, or another set
+  now under the finger. A press while a weight or reps editor is open saves the typed value first
+  (`SetRow`), then logs.
+- `dayStatus` (same file) compares calendar dates on the lifter's program clock, so a day before
+  `program_start_date`, today and the future are never shown as not logged.
 - `src/utils/workoutEmptyState.js` decides the body of the screen. A day missing from a saved week is a
   rest day (generated weeks list only training days). `noWorkoutView` gives an owner with no program in
   any week first-program wording and one button into the whole-program builder (the shell's

@@ -160,6 +160,7 @@ export default function ProgramOverviewSheet({
   isDayPartial,
   hasDayLogs,
   todayDayName,
+  todayDate,
   isOwner,
   onSelectWeek,
   onReviewProgram,
@@ -174,8 +175,8 @@ export default function ProgramOverviewSheet({
   const [openOverrides, setOpenOverrides] = useState({});
 
   const groups = useMemo(
-    () => buildProgramOverview({ workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, hasDayLogs, todayDayName }),
-    [workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, hasDayLogs, todayDayName],
+    () => buildProgramOverview({ workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, hasDayLogs, todayDayName, todayDate }),
+    [workoutProgram, cycles, actualCurrentWeek, programStartDate, isDayDone, isDayMissed, isDayPartial, hasDayLogs, todayDayName, todayDate],
   );
 
   useEffect(() => {

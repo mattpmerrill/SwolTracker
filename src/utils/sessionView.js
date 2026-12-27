@@ -3,6 +3,7 @@
  * day row and the program row. No React; the components only lay these out.
  */
 
+import { formatCalendarDate, getWeekDates, parseCalendarDate, todayInZone } from '../../shared/week-math';
 import { DAYS_OF_WEEK } from '../constants';
 import { getTodayDayName, isValidTimeZone } from './date';
 
@@ -105,22 +106,64 @@ export function programDayName(timeZone, now = new Date()) {
   return getTodayDayName(timeZone && isValidTimeZone(timeZone) ? { timeZone, now } : { now });
 }
 
+/** Today's calendar date (YYYY-MM-DD) on the same clock. */
+export function programToday(timeZone, now = new Date()) {
+  return formatCalendarDate(timeZone && isValidTimeZone(timeZone) ? todayInZone(timeZone, now) : now);
+}
+
 /**
- * What one day of one program week is. Past means before today on the program clock; a past training
- * day nobody finished or skipped is `unlogged`, never `planned`. A past day with some sets logged but
- * not finished is `partial`: calling it not logged would be false.
+ * Whether this day of this program week could have been trained and is over: on or after the program's
+ * start date and before today, as calendar dates. The week number alone cannot say: it is clamped to 1
+ * before a program starts, and week 1 opens on the Monday before a midweek start.
+ */
+function isOverdue({ programStartDate, week, day, todayDate }) {
+  if (!programStartDate || !todayDate) return false;
+  const date = getWeekDates(programStartDate, week).start;
+  date.setDate(date.getDate() + DAYS_OF_WEEK.indexOf(day));
+  const key = formatCalendarDate(date);
+  return key >= formatCalendarDate(parseCalendarDate(programStartDate)) && key < todayDate;
+}
+
+/**
+ * What one day of one program week is. A training day that is overdue and was never finished or skipped
+ * is `unlogged`; one with some sets logged is `partial`, since calling it not logged would be false.
+ * Today, the future and days before the program started are `planned`.
  */
 export function dayStatus({
-  week, day, actualCurrentWeek, todayDayName, workout,
+  week, day, programStartDate, todayDate, workout,
   isDone = false, isPartial = false, isMissed = false, hasLogs = false,
 }) {
   if (!workout?.exercises?.length || workout.focus === 'Rest Day') return 'rest';
   if (isDone) return isPartial ? 'partial' : 'done';
   if (isMissed) return 'missed';
-  const past = week < actualCurrentWeek
-    || (week === actualCurrentWeek && DAYS_OF_WEEK.indexOf(day) < DAYS_OF_WEEK.indexOf(todayDayName));
-  if (!past) return 'planned';
+  if (!isOverdue({ programStartDate, week, day, todayDate })) return 'planned';
   return hasLogs ? 'partial' : 'unlogged';
+}
+
+/** How long after a log tap the next one is suspect. */
+export const LOG_TAP_HOLD_MS = 800;
+const SAME_SPOT_PX = 40;
+
+/**
+ * True for the second half of a double tap, which must never write a set. For a moment after a log tap
+ * (`last`) a press is stray when that log changed the open card, when it is on the same set again, or
+ * when it lands on the same spot but another set: the page moved under the finger. A keyboard press has
+ * no spot (`x` is null). A card opened by hand is not a log tap, so it holds nothing back.
+ */
+export function isStrayLogTap(last, tap) {
+  if (!last) return false;
+  const since = tap.at - last.at;
+  if (!(since >= 0 && since < LOG_TAP_HOLD_MS)) return false;
+  if (last.closesCard || tap.setKey === last.setKey) return true;
+  return tap.x != null && last.x != null && Math.hypot(tap.x - last.x, tap.y - last.y) <= SAME_SPOT_PX;
+}
+
+/**
+ * Which exercise header takes keyboard focus after its card opened or closed: the same one, or after
+ * the last set (`finished`) the exercise that opens next, if there is one.
+ */
+export function headerToFocus({ index, finished = false }, currentIndex) {
+  return finished && currentIndex !== null ? currentIndex : index;
 }
 
 const MARKERS = { done: 'done', partial: 'partial', missed: 'skipped', unlogged: 'unlogged' };

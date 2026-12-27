@@ -102,6 +102,7 @@ describe('buildProgramOverview', () => {
       actualCurrentWeek: 6,
       programStartDate: START,
       todayDayName: 'Monday',
+      todayDate: '2026-12-07',
       isDayDone: doneSet('5-Monday', '5-Friday', '6-Monday'),
       isDayMissed: doneSet('5-Wednesday'),
     });
@@ -237,6 +238,7 @@ describe('day marks in the overview grid', () => {
     isDayMissed: () => false,
     isDayPartial: (week) => week === 1,
     todayDayName: 'Wednesday',
+    todayDate: '2026-11-11',
   });
 
   it('tells a part-done day from a done one, and marks today in the current week only', () => {
@@ -256,10 +258,27 @@ describe('day marks in the overview grid', () => {
       isDayMissed: () => false,
       hasDayLogs: (week, day) => day === 'Wednesday',
       todayDayName: 'Friday',
+      todayDate: '2026-11-13',
     });
     const week = past.weeks[1];
     expect(week.days.map((day) => day.state)).toEqual(['unlogged', 'rest', 'partial', 'rest', 'planned', 'rest', 'rest']);
     expect(describeWeekRow(week)).toContain('Monday Squat: not logged Wednesday Bench: part done Friday (today) Deadlift: planned');
+  });
+
+  it.each([
+    ['next Monday, seen on the Saturday before', '2026-12-28', 'Saturday'],
+    ['on a Thursday, seen two days later', '2026-12-24', 'Saturday'],
+  ])('claims no day before the start was missed: a program starting %s', (_, programStartDate, todayDayName) => {
+    const [first] = buildProgramOverview({
+      workoutProgram: { 1: threeDayWeek() },
+      cycles: [cycle('c1', 'Base', 1, 4)],
+      actualCurrentWeek: 1,
+      programStartDate,
+      todayDayName,
+      todayDate: '2026-12-26',
+    });
+    const states = first.weeks[0].days.map((day) => day.state);
+    expect(states.slice(0, 3)).toEqual(['planned', 'rest', 'planned']);
   });
 
   it('puts a week row into words', () => {
