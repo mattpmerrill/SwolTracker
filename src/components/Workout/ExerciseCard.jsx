@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Loader2, Check, ChevronDown, Play } from 'lucide-react';
 import SetRow from './SetRow';
+import { useLatest } from './useExerciseAccordion';
 import ClampedNote from './ClampedNote';
 import { resolveLoggedReps } from '../../utils/workout';
 import { isBodyweightMovement, mergeNewMaxes, resolvePrescribedWeight, setWeightFieldState } from '../../utils/setWeight';
@@ -43,6 +44,7 @@ export default function ExerciseCard({
   isCurrent = false,
   isSkipped = false,
   onFinished,
+  admitLogTap = () => true,
   isResting = false,
   onNextLabel,
   body = 'male',
@@ -74,21 +76,6 @@ export default function ExerciseCard({
   useEffect(() => {
     setItem(repsStorageKey, repsOverrides);
   }, [repsOverrides, repsStorageKey]);
-
-  function handleLogSet(setIdx, data) {
-    onLogSet(exerciseIndex, setIdx, data);
-    const alreadyLogged = isSetLogged(exerciseIndex, setIdx);
-    if (!alreadyLogged && !isWorkoutComplete) {
-      onRestStart?.({
-        exerciseName: exercise.name,
-        exerciseIndex,
-        setIndex: setIdx,
-        totalSets: exercise.sets,
-        restSeconds: getRestSeconds(exercise.reps),
-      });
-    }
-    if (!alreadyLogged && loggedCount + 1 === totalSets) onFinished?.(exerciseIndex);
-  }
 
   const handleWeightChange = useCallback((setIdx, newWeight) => {
     setWeightOverrides((prev) =>
@@ -139,6 +126,34 @@ export default function ExerciseCard({
     reps: sets[activeSet]?.repsOverride ?? exercise.reps,
   });
 
+  // `press` is where and when the set was pressed; a stray second tap writes nothing.
+  function handleLogSet(setIdx, press) {
+    const set = sets[setIdx];
+    const alreadyLogged = isSetLogged(exerciseIndex, setIdx);
+    const closesCard = !alreadyLogged && loggedCount + 1 === totalSets;
+    const setKey = `${currentWeek}-${currentDay}-${exerciseIndex}-${setIdx}`;
+    if (!admitLogTap({ ...press, setKey, index: exerciseIndex, closesCard })) return;
+    onLogSet(exerciseIndex, setIdx, {
+      exerciseName: exercise.name,
+      actualWeight: set.actualWeight,
+      prescribedWeight: set.prescribedWeight,
+      actualReps: resolveLoggedReps(exercise.reps, set.repsOverride),
+      prescribedReps: exercise.reps,
+    });
+    if (!alreadyLogged && !isWorkoutComplete) {
+      onRestStart?.({
+        exerciseName: exercise.name,
+        exerciseIndex,
+        setIndex: setIdx,
+        totalSets: exercise.sets,
+        restSeconds: getRestSeconds(exercise.reps),
+      });
+    }
+    if (closesCard) onFinished?.(exerciseIndex);
+  }
+  // Pressing a set commits an open editor first, so the handler has to read the render after that.
+  const logSet = useLatest(handleLogSet);
+
   // The rest timer lives on the screen; the weight it announces (overrides included) lives here.
   useEffect(() => {
     if (isResting) onNextLabel?.(nextLabel);
@@ -161,6 +176,7 @@ export default function ExerciseCard({
         <h3>
           <button
             type="button"
+            data-exercise-header
             onClick={onToggleOpen}
             aria-expanded={false}
             className={`w-full min-h-[76px] py-2 flex items-center gap-3.5 text-left ${FOCUS_RING}`}
@@ -215,6 +231,7 @@ export default function ExerciseCard({
           <h3 className="min-w-0 flex-1">
             <button
               type="button"
+              data-exercise-header
               onClick={onToggleOpen}
               aria-expanded
               className={`block w-full text-left rounded ${FOCUS_RING}`}
@@ -301,13 +318,7 @@ export default function ExerciseCard({
               isNext={isCurrent && setIdx === activeSet && !isWorkoutComplete}
               isOpenSet={setIdx === activeSet && !isWorkoutComplete}
               quiet={isSkipped}
-              onLogSet={() => handleLogSet(setIdx, {
-                exerciseName: exercise.name,
-                actualWeight: set.actualWeight,
-                prescribedWeight: set.prescribedWeight,
-                actualReps: resolveLoggedReps(exercise.reps, set.repsOverride),
-                prescribedReps: exercise.reps,
-              })}
+              onLogSet={(press) => logSet.current(setIdx, press)}
               onAddMax={() => onAddMax(exercise.name)}
               onWeightChange={(newWeight) => handleWeightChange(setIdx, newWeight)}
               onRepsChange={(newReps) => handleRepsChange(setIdx, newReps)}

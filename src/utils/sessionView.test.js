@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DAYS_OF_WEEK } from '../constants';
 import {
-  buildLedger, currentExerciseIndex, dayState, dayStatus, isExerciseOpen, isLastOpenSet,
-  programDayName, programRow, revealScroll, setCountLabel, splitFocus, withoutOverride,
+  buildLedger, currentExerciseIndex, dayState, dayStatus, isExerciseOpen, isLastOpenSet, headerToFocus, isStrayLogTap, LOG_TAP_HOLD_MS,
+  programDayName, programRow, programToday, revealScroll, setCountLabel, splitFocus, withoutOverride,
 } from './sessionView';
 
 const logged = (keys) => (e, s) => keys.includes(`${e}-${s}`);
@@ -125,7 +126,8 @@ describe('revealScroll', () => {
 
 describe('dayStatus', () => {
   const workout = { focus: 'Lower Body', exercises: [{ name: 'Squat', sets: 3 }] };
-  const thursday = { week: 4, actualCurrentWeek: 4, todayDayName: 'Thursday', workout };
+  // Week 1 is Monday 2026-11-02; week 4 is Nov 23 - 29, so this Thursday is Nov 26.
+  const thursday = { week: 4, programStartDate: '2026-11-02', todayDate: '2026-11-26', workout };
 
   it('calls a past training day nobody finished or skipped not logged', () => {
     expect(dayStatus({ ...thursday, day: 'Tuesday' })).toBe('unlogged');
@@ -136,6 +138,31 @@ describe('dayStatus', () => {
     expect(dayStatus({ ...thursday, day: 'Thursday' })).toBe('planned');
     expect(dayStatus({ ...thursday, day: 'Sunday' })).toBe('planned');
     expect(dayStatus({ ...thursday, week: 5, day: 'Monday' })).toBe('planned');
+  });
+
+  it('claims nothing about a week before a program that starts next Monday', () => {
+    // Saturday 2026-12-26: the week number is clamped to 1, which is still to come.
+    const next = { week: 1, programStartDate: '2026-12-28', todayDate: '2026-12-26', workout };
+    for (const day of DAYS_OF_WEEK) expect(dayStatus({ ...next, day })).toBe('planned');
+  });
+
+  it('leaves the days before a Thursday start neutral', () => {
+    const later = { week: 1, programStartDate: '2026-12-24', todayDate: '2026-12-26', workout };
+    for (const day of ['Monday', 'Tuesday', 'Wednesday']) expect(dayStatus({ ...later, day })).toBe('planned');
+    expect(dayStatus({ ...later, day: 'Thursday' })).toBe('unlogged');
+    expect(dayStatus({ ...later, day: 'Friday' })).toBe('unlogged');
+    expect(dayStatus({ ...later, day: 'Saturday' })).toBe('planned');
+  });
+
+  it('turns over at the week boundary', () => {
+    const monday = { programStartDate: '2026-12-21', todayDate: '2026-12-28', workout };
+    expect(dayStatus({ ...monday, week: 1, day: 'Sunday' })).toBe('unlogged');
+    expect(dayStatus({ ...monday, week: 2, day: 'Monday' })).toBe('planned');
+  });
+
+  it('claims nothing without a start date or a date for today', () => {
+    expect(dayStatus({ ...thursday, day: 'Monday', programStartDate: null })).toBe('planned');
+    expect(dayStatus({ ...thursday, day: 'Monday', todayDate: undefined })).toBe('planned');
   });
 
   it('lets what was recorded win over the date', () => {
@@ -155,6 +182,66 @@ describe('dayStatus', () => {
     expect(dayStatus({ ...thursday, day: 'Monday', workout: undefined })).toBe('rest');
     expect(dayStatus({ ...thursday, day: 'Monday', workout: { focus: 'Legs', exercises: [] } })).toBe('rest');
     expect(dayStatus({ ...thursday, day: 'Monday', workout: { ...workout, focus: 'Rest Day' } })).toBe('rest');
+  });
+});
+
+describe('programToday', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  // 03:00 UTC on the 24th is still the 23rd in Denver and Los Angeles.
+  const now = new Date('2026-12-24T03:00:00Z');
+
+  it('is the calendar date in the profile zone, so a start date is not reached early west of UTC', () => {
+    vi.stubEnv('TZ', 'Europe/Berlin');
+    expect(programToday('America/Denver', now)).toBe('2026-12-23');
+    expect(programToday('Europe/Berlin', now)).toBe('2026-12-24');
+    const workout = { focus: 'Legs', exercises: [{ name: 'Squat', sets: 3 }] };
+    expect(dayStatus({ week: 1, day: 'Wednesday', programStartDate: '2026-12-24', todayDate: '2026-12-26', workout })).toBe('planned');
+  });
+
+  it('keeps a date-only start date on its own day on a device west of UTC', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    expect(programToday(null, now)).toBe('2026-12-23');
+    const workout = { focus: 'Legs', exercises: [{ name: 'Squat', sets: 3 }] };
+    const day = { week: 1, programStartDate: '2026-12-24', todayDate: '2026-12-25', workout };
+    expect(dayStatus({ ...day, day: 'Wednesday' })).toBe('planned');
+    expect(dayStatus({ ...day, day: 'Thursday' })).toBe('unlogged');
+  });
+});
+
+describe('isStrayLogTap', () => {
+  const last = { setKey: 'a', at: 1000, x: 360, y: 500, closesCard: false };
+  const tap = { setKey: 'b', at: 1200, x: 360, y: 560 };
+
+  it('lets the next set be logged quickly when nothing moved', () => {
+    expect(isStrayLogTap(last, tap)).toBe(false);
+    expect(isStrayLogTap(null, tap)).toBe(false);
+  });
+
+  it('drops any press just after a log that changed the open card', () => {
+    const closing = { ...last, closesCard: true };
+    for (const after of [0, 100, 200, 450, 700]) {
+      expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + after, x: 40, y: 200 })).toBe(true);
+    }
+    expect(isStrayLogTap(closing, { ...tap, at: 1000 + LOG_TAP_HOLD_MS })).toBe(false);
+  });
+
+  it('drops a repeat on the same set, by finger or keyboard', () => {
+    expect(isStrayLogTap(last, { ...tap, setKey: 'a' })).toBe(true);
+    expect(isStrayLogTap({ ...last, x: null, y: null }, { setKey: 'a', at: 1100, x: null, y: null })).toBe(true);
+  });
+
+  it('drops a press on the same spot that now holds another set: the page moved', () => {
+    expect(isStrayLogTap(last, { setKey: 'b', at: 1200, x: 372, y: 488 })).toBe(true);
+    expect(isStrayLogTap(last, { setKey: 'b', at: 1200, x: null, y: null })).toBe(false);
+  });
+});
+
+describe('headerToFocus', () => {
+  it('stays on the header that was toggled, and moves on after the last set', () => {
+    expect(headerToFocus({ index: 0 }, 2)).toBe(0);
+    expect(headerToFocus({ index: 0, finished: true }, 1)).toBe(1);
+    expect(headerToFocus({ index: 3, finished: true }, null)).toBe(3);
   });
 });
 

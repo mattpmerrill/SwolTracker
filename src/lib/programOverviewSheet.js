@@ -2,7 +2,7 @@ import { cycleEndWeek, formatCyclePosition, groupWeeksByCycle, resolveCyclePosit
 import { DAYS_OF_WEEK } from '../constants';
 import { getTodayDayName } from '../utils/date';
 import { describeProgramWeek, weekDateRange } from '../utils/programWeekLabel';
-import { dayStatus } from '../utils/sessionView';
+import { dayStatus, programToday } from '../utils/sessionView';
 import { countWeek } from './programOverview';
 import { MEMBER_NEXT_PROGRAM_NOTE } from './programWrapUp';
 
@@ -18,14 +18,14 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-function describeDays(weekProgram, week, { actualCurrentWeek, todayDayName, isDayDone, isDayMissed, isDayPartial, hasDayLogs }) {
+function describeDays(weekProgram, week, { actualCurrentWeek, programStartDate, todayDayName, todayDate, isDayDone, isDayMissed, isDayPartial, hasDayLogs }) {
   return DAYS_OF_WEEK.map((day) => {
     const workout = weekProgram?.[day];
     const state = dayStatus({
       week,
       day,
-      actualCurrentWeek,
-      todayDayName,
+      programStartDate,
+      todayDate,
       workout,
       isDone: Boolean(isDayDone?.(week, day)),
       isPartial: Boolean(isDayPartial?.(week, day)),
@@ -93,6 +93,7 @@ export function buildProgramOverview({
   isDayPartial,
   hasDayLogs,
   todayDayName = getTodayDayName(),
+  todayDate = programToday(),
 }) {
   const usableCycles = Array.isArray(cycles) ? cycles : [];
   const weekNumbers = new Set(
@@ -105,7 +106,7 @@ export function buildProgramOverview({
   const firstCycleStart = usableCycles.length > 0
     ? Math.min(...usableCycles.map((c) => c.startWeek))
     : null;
-  const lookups = { actualCurrentWeek, todayDayName, isDayDone, isDayMissed, isDayPartial, hasDayLogs };
+  const lookups = { actualCurrentWeek, programStartDate, todayDayName, todayDate, isDayDone, isDayMissed, isDayPartial, hasDayLogs };
 
   const groups = groupWeeksByCycle([...weekNumbers], usableCycles).map((group) => {
     const weeks = group.weeks.map((week) => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Check, Minus, Plus, X } from 'lucide-react';
 import { isRepsAdjusted, parseRepsDraft, toActualRepsValue } from '../../utils/workout';
 import { bodyweightRowHint } from '../../utils/bodyweight';
@@ -12,6 +13,18 @@ const STEP_REPS = 1;
 const QUIET_ACTION = `relative text-sm font-semibold text-chalk underline underline-offset-4 rounded before:absolute before:-inset-x-2 before:-inset-y-3 ${FOCUS_RING}`;
 const STEPPER = 'border border-edge';
 const INPUT = `h-11 bg-ground border border-edge rounded-control px-1 type-figure text-[25px] font-bold text-center text-chalk selection:bg-edge selection:text-chalk ${FOCUS_RING}`;
+
+/** The focused field of an open weight or reps editor, in any card. */
+function focusedEditorField() {
+  const focused = globalThis.document?.activeElement;
+  return focused?.closest?.('[data-set-editor]') ? focused : null;
+}
+
+// Without this a press on a row blurs the open editor first: it closes, the rows move up, and the press
+// lands on nothing.
+function holdEditorFocus(e) {
+  if (focusedEditorField()) e.preventDefault();
+}
 
 /** How far a value is from what was prescribed: down is amber, up is chalk. */
 function Delta({ from, to, unit = '' }) {
@@ -175,6 +188,15 @@ export default function SetRow({
     setEditingField(null);
   }
 
+  // Save what is being typed, then log: the pressed set takes the new weight if it cascades to it.
+  function pressLog(e) {
+    const field = focusedEditorField();
+    if (field) flushSync(() => field.blur());
+    // A keyboard click (detail 0) has no place on screen.
+    const keyboard = e.detail === 0;
+    onLogSet({ at: e.timeStamp, keyboard, x: keyboard ? null : e.clientX, y: keyboard ? null : e.clientY });
+  }
+
   const rowClickable = !isDisabled && !editingField;
   const canEditWeight = !isDisabled && !isLogged && Boolean(onWeightChange);
   const canEditReps = !isDisabled && !isLogged && Boolean(onRepsChange);
@@ -251,7 +273,8 @@ export default function SetRow({
     <div
       data-set-row
       data-open-set={isOpenSet || undefined}
-      onClick={rowClickable ? onLogSet : undefined}
+      onClick={rowClickable ? pressLog : undefined}
+      onMouseDown={holdEditorFocus}
       className={`scroll-mt-(--header-h) -mx-5 pl-5 pr-1 grid grid-cols-[26px_minmax(0,1fr)_auto_60px] items-center min-h-[60px] border-b border-line ${rowClickable ? 'cursor-pointer' : ''}`}
     >
       <span className="text-sm text-ash type-figure">{setIndex + 1}</span>
@@ -316,7 +339,7 @@ export default function SetRow({
 
       <button
         type="button"
-        onClick={(e) => { e.stopPropagation(); onLogSet(); }}
+        onClick={(e) => { e.stopPropagation(); pressLog(e); }}
         disabled={isDisabled}
         aria-pressed={isLogged}
         aria-label={`Log set ${setIndex + 1}`}

@@ -54,6 +54,8 @@ export default function ProgramStrip({
   weekDates,
   isViewingToday,
   todayDayName,
+  todayDate,
+  programStartDate,
   minAvailableWeek,
   maxAvailableWeek,
   onPreviousWeek,
@@ -148,6 +150,8 @@ export default function ProgramStrip({
         currentWeek={currentWeek}
         actualCurrentWeek={actualCurrentWeek}
         todayDayName={todayDayName}
+        todayDate={todayDate}
+        programStartDate={programStartDate}
         weekDates={weekDates}
         onDayChange={onDayChange}
         isWorkoutComplete={isWorkoutComplete}

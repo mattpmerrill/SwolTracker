@@ -14,7 +14,7 @@ import { unlockRestAudio } from '../utils/restCue';
 import { buildDaySections } from '../utils/workoutBlocks';
 import { dayHasLoggedSet, getCoachNotes } from '../utils/blockScoreEntry';
 import { dayBodyKind, noWorkoutView } from '../utils/workoutEmptyState';
-import { buildLedger, currentExerciseIndex, isExerciseOpen, isLastOpenSet, programDayName } from '../utils/sessionView';
+import { buildLedger, currentExerciseIndex, isExerciseOpen, isLastOpenSet, programDayName, programToday } from '../utils/sessionView';
 import { figureBody } from '../lib/exerciseMotion';
 import { REST_BAR_HEIGHT } from '../components/Workout/RestTimer';
 import { useExerciseAccordion } from '../components/Workout/useExerciseAccordion';
@@ -114,6 +114,7 @@ export default function WorkoutScreen({
   // "Today" in the strip and the overview follows the program clock, which also numbers the week, so
   // a day is never marked today and past at once.
   const clockDayName = programDayName(user?.timezone);
+  const clockDate = programToday(user?.timezone);
   const isViewingToday = currentWeek === actualCurrentWeek && currentDay === clockDayName;
   const dayComplete = user?.id
     ? isWorkoutComplete(currentWeek, currentDay, user.id)
@@ -300,6 +301,7 @@ export default function WorkoutScreen({
     isDayPartial,
     hasDayLogs,
     todayDayName: clockDayName,
+    todayDate: clockDate,
     isOwner,
     onSelectWeek,
     onReviewProgram: programReview.open,
@@ -316,6 +318,7 @@ export default function WorkoutScreen({
     isDayPartial,
     hasDayLogs,
     clockDayName,
+    clockDate,
     isOwner,
     onSelectWeek,
     programReview.open,
@@ -352,7 +355,7 @@ export default function WorkoutScreen({
     exercises,
     logged,
   );
-  const accordion = useExerciseAccordion({ resetKey: `${currentWeek}-${currentDay}-${dayComplete}` });
+  const accordion = useExerciseAccordion({ resetKey: `${currentWeek}-${currentDay}-${dayComplete}`, currentIndex });
   useRevealNextSet({ rest: sessionRest, currentIndex, nodes: accordion.nodes, rootRef });
   const dayMissed = Boolean(todayWorkout && isWorkoutMissed?.(currentWeek, currentDay, user.id));
   const training = dayBody === 'workout';
@@ -477,7 +480,8 @@ export default function WorkoutScreen({
               return (
                 <ExerciseCard
                   isOpen={isOpen}
-                  onToggleOpen={() => accordion.toggle(exIdx, isOpen)}
+                  onToggleOpen={(event) => accordion.toggle(exIdx, isOpen, event)}
+                  admitLogTap={accordion.admitLogTap}
                   isCurrent={open && exIdx === currentIndex}
                   isSkipped={dayMissed}
                   onFinished={accordion.finish}
@@ -546,6 +550,8 @@ export default function WorkoutScreen({
         weekDates={weekDates}
         isViewingToday={isViewingToday}
         todayDayName={clockDayName}
+        todayDate={clockDate}
+        programStartDate={programStartDate}
         minAvailableWeek={minAvailableWeek}
         maxAvailableWeek={maxAvailableWeek}
         onPreviousWeek={onPreviousWeek}
