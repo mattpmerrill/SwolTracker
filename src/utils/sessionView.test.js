@@ -227,10 +227,11 @@ describe('isStrayLogTap', () => {
     expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + LOG_TAP_HOLD_MS, x: 360, y: 500 })).toBe(false);
   });
 
-  it('counts a tap aimed at another set after that log, as in a superset', () => {
+  it('drops any tap for that moment: the set aimed at may have just moved away from the finger', () => {
     for (const after of [300, 500, 700]) {
-      expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + after, x: 360, y: 580 })).toBe(false);
+      expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + after, x: 360, y: 580 })).toBe(true);
     }
+    expect(isStrayLogTap(closing, { setKey: 'b', at: 1000 + LOG_TAP_HOLD_MS, x: 360, y: 580 })).toBe(false);
   });
 
   it('holds the keyboard after that log, whichever set it presses', () => {
