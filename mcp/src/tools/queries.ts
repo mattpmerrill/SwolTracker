@@ -127,6 +127,14 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
   }
 
   /**
+   * Whether this user may read a gym's ai_notes. They hold what the owner asked for and why a lift was
+   * swapped, which can be an injury, so someone who only follows the program does not get them.
+   */
+  async function canReadProgramNotes(gymId: string): Promise<boolean> {
+    return (await resolveWritableGymId(gymId)) === gymId;
+  }
+
+  /**
    * Same as resolveLeaderProgramGym, but a failed lookup is reported instead of looking like "not a
    * member": { gym: null } is a real miss, { gym: null, error } means the answer is unknown.
    */
@@ -624,7 +632,8 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
     const currentWeek = clock.currentWeek;
     const { fields: weekFields, label: weekLabel } = describeWeek(clock, currentWeek);
 
-    const [{ data: rows }, cycles] = await Promise.all([
+    const [showNotes, { data: rows }, cycles] = await Promise.all([
+      canReadProgramNotes(resolvedGymId),
       supabase
         .from("workout_programs")
         .select("week_number, program_data, ai_notes")
@@ -674,7 +683,7 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
         week_number: row.week_number,
         total_sets: totalSets,
         total_exercises: totalExercises,
-        ai_notes: row.ai_notes,
+        ai_notes: showNotes ? row.ai_notes : null,
         days: dailySummary,
         cycle_id: cycle?.id ?? null,
         week_in_cycle: cycle ? row.week_number - cycle.startWeek + 1 : null,
@@ -920,7 +929,7 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
     const safeLookbackWeeks = Math.max(1, lookbackWeeks || 4);
     const fromWeek = Math.max(1, currentWeek - safeLookbackWeeks + 1);
 
-    const [profileResult, maxesResult, logsResult, completionsResult, missedDaysResult, programsResult, sessionNotesResult, blockScoresResult] =
+    const [profileResult, maxesResult, logsResult, completionsResult, missedDaysResult, programsResult, sessionNotesResult, blockScoresResult, showNotes] =
       await Promise.all([
         get_profile(),
         get_maxes(),
@@ -964,6 +973,7 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
           .eq("gym_id", resolvedGymId)
           .gte("week_number", fromWeek)
           .order("week_number", { ascending: false }),
+        canReadProgramNotes(resolvedGymId),
       ]);
 
     const profile = profileResult.data as Record<string, unknown>;
@@ -1164,7 +1174,7 @@ export function createQueryTools(supabase: SupabaseClient, userId: string) {
         missed_days: missedDays,
         session_notes: sessionNotes,
         block_scores: blockScores,
-        programs_context: programs.map((p) => ({ week_number: p.week_number, ai_notes: p.ai_notes })),
+        programs_context: programs.map((p) => ({ week_number: p.week_number, ai_notes: showNotes ? p.ai_notes : null })),
       },
     };
   }

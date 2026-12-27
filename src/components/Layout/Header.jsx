@@ -25,7 +25,8 @@ export default function Header({
       <div className="h-14 pl-5 pr-3 flex items-center lg:h-full lg:flex-col lg:items-stretch lg:gap-1 lg:px-3 lg:py-3">
         <h1 className="mr-auto lg:mr-0 lg:mb-auto flex items-center gap-2.5 text-base font-extrabold tracking-tight lg:h-11 lg:px-3">
           <BarbellMark />
-          <span className="font-stretch-expanded">SwolTracker</span>
+          {/* Four controls leave no room for the name on a phone narrower than 360px; the mark stays. */}
+          <span className="font-stretch-expanded max-[359px]:sr-only">SwolTracker</span>
         </h1>
         <IconButton label="Ask Chad, your AI coach" onClick={onChadClick} className={RAIL_ROW}>
           <span className="lg:w-6 lg:flex lg:justify-center">

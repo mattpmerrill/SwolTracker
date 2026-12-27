@@ -28,13 +28,21 @@ describe('programsRepo', () => {
   it('saveWorkoutProgram upserts and returns the row', async () => {
     const sb = createMockSupabase();
     sb.respond('workout_programs', 'single', {
-      data: { id: 'p1', gym_id: 'g1', week_number: 1, ai_generated: true },
+      data: { id: 'p1', week_number: 1 },
       error: null,
     });
     const repo = createProgramsRepo(sb);
-    const saved = await repo.saveWorkoutProgram('g1', 1, { days: [] }, 'u1', true, 'notes');
+    const saved = await repo.saveWorkoutProgram('g1', 1, { days: [] }, 'u1', true);
     expect(saved?.id).toBe('p1');
-    expect(saved?.ai_generated).toBe(true);
+  });
+
+  it('saveWorkoutProgram neither asks for the private notes back nor wipes them (054)', async () => {
+    const sb = createMockSupabase();
+    sb.respond('workout_programs', 'single', { data: { id: 'p1' }, error: null });
+    await createProgramsRepo(sb).saveWorkoutProgram('g1', 3, { Monday: {} }, 'u1');
+    const args = (name) => sb.calls.find(([table, method]) => table === 'workout_programs' && method === name)[2];
+    expect(args('select')).toEqual(['id, week_number']);
+    expect(args('upsert')[0]).not.toHaveProperty('ai_notes');
   });
 
   it('hasProgramWeeks is true when a week exists, false when none, null when the read failed', async () => {

@@ -86,7 +86,7 @@ export default function SessionHeading({
             type="button"
             onClick={() => onToggleComplete(true)}
             aria-label="Workout complete, edit"
-            className={`shrink-0 min-h-11 px-2 rounded-control text-base font-semibold underline underline-offset-4 ${FOCUS_RING}`}
+            className={`shrink-0 min-h-11 px-2 rounded-control text-base font-semibold underline underline-offset-4 ${FOCUS_RING} focus-visible:outline-done-ink!`}
           >
             Edit
           </button>

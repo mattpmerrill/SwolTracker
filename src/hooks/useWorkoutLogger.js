@@ -2,7 +2,6 @@ import { useState, useCallback } from 'react';
 import { db } from '../lib/supabase';
 import { ErrorCategory, reportWriteFailure } from '../lib/errorService';
 import { describeWriteFailure } from '../lib/writeErrors';
-import { celebrateWorkout } from '../lib/celebrate';
 import { buildMissingWorkoutSetLogs, getExerciseLogKey } from '../utils/workout';
 import {
   WRITE_TYPES,
@@ -226,6 +225,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     return missedWorkouts[`${targetUserId}-${week}-${day}`]?.reason ?? null;
   }, [missedWorkouts, currentUser]);
 
+  /** Finishes the day, or reopens a finished one. Resolves true when a full workout was saved or queued. */
   const toggleWorkoutComplete = useCallback(async (week, day, fillMissing = true) => {
     const key = `${currentUser}-${week}-${day}`;
     const wasComplete = completedWorkouts[key] || false;
@@ -317,17 +317,14 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       },
     });
 
-    if (!gymId) return;
+    if (!gymId) return false;
 
-    // Only once the completion is saved or queued, so a write that fails is never cheered.
-    const celebrate = () => {
-      if (!wasComplete && completionType === 'full') celebrateWorkout();
-    };
+    // The answer once the completion is saved or queued; a write that fails answers false.
+    const finishedInFull = !wasComplete && completionType === 'full';
 
     if (!isBrowserOnline()) {
       persistOrQueue({ enqueue: enqueueComplete, toast });
-      celebrate();
-      return;
+      return finishedInFull;
     }
 
     // A completion is not a one-key write: it sends a logSet per missing set and may clear a skip,
@@ -339,8 +336,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     if (loadQueue().length > 0) {
       enqueueComplete();
       requestFlush();
-      celebrate();
-      return;
+      return finishedInFull;
     }
 
     // The step in flight, so a failure is logged against the write that actually broke.
@@ -380,10 +376,10 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       const outcome = persistOrQueue({ error: err, enqueue: enqueueComplete, toast });
       if (outcome !== 'queue') {
         await rollback(operation, err);
-        return;
+        return false;
       }
     }
-    celebrate();
+    return finishedInFull;
   }, [currentUser, gymId, completedWorkouts, missedWorkouts, exerciseLog, workoutProgram, failWrite, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {

@@ -10,7 +10,6 @@ const emptyHistory = (gymId, lookbackWeeks) => ({
   maxes: {},
   weeks: [],
   summary: 'No training history available.',
-  programs_context: [],
 })
 
 const emptyOverload = (lookbackWeeks) => ({

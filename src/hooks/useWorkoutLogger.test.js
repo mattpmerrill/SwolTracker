@@ -12,7 +12,6 @@ vi.mock('../lib/supabase', () => ({
     logError: vi.fn(async () => 'err-1'),
   },
 }));
-vi.mock('../lib/celebrate', () => ({ celebrateWorkout: vi.fn() }));
 // Real decideWriteOutcome (the rule under test); only the browser and storage edges are faked.
 vi.mock('../lib/offlineQueue', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -24,7 +23,6 @@ vi.mock('../lib/offlineQueue', async (importOriginal) => ({
 }));
 
 import { db } from '../lib/supabase';
-import { celebrateWorkout } from '../lib/celebrate';
 import { WRITE_TYPES, enqueueWrite, isBrowserOnline, loadQueue, requestFlush, writeKey } from '../lib/offlineQueue';
 import { RepositoryWriteError } from '../lib/writeErrors';
 import { getExerciseLogKey } from '../utils/workout';
@@ -365,44 +363,37 @@ describe('useWorkoutLogger.toggleWorkoutComplete behind a non-empty queue', () =
   });
 });
 
-describe('useWorkoutLogger.toggleWorkoutComplete celebration', () => {
+describe('useWorkoutLogger.toggleWorkoutComplete answer', () => {
   const planned = { ...props, workoutProgram: { 2: { Monday: { focus: 'Push', exercises: [{ name: 'Bench', sets: 2, reps: 5 }] } } } };
-  const finish = async (fillMissing) => {
-    const view = renderHook(() => useWorkoutLogger(planned));
-    await view.result.current.toggleWorkoutComplete(2, 'Monday', fillMissing);
-    return view;
-  };
+  const finish = (view, fillMissing) => view.result.current.toggleWorkoutComplete(2, 'Monday', fillMissing);
+  let view;
 
   beforeEach(() => {
     db.logSet.mockResolvedValue({ id: 1 });
     db.markWorkoutComplete.mockResolvedValue({ id: 1 });
     db.unmarkWorkoutComplete.mockResolvedValue(true);
+    view = renderHook(() => useWorkoutLogger(planned));
   });
 
-  it('cheers a full workout once, and not when it is reopened', async () => {
-    const view = await finish(true);
-    expect(celebrateWorkout).toHaveBeenCalledTimes(1);
-    await view.result.current.toggleWorkoutComplete(2, 'Monday', true);
+  it('is true for a full workout, and false when it is reopened', async () => {
+    expect(await finish(view, true)).toBe(true);
+    expect(await finish(view, true)).toBe(false);
     expect(db.unmarkWorkoutComplete).toHaveBeenCalledTimes(1);
-    expect(celebrateWorkout).toHaveBeenCalledTimes(1);
   });
 
-  it('does not cheer a partial workout', async () => {
-    await finish(false);
+  it('is false for a partial workout', async () => {
+    expect(await finish(view, false)).toBe(false);
     expect(db.markWorkoutComplete).toHaveBeenCalledTimes(1);
-    expect(celebrateWorkout).not.toHaveBeenCalled();
   });
 
-  it('does not cheer a completion that was refused', async () => {
+  it('is false when the save was refused', async () => {
     db.markWorkoutComplete.mockRejectedValue(writeError('denied', 'no', '42501', 403));
-    await finish(true);
-    expect(celebrateWorkout).not.toHaveBeenCalled();
+    expect(await finish(view, true)).toBe(false);
   });
 
-  it('cheers a completion kept on the phone while offline', async () => {
+  it('is true for a workout kept on the phone while offline', async () => {
     isBrowserOnline.mockReturnValueOnce(false).mockReturnValueOnce(false);
-    await finish(true);
+    expect(await finish(view, true)).toBe(true);
     expect(enqueueWrite).toHaveBeenCalledTimes(1);
-    expect(celebrateWorkout).toHaveBeenCalledTimes(1);
   });
 });
