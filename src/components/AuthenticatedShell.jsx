@@ -335,6 +335,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
         showCoach={hasAgentKey}
         coachUnread={agentChat.hasUnread}
         onCoachClick={agentChat.open}
+        onChadClick={chadChat.open}
       />
       {/* Before main in the document, so on the desktop rail the tabs come ahead of the content. */}
       {!firstProgram.show && <BottomNav activeTab={activeTab} onTabChange={setActiveTab} user={user} />}

@@ -332,7 +332,7 @@ export default function SetRow({
         <span
           className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
             isLogged
-              ? 'bg-chalk text-ground'
+              ? 'bg-done text-done-ink'
               : isNext ? 'border-[2.5px] border-ember' : `${quiet ? 'border border-dashed' : 'border-[1.75px]'} border-edge group-hover:border-chalk`
           }`}
         >

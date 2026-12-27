@@ -78,7 +78,7 @@ function ToastContainer({ toasts, onDismiss }) {
 
 // An icon only where the message is a state; plain information is just the words.
 const STATES = {
-  success: { icon: Check, color: 'text-chalk' },
+  success: { icon: Check, color: 'text-done' },
   error: { icon: AlertCircle, color: 'text-stop' },
   warning: { icon: AlertTriangle, color: 'text-warn' },
 };

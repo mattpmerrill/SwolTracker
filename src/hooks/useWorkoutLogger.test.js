@@ -23,7 +23,7 @@ vi.mock('../lib/offlineQueue', async (importOriginal) => ({
 }));
 
 import { db } from '../lib/supabase';
-import { WRITE_TYPES, enqueueWrite, loadQueue, requestFlush, writeKey } from '../lib/offlineQueue';
+import { WRITE_TYPES, enqueueWrite, isBrowserOnline, loadQueue, requestFlush, writeKey } from '../lib/offlineQueue';
 import { RepositoryWriteError } from '../lib/writeErrors';
 import { getExerciseLogKey } from '../utils/workout';
 import { useWorkoutLogger } from './useWorkoutLogger';
@@ -360,5 +360,40 @@ describe('useWorkoutLogger.toggleWorkoutComplete behind a non-empty queue', () =
     expect(db.logSet).toHaveBeenCalledTimes(2);
     expect(enqueueWrite).not.toHaveBeenCalled();
     expect(requestFlush).not.toHaveBeenCalled();
+  });
+});
+
+describe('useWorkoutLogger.toggleWorkoutComplete answer', () => {
+  const planned = { ...props, workoutProgram: { 2: { Monday: { focus: 'Push', exercises: [{ name: 'Bench', sets: 2, reps: 5 }] } } } };
+  const finish = (view, fillMissing) => view.result.current.toggleWorkoutComplete(2, 'Monday', fillMissing);
+  let view;
+
+  beforeEach(() => {
+    db.logSet.mockResolvedValue({ id: 1 });
+    db.markWorkoutComplete.mockResolvedValue({ id: 1 });
+    db.unmarkWorkoutComplete.mockResolvedValue(true);
+    view = renderHook(() => useWorkoutLogger(planned));
+  });
+
+  it('is true for a full workout, and false when it is reopened', async () => {
+    expect(await finish(view, true)).toBe(true);
+    expect(await finish(view, true)).toBe(false);
+    expect(db.unmarkWorkoutComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('is false for a partial workout', async () => {
+    expect(await finish(view, false)).toBe(false);
+    expect(db.markWorkoutComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('is false when the save was refused', async () => {
+    db.markWorkoutComplete.mockRejectedValue(writeError('denied', 'no', '42501', 403));
+    expect(await finish(view, true)).toBe(false);
+  });
+
+  it('is true for a workout kept on the phone while offline', async () => {
+    isBrowserOnline.mockReturnValueOnce(false).mockReturnValueOnce(false);
+    expect(await finish(view, true)).toBe(true);
+    expect(enqueueWrite).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAYS_OF_WEEK } from '../constants';
 import {
-  buildLedger, currentExerciseIndex, dayState, dayStatus, isExerciseOpen, isLastOpenSet, headerToFocus, isStrayLogTap, LOG_TAP_HOLD_MS, isStrayFinishTap, editorSave, pressOf,
+  buildLedger, currentExerciseIndex, finishSummary, dayState, dayStatus, isExerciseOpen, isLastOpenSet, headerToFocus, isStrayLogTap, LOG_TAP_HOLD_MS, isStrayFinishTap, editorSave, pressOf,
   programDayName, programRow, programToday, revealScroll, setCountLabel, splitFocus, withoutOverride,
 } from './sessionView';
 
@@ -336,5 +336,20 @@ describe('programRow', () => {
   it('says where the lifter stands outside a program', () => {
     expect(programRow({ kind: 'between', title: 'Oct 5 – 11', detail: '', eyebrow: 'Between programs' }).note).toBe('Between programs');
     expect(programRow({ kind: 'no_program', title: 'Oct 5 – 11', detail: '', eyebrow: '' }).note).toBe('');
+  });
+});
+
+describe('finishSummary', () => {
+  const ledger = { total: 18, done: 18 };
+
+  it('says what was done and where the week stands', () => {
+    expect(finishSummary({ ledger, weekDone: 2, weekPlanned: 4 })).toBe('18 sets, 2 of 4 sessions this week.');
+    expect(finishSummary({ ledger, weekDone: 4, weekPlanned: 4 })).toBe('18 sets, all 4 sessions this week.');
+  });
+
+  it('leaves out what it does not know', () => {
+    expect(finishSummary({ ledger: { total: 1, done: 1 }, weekDone: 1, weekPlanned: 1 })).toBe('1 set.');
+    expect(finishSummary({ ledger: { total: 0, done: 0 }, weekDone: 1, weekPlanned: 3 })).toBe('1 of 3 sessions this week.');
+    expect(finishSummary({ ledger: { total: 0, done: 0 } })).toBe('');
   });
 });

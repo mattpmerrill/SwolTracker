@@ -1,4 +1,4 @@
-const TICK = { done: 'bg-chalk', next: 'bg-ember', todo: 'bg-raise-2' };
+const TICK = { done: 'bg-done', next: 'bg-ember', todo: 'bg-raise-2' };
 
 /** The session drawn as sets: decoration for the "2 of 17 sets" text above it. */
 export default function SetLedger({ ledger }) {
@@ -6,7 +6,7 @@ export default function SetLedger({ ledger }) {
   if (ledger.merged) {
     return (
       <div aria-hidden="true" data-testid="set-ledger" className="mt-2.5 h-[5px] bg-raise-2">
-        <div className="h-full bg-chalk" style={{ width: `${Math.round(ledger.fraction * 100)}%` }} />
+        <div className="h-full bg-done" style={{ width: `${Math.round(ledger.fraction * 100)}%` }} />
       </div>
     );
   }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Loader2, Check, ChevronDown, Play } from 'lucide-react';
+import { RefreshCw, Loader2, ChevronDown, Play } from 'lucide-react';
 import SetRow from './SetRow';
 import { useLatest } from './useExerciseAccordion';
 import ClampedNote from './ClampedNote';
@@ -13,6 +13,7 @@ import ExerciseFigure from '../Exercise/ExerciseFigure';
 import { figureCaption } from '../Exercise/shownAs';
 import { findMotion } from '../../lib/exerciseMotion';
 import Button from '../ui/Button';
+import DayMark from '../ui/DayMark';
 import IconButton from '../ui/IconButton';
 import { FOCUS_RING } from '../ui/styles';
 
@@ -196,7 +197,7 @@ export default function ExerciseCard({
             </span>
             {allDone ? (
               <span className="shrink-0 w-11 flex justify-center">
-                <Check aria-hidden="true" className="w-5 h-5 text-chalk" />
+                <DayMark state="done" className="w-6 h-6" />
                 <span className="sr-only">All sets done</span>
               </span>
             ) : loggedCount > 0 ? (

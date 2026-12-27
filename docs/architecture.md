@@ -80,7 +80,7 @@ the code is arranged and how new code should be placed.
   `src/lib/routes.js` and `useAppNavigation` maps URL to tab. The week and day cursor and the
   Coach Board panel are React state, not URLs. The PWA `start_url` is `/workout`.
 - **Styling** is Tailwind utility classes on the tokens in `src/index.css` (`@theme`): an iron ground,
-  chalk text and one ember accent, in Archivo. [ADR-009](decisions/ADR-009-design-system.md) is the
+  chalk text, in Archivo, and three signals: ember for work, green for done, blue for Chad. [ADR-009](decisions/ADR-009-design-system.md) is the
   reference. `src/index.css` also holds the safe-area helpers for iPhone standalone mode.
 
 The admin panel (`/admin`, gated by the `is_admin` RPC) has four tabs: dashboard stats, API and

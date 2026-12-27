@@ -4,7 +4,7 @@ import { Check, Minus } from 'lucide-react';
  * One-line gym status on Today. Data is already in completions / missed maps.
  */
 const STATUS = {
-  done: { label: 'done', className: 'text-chalk', Icon: Check },
+  done: { label: 'done', className: 'text-done', Icon: Check },
   skipped: { label: 'skipped', className: 'text-warn', Icon: Minus },
   due: { label: 'due', className: 'text-ash', Icon: null },
 };

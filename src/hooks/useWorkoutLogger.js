@@ -225,6 +225,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     return missedWorkouts[`${targetUserId}-${week}-${day}`]?.reason ?? null;
   }, [missedWorkouts, currentUser]);
 
+  /** Finishes the day, or reopens a finished one. Resolves true when a full workout was saved or queued. */
   const toggleWorkoutComplete = useCallback(async (week, day, fillMissing = true) => {
     const key = `${currentUser}-${week}-${day}`;
     const wasComplete = completedWorkouts[key] || false;
@@ -316,11 +317,14 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       },
     });
 
-    if (!gymId) return;
+    if (!gymId) return false;
+
+    // The answer once the completion is saved or queued; a write that fails answers false.
+    const finishedInFull = !wasComplete && completionType === 'full';
 
     if (!isBrowserOnline()) {
       persistOrQueue({ enqueue: enqueueComplete, toast });
-      return;
+      return finishedInFull;
     }
 
     // A completion is not a one-key write: it sends a logSet per missing set and may clear a skip,
@@ -332,7 +336,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     if (loadQueue().length > 0) {
       enqueueComplete();
       requestFlush();
-      return;
+      return finishedInFull;
     }
 
     // The step in flight, so a failure is logged against the write that actually broke.
@@ -372,9 +376,10 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       const outcome = persistOrQueue({ error: err, enqueue: enqueueComplete, toast });
       if (outcome !== 'queue') {
         await rollback(operation, err);
-        return;
+        return false;
       }
     }
+    return finishedInFull;
   }, [currentUser, gymId, completedWorkouts, missedWorkouts, exerciseLog, workoutProgram, failWrite, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {

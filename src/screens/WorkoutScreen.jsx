@@ -33,6 +33,7 @@ import {
 } from '../components/Workout';
 import { ProgramStrip, ProgramWrapUpCard, ProgramCompleteState, ProgramReviewHost } from '../components/Program';
 import { useProgramWrapUp } from '../hooks/useProgramWrapUp';
+import { useFinishMoment } from '../hooks/useFinishMoment';
 import { useProgramReviewLauncher } from '../hooks/useProgramReviewLauncher';
 import CoachNoteCard from '../components/AgentChat/CoachNoteCard';
 import CoachBoardEntry from '../components/AgentChat/CoachBoardEntry';
@@ -120,6 +121,11 @@ export default function WorkoutScreen({
     ? isWorkoutComplete(currentWeek, currentDay, user.id)
     : false;
 
+  const finishMoment = useFinishMoment(
+    `${currentWeek}-${currentDay}`,
+    (fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing),
+  );
+
   const nextProgramWeek = actualCurrentWeek + 1;
 
   const {
@@ -142,6 +148,14 @@ export default function WorkoutScreen({
       isWorkoutMissed,
     });
   }, [user?.id, workoutProgram, actualCurrentWeek, isWorkoutComplete, isWorkoutMissed]);
+
+  const viewedWeek = useMemo(() => summarizeWeekTraining({
+    weekProgram: workoutProgram?.[currentWeek],
+    weekNumber: currentWeek,
+    userId: user?.id,
+    isWorkoutComplete,
+    isWorkoutMissed,
+  }), [workoutProgram, currentWeek, user?.id, isWorkoutComplete, isWorkoutMissed]);
 
   const showWeekEndReview = useMemo(() => {
     if (dismissedWeekEndReview === nextProgramWeek) return false;
@@ -408,8 +422,11 @@ export default function WorkoutScreen({
           isWorkoutPartial={isWorkoutPartial?.(currentWeek, currentDay, user.id)}
           isWorkoutMissed={dayMissed}
           missedReason={getMissedReason?.(currentWeek, currentDay, user.id)}
+          justFinished={finishMoment.justFinished}
+          weekDone={viewedWeek.completedDays.length}
+          weekPlanned={viewedWeek.scheduledDays.length}
           canSkip={open && completionPercentage === 0}
-          onToggleComplete={(fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing)}
+          onToggleComplete={finishMoment.reopen}
           onMarkMissed={onMarkMissed}
           onClearMissed={onClearMissed}
           onSkipOpenChange={setSkipAsking}
@@ -518,7 +535,10 @@ export default function WorkoutScreen({
           key={`${currentWeek}-${currentDay}-finish`}
           ledger={ledger}
           completionPercentage={completionPercentage}
-          onToggleComplete={(fillMissing) => onToggleWorkoutComplete(currentWeek, currentDay, fillMissing)}
+          onToggleComplete={(fillMissing) => {
+            setSessionRest(null);
+            finishMoment.finish(fillMissing);
+          }}
           onMarkMissed={onMarkMissed}
           admitTap={accordion.admitFinishTap}
         />

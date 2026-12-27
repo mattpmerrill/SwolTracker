@@ -41,7 +41,7 @@ function To() {
 // is warn, not stop: a lower estimate is information (a lighter block, a deload), not an error.
 function Change({ change }) {
   const described = describeChange(change);
-  const tone = { up: 'text-chalk', down: 'text-warn', flat: 'text-ash' }[described.direction];
+  const tone = { up: 'text-done', down: 'text-warn', flat: 'text-ash' }[described.direction];
   return <span className={`inline-block min-w-18 text-right font-semibold ${tone}`}>{described.text}</span>;
 }
 
@@ -76,7 +76,7 @@ function Sessions({ review }) {
               {week.planned > 0 && (
                 <div aria-hidden="true" className="mt-1.5 flex gap-0.5">
                   {Array.from({ length: week.planned }, (_, i) => (
-                    <span key={i} className={`h-1.5 flex-1 rounded-[1px] ${i < week.done ? 'bg-chalk' : 'bg-line'}`} />
+                    <span key={i} className={`h-1.5 flex-1 rounded-[1px] ${i < week.done ? 'bg-done' : 'bg-line'}`} />
                   ))}
                 </div>
               )}

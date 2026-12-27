@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Send, Loader2, RotateCcw, ChevronRight } from 'lucide-react';
+import { ArrowUp, Loader2, RotateCcw } from 'lucide-react';
 import Button from '../ui/Button';
 import IconButton from '../ui/IconButton';
 import { FIELD, FOCUS_RING } from '../ui/styles';
 import CoachSheet from '../AgentChat/CoachSheet';
 import NoteText from '../AgentChat/NoteText';
+import ChadMark from './ChadMark';
 import ChadProposalCard from './ChadProposalCard';
 
 const STARTERS = [
-  "How's my training trending?",
+  'Which lifts are stalling, and why?',
   "Swap today's first exercise",
   'I only have dumbbells today',
 ];
 
 /**
- * Chad, the in-app coach. A bottom sheet over the app; the chat state lives in
+ * Chad, the in-app AI coach. A bottom sheet over the app; the chat state lives in
  * useChadChat so closing the sheet does not lose the conversation.
  */
 export default function ChadPanel({ messages, pending, loading, onClose, onSend, onDecide, onReset }) {
@@ -48,7 +49,8 @@ export default function ChadPanel({ messages, pending, loading, onClose, onSend,
     <CoachSheet
       label="Chat with Chad"
       title="Chad"
-      description="Answers now, inside the app."
+      mark={<ChadMark className="mr-1 w-11 h-11" />}
+      description={<><span className="font-semibold text-chad">AI coach.</span> It can be wrong, so check its advice.</>}
       closeLabel="Close Chad"
       onClose={onClose}
       actions={messages.length > 0 && (
@@ -69,8 +71,8 @@ export default function ChadPanel({ messages, pending, loading, onClose, onSend,
             className={`${FIELD} flex-1 min-w-0 disabled:opacity-50`}
           />
           {/* While a proposal waits, Apply is the one primary action on screen. */}
-          <Button type="submit" variant={pending ? 'secondary' : 'primary'} disabled={!input.trim() || inputDisabled} aria-label="Send message">
-            {loading ? <Loader2 aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin" /> : <Send aria-hidden="true" className="w-5 h-5" />}
+          <Button type="submit" variant={pending ? 'secondary' : 'chad'} disabled={!input.trim() || inputDisabled} aria-label="Send message">
+            {loading ? <Loader2 aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin" /> : <ArrowUp aria-hidden="true" className="w-5 h-5" />}
           </Button>
         </form>
       )}
@@ -78,17 +80,17 @@ export default function ChadPanel({ messages, pending, loading, onClose, onSend,
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-5" aria-live="polite">
         {isEmpty ? (
           <div>
-            <p className="text-base text-ash">Ask about your training, or have Chad change a day. Nothing changes until you approve it.</p>
-            <div className="mt-4 border-t border-line">
+            <p className="text-base text-chalk text-pretty">Chad reads your program, maxes and logged sets. Ask anything about your training, or ask for a day to be changed. Nothing changes until you approve it.</p>
+            <p className="mt-6 text-sm text-ash">Try asking</p>
+            <div className="mt-2 flex flex-col items-start gap-2">
               {STARTERS.map((starter) => (
                 <button
                   key={starter}
                   type="button"
                   onClick={() => submit(starter)}
-                  className={`w-full min-h-14 flex items-center justify-between gap-3 text-left text-base text-chalk border-b border-line hover:bg-raise-2 transition-colors ${FOCUS_RING}`}
+                  className={`min-h-12 rounded-control border border-chad/50 px-4 py-2 text-left text-base text-chalk hover:border-chad hover:bg-raise-2 transition-colors ${FOCUS_RING}`}
                 >
                   {starter}
-                  <ChevronRight aria-hidden="true" className="w-5 h-5 shrink-0 text-ash" />
                 </button>
               ))}
             </div>
@@ -103,9 +105,12 @@ export default function ChadPanel({ messages, pending, loading, onClose, onSend,
                 </p>
               </div>
             ) : (
-              <div key={i} className="pr-2">
-                <span className="sr-only">Chad: </span>
-                <NoteText text={msg.text} />
+              <div key={i} className="flex items-start gap-3 pr-2">
+                <ChadMark className="mt-0.5 w-7 h-7" />
+                <div className="min-w-0 flex-1">
+                  <span className="sr-only">Chad: </span>
+                  <NoteText text={msg.text} />
+                </div>
               </div>
             )))}
 
@@ -120,8 +125,8 @@ export default function ChadPanel({ messages, pending, loading, onClose, onSend,
             )}
 
             {loading && (
-              <div className="flex items-center gap-2 text-sm text-ash" role="status">
-                <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin" />
+              <div className="flex items-center gap-3 text-sm text-chad" role="status">
+                <ChadMark className="w-7 h-7 motion-safe:animate-pulse" />
                 <p>Chad is thinking…</p>
               </div>
             )}
