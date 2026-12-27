@@ -38,7 +38,7 @@ export default function TrainingStep({ onboarding }) {
 
       <div role="group" aria-label="Session length">
         <p className="text-sm font-semibold text-chalk mb-2">Session length</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-3 gap-2">
           {DURATIONS.map((dur) => {
             const isSel = workoutDuration === dur.id;
             return (

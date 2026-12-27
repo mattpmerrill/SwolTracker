@@ -21,21 +21,21 @@ export default function LoginPage({ isLoading }) {
   };
 
   return (
-    <main className="min-h-dvh bg-ground text-chalk flex flex-col lg:flex-row">
-      {/* The stage collapses when there is no figure to show, and the words take the whole page. */}
-      <div className="peer empty:hidden bg-raise safe-pad-top flex-1 flex items-center justify-center overflow-hidden lg:order-2">
-        <ExerciseFigure name="Barbell Back Squat" className="w-full max-w-sm aspect-square lg:max-w-2xl" />
+    <main className="relative min-h-dvh bg-ground text-chalk flex flex-col lg:flex-row lg:items-center lg:justify-center lg:gap-10 lg:px-10">
+      {/* One page, one ground: brand, the lifter, then the words. The figure takes whatever height is
+          left and the stage collapses when there is none to show. A tall lift, so no band stays empty. */}
+      <div className="peer empty:hidden relative flex-1 min-h-72 overflow-hidden lg:order-2 lg:flex-none lg:w-[36rem] lg:h-[36rem]">
+        <ExerciseFigure name="Overhead Press" className="absolute bottom-0 left-1/2 -translate-x-1/2 h-[calc(100%-4.5rem)] w-auto max-w-none lg:h-full" />
       </div>
 
-      <div className="peer-empty:flex-1 lg:flex-1 flex flex-col justify-center px-5 pt-8 pb-[calc(2rem+env(safe-area-inset-bottom,0px))]">
+      <div className="peer-empty:flex-1 flex flex-col justify-center px-5 pt-5 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] lg:px-0 lg:py-10">
         <div className="w-full max-w-sm mx-auto">
-          <h1 className="flex items-center gap-3 text-xl font-extrabold tracking-tight">
+          <h1 className="absolute left-5 top-[calc(1.25rem+env(safe-area-inset-top,0px))] flex items-center gap-3 text-xl font-extrabold tracking-tight lg:static lg:mb-5">
             <BarbellMark className="w-10 h-7" />
             <span className="font-stretch-expanded">SwolTracker</span>
           </h1>
-          <p className="type-title text-3xl mt-6 mb-8">
-            Weeks of training built on your real maxes, with every set’s weight worked out.
-          </p>
+          <p className="type-title text-[32px] leading-[1.1]">Lifting programs from your maxes</p>
+          <p className="mt-2 mb-6 text-ash">Every set’s weight is worked out for you.</p>
 
           {error && (
             <p role="alert" className="mb-3 flex items-start gap-2 text-sm text-stop">

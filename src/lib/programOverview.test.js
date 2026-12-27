@@ -198,7 +198,8 @@ describe('buildProgramStatus', () => {
     expect(status.programRange).toBe('Nov 16 \u2013 Dec 13');
     expect(status.weekLabel).toBe('This week: Week 2 of 4');
     expect(status.sessions).toEqual({ planned: 6, done: 4 });
-    expect(status.sessionsLabel).toBe('4 of 6 sessions done so far');
+    expect(status.sessionsLabel).toBe('4 of 6 sessions done in weeks 1\u20132');
+    expect(buildProgramStatus({ ...base, week: 3 }).sessionsLabel).toBe('3 of 3 sessions done in week 1');
   });
 
   it('counts only the weeks up to and including the viewed week, not the rest of the program', () => {

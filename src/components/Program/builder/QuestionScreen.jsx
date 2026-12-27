@@ -9,7 +9,7 @@ export default function QuestionScreen({ title, body, lines = [], confirmLabel, 
     <div className="space-y-6" data-testid={testId}>
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={SCREEN_HEADING}>{title}</h2>
-        {body && <p className="mt-2 text-base text-chalk text-pretty">{body}</p>}
+        {body && <p className="mt-2 text-base text-chalk text-balance">{body}</p>}
         {lines.length > 0 && (
           <ul className="mt-3 space-y-2">
             {lines.map((line) => <li key={line} className="text-base text-ash">{line}</li>)}

@@ -48,7 +48,7 @@ export default function ChadPanel({ messages, pending, loading, onClose, onSend,
     <CoachSheet
       label="Chat with Chad"
       title="Chad"
-      description="Answers now, inside the app, and can propose edits you approve."
+      description="Answers now, inside the app."
       closeLabel="Close Chad"
       onClose={onClose}
       actions={messages.length > 0 && (

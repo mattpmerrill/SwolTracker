@@ -21,7 +21,6 @@ export default function GroupMembersList({ members, onRemove }) {
               name: member.member_name,
             }}
             name={member.member_name}
-            detail={member.member_email}
           >
             <IconButton className="-mr-3" label={`Remove ${member.member_name}`} onClick={() => onRemove(member.member_id)}>
               <X aria-hidden="true" className="w-4 h-4" />

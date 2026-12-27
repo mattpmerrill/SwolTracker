@@ -78,7 +78,7 @@ export default function PostWorkoutCoachPrompt({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-base font-semibold text-chalk">How was training?</p>
-          <p className="text-sm text-ash">Your agent reads this note at its next check-in.</p>
+          <p className="text-sm text-ash text-pretty">Your agent reads this note at its next check-in.</p>
         </div>
         <IconButton label="Dismiss" onClick={handleDismiss} className="-mr-3 -mt-1">
           <X aria-hidden="true" className="w-4 h-4" />

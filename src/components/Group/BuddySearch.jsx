@@ -3,7 +3,7 @@ import { FIELD, FOCUS_RING } from '../ui/styles';
 import { groupTitle, inviteSentence } from '../../lib/groupCopy';
 import PersonRow from './PersonRow';
 
-const ACTION = `shrink-0 min-h-11 px-4 rounded-control border border-edge text-sm font-semibold hover:bg-raise-2 ${FOCUS_RING}`;
+const ACTION = `shrink-0 min-h-11 px-3 rounded-control border border-edge text-sm font-semibold hover:bg-raise-2 ${FOCUS_RING}`;
 
 /**
  * Search and invite users to group

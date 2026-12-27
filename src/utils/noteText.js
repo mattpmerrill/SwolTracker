@@ -81,3 +81,26 @@ export function describeNoteTime(value, now = new Date()) {
   if (!day) return '';
   return `${day} at ${new Date(value).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
 }
+
+// The most empty space, as a share of the view, worth adding to open on a whole note.
+const ROOM_FOR_WHOLE_NOTE = 0.2;
+
+/**
+ * Where a notes list opens: at the newest notes, but never through a line of an older one. A whole
+ * note goes to the top when that leaves little empty space below; otherwise a line of text does. A
+ * newest note taller than the view opens at its first line.
+ *
+ * `notes` and `blocks` are the scroll positions that put each note, or each line of text, at the
+ * top, in order. `room` is the space to add below so `top` can be reached.
+ */
+export function openingScroll({ notes, blocks = [], viewport, height }) {
+  const end = height - viewport;
+  if (end <= 0 || !notes.length) return { top: 0, room: 0 };
+  const newest = notes[notes.length - 1];
+  const whole = notes.find((value) => value >= end);
+  let top = whole ?? newest;
+  if (whole !== undefined && whole - end > viewport * ROOM_FOR_WHOLE_NOTE) {
+    top = blocks.find((value) => value >= end) ?? whole;
+  }
+  return { top, room: Math.max(0, top - end) };
+}

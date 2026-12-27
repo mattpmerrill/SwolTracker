@@ -44,7 +44,7 @@ export default function MaxRow({
         onClick={onToggle}
         aria-expanded={isOpen}
         aria-controls={detailId}
-        className={`w-full min-h-19 flex items-center gap-3 px-5 py-2 text-left -outline-offset-2 ${FOCUS_RING}`}
+        className={`w-full min-h-22 flex items-center gap-3 px-5 py-2 text-left -outline-offset-2 ${FOCUS_RING}`}
       >
         {showThumb && <LiftThumb lift={lift} body={body} />}
         <span className="min-w-0 flex-1 text-base font-semibold leading-snug break-words">{lift}</span>

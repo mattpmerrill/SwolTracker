@@ -71,7 +71,7 @@ function Waiting({ checking, failed, onCheckNow, onBack, onWrite, onLater, headi
           Check now
         </button>
         <button type="button" onClick={(event) => onWrite(event.currentTarget)} className={SECONDARY_BLOCK}>
-          Write it myself instead
+          Write it here instead
         </button>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">

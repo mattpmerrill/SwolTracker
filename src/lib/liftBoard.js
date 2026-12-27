@@ -97,6 +97,12 @@ export function percentTable(max) {
   return PERCENTAGES.map((percent) => ({ percent, weight: Math.round(((max || 0) * percent) / 100 / 5) * 5 }));
 }
 
+/** "8-Week Program" beside "4 of 8" says the length twice; a name with words of its own stays. */
+function onlyRepeatsLength(name, weeks) {
+  const rest = name.replace(new RegExp(`\\b${weeks}[- ]?weeks?\\b`, 'i'), '');
+  return rest !== name && /^\s*(program|plan|block|cycle)?\s*$/i.test(rest);
+}
+
 /**
  * The program position as a big figure. buildProgramStatus owns the words; this only splits
  * "Week 4 of 8" into the figure and the rest. Anything else is shown as the phrase it is.
@@ -104,11 +110,24 @@ export function percentTable(max) {
 export function describePosition(programStatus) {
   const { headline = '', subline = '' } = programStatus || {};
   const match = /^Week (\d+) of (\d+)$/.exec(headline);
-  if (match) return { figure: match[1], total: `of ${match[2]}`, caption: 'program week', detail: subline };
+  if (match) {
+    const detail = onlyRepeatsLength(subline, match[2]) ? '' : subline;
+    return { figure: match[1], total: `of ${match[2]}`, caption: 'program week', detail };
+  }
   return { figure: null, total: '', caption: headline ? subline : '', detail: '', phrase: headline || subline };
 }
 
 /** True when any lift in the list has a figure, so every row keeps the thumbnail column aligned. */
 export function anyHasFigure(rows, hasFigure) {
   return (rows || []).some((row) => Boolean(hasFigure(row.lift)));
+}
+
+// Lifts whose figure stands low and wide in its frame, so the thumbnail can crop closer without
+// cutting a head or a bar. Standing and overhead movements fill the frame and must not be cropped.
+const LOW_LIFT = /deadlift|squat|\brow\b|bench press|hip thrust/i;
+const TALL_LIFT = /incline|overhead|upright|jump/i;
+
+/** True when a lift's thumbnail can show its figure larger. */
+export function canCropFigure(lift) {
+  return LOW_LIFT.test(lift) && !TALL_LIFT.test(lift);
 }

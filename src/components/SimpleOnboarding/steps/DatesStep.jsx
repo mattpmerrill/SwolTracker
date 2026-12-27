@@ -1,6 +1,7 @@
 import { FIELD, FOCUS_RING } from '../../ui/styles';
 import { formatCalendarDate, parseCalendarDate } from '../../../utils/date';
 import { StepHeading } from '../OnboardingShell';
+import { FITNESS_GOALS } from '../../../constants/onboardingOptions';
 
 export default function DatesStep({ onboarding }) {
   const {
@@ -56,7 +57,7 @@ export default function DatesStep({ onboarding }) {
         <dl>
           {[
             ['Name', displayName || 'Not set'],
-            ['Goals', fitnessGoals.join(', ') || 'Not set'],
+            ['Goals', fitnessGoals.map((id) => FITNESS_GOALS.find((goal) => goal.id === id)?.label ?? id).join(', ') || 'Not set'],
             ['Days', workoutDays.join(', ') || 'Not set'],
             ['Session', workoutDuration || 'Not set'],
             ['Equipment', `${equipment.length} item${equipment.length === 1 ? '' : 's'}`],

@@ -10,7 +10,7 @@ function formatValue(key, value) {
 }
 
 export default function ConfirmScreen({ agentOnboarding }) {
-  const { profile, equipment, missingFields, done, pollTimeout, handleBack, onComplete } = agentOnboarding;
+  const { profile, equipment, done, pollTimeout, handleBack, onComplete } = agentOnboarding;
 
   if (done) {
     return (
@@ -22,8 +22,6 @@ export default function ConfirmScreen({ agentOnboarding }) {
     );
   }
 
-  const progressCount = REQUIRED_FIELDS.length - missingFields.length;
-  const total = REQUIRED_FIELDS.length;
   const rows = [
     ...REQUIRED_FIELDS.map((field) => ({ key: field, label: FIELD_LABELS[field], value: formatValue(field, profile ? profile[field] : null) })),
     { key: 'equipment', label: 'Equipment', value: equipment.length > 0 ? equipment.join(', ') : null },
@@ -36,7 +34,7 @@ export default function ConfirmScreen({ agentOnboarding }) {
 
       <p className="mt-6 flex items-center gap-2 text-sm text-chalk" role="status">
         <Loader2 aria-hidden="true" className="w-4 h-4 motion-safe:animate-spin" />
-        {progressCount} of {total} fields
+        {rows.filter((row) => row.value).length} of {rows.length} filled in
       </p>
       <ul className="mt-3 border-t border-line">
         {rows.map((row) => (

@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  anyHasFigure, buildLiftRows, buildMaxRows, describeChange, describePosition, describeTrend,
-  percentTable, sparklinePoints, trendWeekSpan,
-} from './liftBoard';
+import { anyHasFigure, buildLiftRows, buildMaxRows, describeChange, describePosition, describeTrend, percentTable, sparklinePoints, trendWeekSpan, canCropFigure } from './liftBoard';
 
 const trend = (lift, ...values) => ({
   lift,
@@ -92,5 +89,34 @@ describe('drawing', () => {
     const rows = [{ lift: 'A' }, { lift: 'B' }];
     expect(anyHasFigure(rows, () => null)).toBe(false);
     expect(anyHasFigure(rows, (name) => (name === 'B' ? { id: 'b' } : null))).toBe(true);
+  });
+});
+
+describe('the program position names the length once', () => {
+  const detail = (subline) => describePosition({ headline: 'Week 4 of 8', subline }).detail;
+
+  it('drops a name that only repeats the number of weeks', () => {
+    expect([detail('8-Week Program'), detail('8 week block'), detail('8-Weeks')]).toEqual(['', '', '']);
+  });
+
+  it('keeps a name with words of its own, or another number', () => {
+    expect(detail('Strength Base')).toBe('Strength Base');
+    expect(detail('8-Week Squat Program')).toBe('8-Week Squat Program');
+    expect(detail('12-Week Program')).toBe('12-Week Program');
+    expect(detail('Program')).toBe('Program');
+  });
+});
+
+describe('canCropFigure', () => {
+  it('crops low, wide lifts so pulling lifts read apart', () => {
+    for (const lift of ['Deadlift', 'Romanian Deadlift', 'Barbell Row', 'Barbell Back Squat', 'Barbell Bench Press']) {
+      expect(canCropFigure(lift), lift).toBe(true);
+    }
+  });
+
+  it('leaves tall movements whole', () => {
+    for (const lift of ['Overhead Press', 'Pull-ups', 'Incline Bench Press', 'Upright Row', 'Overhead Squat', 'Rowing Machine']) {
+      expect(canCropFigure(lift), lift).toBe(false);
+    }
   });
 });

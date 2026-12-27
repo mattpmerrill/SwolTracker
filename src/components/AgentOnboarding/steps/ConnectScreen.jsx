@@ -25,7 +25,7 @@ export default function ConnectScreen({ agentOnboarding }) {
         <div>
           <p className="text-sm font-semibold text-chalk mb-2">API key</p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 min-w-0 min-h-12 flex items-center text-sm text-chalk bg-raise rounded-control px-3 font-mono overflow-x-auto whitespace-nowrap">{apiKey || '...'}</code>
+            <code className="flex-1 min-w-0 min-h-12 flex items-center py-2 text-sm text-chalk bg-raise rounded-control px-3 font-mono break-all select-all">{apiKey || '...'}</code>
             <IconButton label="Copy API key" onClick={() => copyToClipboard(apiKey || '', setApiKeyCopied)} disabled={!apiKey}>
               {apiKeyCopied ? <Check aria-hidden="true" className="w-5 h-5 text-chalk" /> : <Copy aria-hidden="true" className="w-5 h-5" />}
             </IconButton>
@@ -41,7 +41,7 @@ export default function ConnectScreen({ agentOnboarding }) {
               {configCopied ? 'Copied' : 'Copy'}
             </Button>
           </div>
-          <pre className="text-sm text-chalk bg-raise rounded-control px-3 py-3 font-mono overflow-x-auto whitespace-pre">{configJson || '...'}</pre>
+          <pre className="text-sm text-chalk bg-raise rounded-control px-3 py-3 font-mono whitespace-pre-wrap break-all">{configJson || '...'}</pre>
         </div>
 
         <div className="border-t border-line pt-4">
