@@ -19,7 +19,7 @@ Exercise library: ADR-010.
   user who knew a gym's id could add themselves as its owner).
 - **People search works again.** Migration 049: it had been failing with 42804 on every search, which
   the app showed as "no one found". A failed search now says so.
-- Migrations 047 to 052 were applied to production on 2026-12-26 and checked there.
+- Migrations 047 to 053 were applied to production on 2026-12-26 and checked there.
 - PRs #27 to #32 (stdio server removed, limits, day-one workout, onboarding, first contact for agents,
   Temporal removed) were merged the same day. Older entries below that say otherwise are history.
 - **Not verified:** a real phone, iOS Safari, a screen reader, a group member's view with real data, and
