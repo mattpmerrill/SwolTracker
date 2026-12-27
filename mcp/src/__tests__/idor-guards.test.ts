@@ -89,4 +89,13 @@ describe('IDOR guards in SQL (slice 2.5)', () => {
     expect(sql).toContain('REVOKE ALL ON FUNCTION public.create_user_gym(uuid, text) FROM PUBLIC, anon');
     expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.create_user_gym(uuid, text) TO authenticated, service_role');
   });
+
+  it("a program's private notes are not readable from the browser (054)", () => {
+    const sql = readMigration('054-private-program-notes.sql').replace(/^--.*$/gm, '');
+    expect(sql).toContain('REVOKE SELECT ON public.workout_programs FROM authenticated');
+    expect(sql.match(/GRANT SELECT \(([^)]*)\)/)?.[1]).not.toContain('ai_notes');
+    for (const name of readdirSync(join(root, 'migrations')).filter((file) => file > '054-z')) {
+      expect(readMigration(name), name).not.toMatch(/GRANT[^;(]*(SELECT|ALL)[^;(]*ON (TABLE )?(public\.)?workout_programs\b/i);
+    }
+  });
 });

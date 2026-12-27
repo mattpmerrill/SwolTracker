@@ -745,3 +745,26 @@ describe('get_program_overview: program cycles', () => {
     expect(sb.calls.some(([table]) => table === 'program_cycles')).toBe(false);
   });
 });
+
+describe('private program notes', () => {
+  const secret = 'Rebuilt for: sore knee';
+
+  async function notesFor(role: string) {
+    const sb = createMcpMockSupabase();
+    sb.respond('gym_members.list', { data: [{ gym_id: 'g1', role, gyms: { id: 'g1', name: 'Home' } }], error: null });
+    sb.respond('profiles.single', { data: { id: 'u1', name: 'Sam', program_start_date: '2026-01-05', timezone: 'America/Denver' }, error: null });
+    sb.respond('workout_programs.list', {
+      data: [{ week_number: 1, ai_notes: secret, program_data: { Monday: { focus: 'Legs', exercises: [{ name: 'Squat', sets: 3, reps: '5' }] } } }],
+      error: null,
+    });
+    const tools = createQueryTools(sb, 'u1');
+    return JSON.stringify([await tools.get_program_overview('g1'), await tools.get_training_history_summary('g1')]);
+  }
+
+  it('reach the owner and not a member who follows the program', async () => {
+    expect((await notesFor('owner')).split(secret)).toHaveLength(3);
+    const member = await notesFor('member');
+    expect(member).toContain('Legs');
+    expect(member).not.toContain(secret);
+  });
+});

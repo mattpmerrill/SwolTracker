@@ -2,6 +2,11 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Program notes are private (2026-12-27).** `workout_programs.ai_notes` (what the owner asked for, why a
+lift was swapped) could be read by a group member through the API or their own agent. Migration 054 takes
+the column away from the browser, and the MCP tools return it only to someone who may write the program.
+Exercise notes and coach notes inside a workout are still shown to the group, because they are part of it.
+
 **Redesign and 3D exercise figures (2026-12-26, branch feat/redesign).** Design system: ADR-009.
 Exercise library: ADR-010.
 - **The look.** Iron, chalk and one accent (ember), Archivo, rows instead of cards, a left rail on

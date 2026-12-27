@@ -34,7 +34,7 @@ export function createProgramsRepo(supabase) {
     return data.length > 0
   }
 
-  const saveWorkoutProgram = async (gymId, weekNumber, programData, userId, aiGenerated = false, aiNotes = null) => {
+  const saveWorkoutProgram = async (gymId, weekNumber, programData, userId, aiGenerated = false) => {
     if (!supabase) return null
     const { data, error } = await supabase
       .from('workout_programs')
@@ -43,10 +43,10 @@ export function createProgramsRepo(supabase) {
         week_number: weekNumber,
         program_data: programData,
         created_by: userId,
-        ai_generated: aiGenerated,
-        ai_notes: aiNotes
+        ai_generated: aiGenerated
       }, { onConflict: 'gym_id,week_number' })
-      .select()
+      // Named, because ai_notes is not readable here (migration 054) and a bare select asks for it.
+      .select('id, week_number')
       .single()
     if (error) {
       console.error('Error saving workout program:', error)
