@@ -165,6 +165,11 @@ install, or on a visit after a deploy that left `sw.js` unchanged) it also saves
 part this device had saved, matched by name without the hash, and what that file imports. It is best
 effort and fetches no part the device never used.
 
+**Old windows.** When a release raises the storage format (`src/lib/storageFormat.js`, repeated in
+`sw.js`), the new worker asks each open window for its format and reloads, once, those that are behind
+or silent. Until then it sends their database writes itself, so the reload does not cancel them. Raise
+the number only when an old tab beside a new one could lose or reorder a write. Limits are in ADR-011.
+
 ## Request flow: external AI agent over MCP
 
 ```
@@ -615,7 +620,7 @@ skip, undo skip) goes through that day's **write lane**, online or not
 - **A tab of the previous version.** Its queue (`swoltracker-offline-queue`) is read where it is,
   never copied: an entry comes off only when it has been answered, one at a time, and one that has
   gone was dealt with by that tab. A newer entry of that tab beats an older press waiting here. It
-  cannot see what waits here (see ADR-011).
+  cannot see what waits here, so the service worker reloads it (ADR-011).
 - **Storage refused.** The operation, and everything pressed after it that day, is kept in memory,
   retried while the page is open and reported as not saved.
 - **Flushing.** On mount, on the `online` event, when the tab becomes visible, and on a timer (5, 15,

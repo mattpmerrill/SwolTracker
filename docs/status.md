@@ -12,9 +12,11 @@ and the screen is derived from it ([ADR-011](decisions/ADR-011-write-lanes.md)).
 - Checked by seeded random walks against a model server (clock changes, hung tabs, failed reads, a
   second device, a tab of the old version, cleared storage, killed pages), and in Chromium and WebKit
   with a fake Supabase. Not run against the real database or on a phone.
-- **During a rollout:** a tab opened before the deploy cannot see writes waiting in the new version.
-  A newer value saved there directly is later overwritten by the older waiting one; the old version
-  alone would keep it. Reload old tabs after deploying.
+- **During a rollout** the new service worker reloads tabs still running the previous version, which
+  cannot see writes waiting in the new one. An old tab can still write beside a new one for the seconds
+  until its reload (longer if it is frozen, offline or refuses to reload), and loses anything half
+  typed. Seen in desktop Chromium and WebKit against a fake Supabase, not on a phone or in an
+  installed app.
 - **Deploys:** do not roll back to the previous version and then forward again. The old version
   cannot see waiting writes, and rolling forward sends them over anything logged since.
 - Known gaps: a request given up on can still land late; a write applied whose reply was lost and

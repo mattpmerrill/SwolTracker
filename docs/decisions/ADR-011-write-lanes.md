@@ -1,7 +1,7 @@
 # ADR-011: One ordered write lane per day, and a screen derived from it
 
 Status: accepted, 2026-12-27. Amended 2026-12-28 (the old version's queue, week reads, storage
-wipes, finishing an unread week).
+wipes, finishing an unread week, reloading old windows).
 
 ## Context
 
@@ -68,15 +68,38 @@ A tab opened before a deploy keeps running the old code until it is reloaded, on
 - **What is left.** Reading and writing that array is not atomic between two tabs, the same
   few-microsecond window the old version has between two of its own tabs. Both versions may send the
   same old entry, as two old tabs would.
-- **Not solved: the old tab cannot see what waits here.** If a set (or a day) is waiting in this
-  version, and the lifter then saves a newer value for it directly from the old tab, this version
-  later sends the older one over it. The old version alone keeps the newer value here, because its
-  tabs share one queue, so this case is **worse than before**. It needs both versions open on one
-  phone, the same thing logged in both, and this one unable to send at that moment. Two fixes were
-  tried and dropped. Copying waiting sets into the old queue gives each write two senders, which
-  reorders them. Moving them there only as a page closes took 228 such cases to 221 in 10,000 walks
-  and added 16 failures where there had been none. Closing it properly needs the server to order writes (a
-  migration), or old tabs to be reloaded on deploy.
+- **The old tab cannot see what waits here**, so a newer value saved directly from it would later be
+  overwritten by the older one. So old tabs are not left running (below). Copying waiting sets into
+  the old queue was tried instead: two senders per write reorder them.
+
+## Old windows are reloaded
+
+The old page has no code for this, so the service worker does it. After it takes over, `public/sw.js`
+asks every window open at that moment for its storage format (`src/lib/storageFormat.js`), and
+reloads those that are behind or do not answer within 8 s, once.
+
+- **Only when the format number is raised.** It is written down after the reloads in a cache of its
+  own, so later deploys ask nobody. A lifter is not reloaded for a colour change.
+- **No loop.** Only windows open at the first look are ever reloaded; what loads afterwards is the
+  current version.
+- **Not while it cannot load.** With no signal, or an app host that does not answer, nothing is
+  reloaded; every later request the worker sees tries again.
+- **Writes on their way.** Until then the worker sends an old window's database and sign-in writes as
+  its own requests, which a reload does not cancel, and reloads after 1 s without one, at most 30 s
+  later.
+
+What can still go wrong:
+
+- **An old tab writes beside the new one** between the new page loading and the reload: the worker's
+  install, then up to 9 s. Longer when the tab is frozen or busy (it is reloaded when it wakes), has
+  no signal (at its next request), refuses `navigate` (tried again at each request), or when the new
+  worker fails to install (until it does).
+- **A reload cuts a page off.** A write the old worker was still in charge of when it was sent is
+  cancelled; the old page then queues it, which was seen to work, but a kill at that instant would
+  lose it. A finish that fills several sets sends them one by one; a gap of more than 1 s between two
+  would let the reload in, and the rest, and the finish, would not be sent.
+- **What is half typed is lost**: a weight not entered, a note, the program builder's draft, a
+  running rest timer.
 
 ## Consequences
 

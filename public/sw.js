@@ -3,6 +3,16 @@ const CACHE = 'swol-shell-v2';
 const MOTION_CACHE = 'swol-motion-v1';
 const MOTION_MAX = 150;
 
+// Windows still running an older version are reloaded once when this worker takes over (see
+// retireOldWindows). This says which versions are older. It is the same number as in
+// src/lib/storageFormat.js, which says when to raise it; raising it changes this file, so a new worker
+// installs.
+const STORAGE_FORMAT = 2;
+// Remembers that it has been done, in a cache of its own: the previous version's worker deletes every
+// cache it does not know, so after a rollback it is done again.
+const FORMAT_CACHE = 'swol-format';
+const FORMAT_KEY = '/storage-format';
+
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(precacheShell());
@@ -14,11 +24,127 @@ self.addEventListener('activate', (event) => {
     for (const key of keys.filter((name) => name.startsWith('swol-shell-') && name !== CACHE)) {
       await carryOver(key);
     }
-    await Promise.all(keys.filter((key) => key !== CACHE && key !== MOTION_CACHE).map((key) => caches.delete(key)));
+    const kept = [CACHE, MOTION_CACHE, FORMAT_CACHE];
+    await Promise.all(keys.filter((key) => !kept.includes(key)).map((key) => caches.delete(key)));
     await dropRouteCopies();
     await self.clients.claim();
+    // Not waited for: a page's requests, the reload itself among them, are held until this is done.
+    retire();
   })());
 });
+
+// How long a window has to say which version it runs. A page still loading answers once its script
+// runs; a write an old one had sent before this worker took over has the same time to land.
+const ASK_MS = 8000;
+// The previous version sends the sets a finish fills one after another, so a reload waits for a gap.
+const QUIET_MS = 1000;
+const WRITE_WAIT_MS = 30000;
+const DATA_PATH = /^\/(rest|auth)\/v1\//;
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Writes sent from here for a window: id -> { open, ended }.
+const writes = new Map();
+// Windows that have answered with this version.
+const current = new Set();
+// The windows that were open when the old version was still in charge. No other is ever reloaded, so
+// a reload cannot lead to another.
+let targets = null;
+let retired = false;
+let retiring = null;
+
+function retire() {
+  retiring ??= retireOldWindows()
+    .then((done) => { retired = done; }, () => {})
+    .finally(() => { retiring = null; });
+  return retiring;
+}
+
+// Resolves true when nothing is left to do. Otherwise the next request tries again.
+async function retireOldWindows() {
+  const marker = await caches.open(FORMAT_CACHE);
+  if (Number(await (await marker.match(FORMAT_KEY))?.text()) >= STORAGE_FORMAT) return true;
+  const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  targets ??= new Set(open.map((client) => client.id));
+  const behind = [];
+  await Promise.all(open.filter((client) => targets.has(client.id)).map(async (client) => {
+    const path = new URL(client.url).pathname;
+    // A file or an API answer opened in its own window runs none of the app.
+    if (path.startsWith('/api/') || /\.(?!html$)\w+$/.test(path)) return;
+    if ((await formatOf(client)) >= STORAGE_FORMAT) current.add(client.id);
+    else behind.push(client);
+  }));
+  // With no signal a reload would swap a workout on screen for one that cannot load.
+  if (behind.length && !(await reachable())) return false;
+  const reloaded = await Promise.all(behind.map(async (client) => {
+    await quiet(client.id);
+    const url = new URL(client.url);
+    // With a fragment this would only scroll, not load.
+    url.hash = '';
+    try {
+      await client.navigate(url.href);
+      return true;
+    } catch {
+      return false;
+    }
+  }));
+  if (reloaded.includes(false)) return false;
+  await marker.put(FORMAT_KEY, new Response(String(STORAGE_FORMAT)));
+  return true;
+}
+
+// 0 for a page that does not answer.
+function formatOf(client) {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const timer = setTimeout(() => resolve(0), ASK_MS);
+    port1.onmessage = (event) => {
+      clearTimeout(timer);
+      resolve(Number(event.data) || 0);
+    };
+    client.postMessage({ type: 'swoltracker:storage-format?' }, [port2]);
+  });
+}
+
+async function reachable() {
+  if (self.navigator.onLine === false) return false;
+  try {
+    const page = await fetchWithin(APP_PAGE, { cache: 'no-store' });
+    return page.status === 200 && isPage(page) && Boolean(startFiles(await page.text()));
+  } catch {
+    return false;
+  }
+}
+
+async function quiet(id) {
+  const until = Date.now() + WRITE_WAIT_MS;
+  while (Date.now() < until) {
+    const sent = writes.get(id);
+    if (!sent || (!sent.open && Date.now() - sent.ended >= QUIET_MS)) return;
+    await pause(250);
+  }
+}
+
+// Sends a write from here, as the worker's own request: the page's is cancelled when it is reloaded,
+// and this one is not.
+function carry(event) {
+  const { request, clientId } = event;
+  const sent = writes.get(clientId) ?? { open: 0, ended: 0 };
+  writes.set(clientId, sent);
+  sent.open += 1;
+  const answer = request.arrayBuffer().then((body) => fetch(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: body.byteLength ? body : undefined,
+    mode: request.mode,
+    credentials: request.credentials,
+  }));
+  const ended = () => {
+    sent.open -= 1;
+    sent.ended = Date.now();
+  };
+  event.respondWith(answer);
+  event.waitUntil(answer.then(ended, ended));
+}
 
 // Built files have a hash in their name and never change, and a server may add `Vary: Origin` that
 // would hide a copy stored by the worker from the page's own request.
@@ -215,9 +341,14 @@ async function carryOver(name) {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
+  // Keeps this worker alive until it is done, and tries again if it could not finish.
+  if (!retired) event.waitUntil(retire());
 
   const url = new URL(request.url);
+  if (request.method !== 'GET') {
+    if (!retired && !current.has(event.clientId) && DATA_PATH.test(url.pathname)) carry(event);
+    return;
+  }
   if (url.origin !== self.location.origin) return;
 
   if (request.mode !== 'navigate' && url.pathname.startsWith('/motion/')) {

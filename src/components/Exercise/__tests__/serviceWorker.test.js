@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STORAGE_FORMAT, answerStorageFormat } from '../../../lib/storageFormat';
 
 const source = readFileSync('public/sw.js', 'utf8');
 const ORIGIN = 'https://app.test';
 
 /** Runs public/sw.js against in-memory caches and a fake network. */
-function worker(network, stores = new Map()) {
+function worker(network, stores = new Map(), { windows = [], navigator = { onLine: true } } = {}) {
   const listeners = {};
   const urlOf = (request) => new URL(typeof request === 'string' ? request : request.url, ORIGIN).href;
   const open = async (name) => {
@@ -30,17 +31,32 @@ function worker(network, stores = new Map()) {
   };
   const self = {
     location: { origin: ORIGIN },
-    clients: { claim: async () => {} },
+    clients: { claim: async () => {}, matchAll: async () => [...windows] },
+    navigator,
     skipWaiting: () => {},
     addEventListener: (type, fn) => (listeners[type] = fn),
   };
-  new Function('self', 'caches', 'fetch', source)(self, caches, (request, options) =>
-    network(typeof request === 'string' ? { url: ORIGIN + request } : request, options));
+  new Function('self', 'caches', 'fetch', 'MessageChannel', source)(self, caches, (request, options) =>
+    network(typeof request === 'string' ? { url: new URL(request, ORIGIN).href } : request, options), Channel);
   const waiting = [];
   const get = (path, mode = 'cors') => {
     let answer;
     listeners.fetch({
       request: { method: 'GET', mode, url: ORIGIN + path },
+      respondWith: (r) => (answer = r),
+      waitUntil: (p) => waiting.push(p),
+    });
+    return answer;
+  };
+  /** A request that writes, as a page makes it. */
+  const post = (url, clientId, body = '{}') => {
+    let answer;
+    listeners.fetch({
+      clientId,
+      request: {
+        method: 'POST', mode: 'cors', credentials: 'same-origin', url,
+        headers: { apikey: 'k' }, signal: 'the page\'s', arrayBuffer: async () => new TextEncoder().encode(body).buffer,
+      },
       respondWith: (r) => (answer = r),
       waitUntil: (p) => waiting.push(p),
     });
@@ -53,7 +69,15 @@ function worker(network, stores = new Map()) {
     listeners[type]({ waitUntil: (p) => (done = p) });
     await done;
   };
-  return { stores, open, get, settled, install: lifecycle('install'), activate: lifecycle('activate') };
+  return { stores, open, get, post, settled, install: lifecycle('install'), activate: lifecycle('activate') };
+}
+
+/** MessageChannel, delivering on the next microtask so that fake timers can drive it. */
+class Channel {
+  constructor() {
+    this.port1 = { onmessage: null };
+    this.port2 = { postMessage: (data) => queueMicrotask(() => this.port1.onmessage?.({ data })) };
+  }
 }
 
 const file = () => new Response('bytes', { headers: { 'content-type': 'application/octet-stream' } });
@@ -102,9 +126,9 @@ describe('service worker and motion files', () => {
 
   it('keeps both caches when a new version activates', async () => {
     const sw = worker(async () => file());
-    for (const name of ['swol-shell-v2', 'swol-motion-v1', 'old']) await sw.open(name);
+    for (const name of ['swol-shell-v2', 'swol-motion-v1', 'swol-format', 'old']) await sw.open(name);
     await sw.activate();
-    expect([...sw.stores.keys()]).toEqual(['swol-shell-v2', 'swol-motion-v1']);
+    expect([...sw.stores.keys()]).toEqual(['swol-shell-v2', 'swol-motion-v1', 'swol-format']);
   });
 });
 
@@ -148,7 +172,7 @@ describe('service worker update', () => {
     expect(await page.text()).toContain('/assets/index-new.js');
     expect(await (await sw.get('/assets/index-new.js')).text()).toBe('js new');
     expect(await (await sw.get('/assets/font-new.woff2')).text()).toBe('font');
-    expect([...sw.stores.keys()]).toEqual(['swol-shell-v2']);
+    expect([...sw.stores.keys()]).toEqual(['swol-shell-v2', 'swol-format']);
   });
 
   it('keeps the files the old worker had, but not a page saved under a script name', async () => {
@@ -441,5 +465,246 @@ describe('service worker and lazily loaded parts', () => {
     const sw = worker(net.fetch);
     await sw.install();
     expect(net.asked.sort()).toEqual(['/index.html', `/assets/index-${B}.js`, `/assets/react-${B}.js`].sort());
+  });
+});
+
+// A tab opened before a deploy keeps running the old code beside the new one, on the same storage.
+// Only the worker can reach it: the old page has no code for this.
+describe('service worker and windows still running an older version', () => {
+  const answer = (body, type) => new Response(body, { headers: { 'content-type': type } });
+  const APP = '<!doctype html><script type="module" src="/assets/index-new.js"></script>';
+  const DB = 'https://db.test/rest/v1/workout_logs';
+  let nav;
+  let online;
+  let asked;
+  let replies;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    nav = { onLine: true };
+    online = true;
+    asked = [];
+    replies = [];
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** The app's host, and a database whose writes wait to be answered. */
+  const network = async (request, options) => {
+    if (!online) throw new TypeError('Failed to fetch');
+    if (request.url.startsWith('https://db.test')) {
+      asked.push({ url: request.url, options });
+      return new Promise((resolve, reject) => replies.push({ resolve: () => resolve(new Response(null, { status: 201 })), reject }));
+    }
+    return answer(APP, 'text/html');
+  };
+
+  /** A window client. `format`: what its page answers; none for a page that cannot answer. */
+  function windowOf(id, format, url = `${ORIGIN}/progress`) {
+    const client = {
+      id,
+      url,
+      reloads: [],
+      postMessage: (message, [port]) => {
+        if (format === undefined) return;
+        const listeners = [];
+        answerStorageFormat({ addEventListener: (_type, fn) => listeners.push(fn) }, format);
+        listeners.forEach((fn) => fn({ data: message, ports: [port] }));
+      },
+      navigate: async (to) => {
+        if (client.refuses) throw new TypeError('This service worker is not the client\'s active service worker.');
+        client.reloads.push(to);
+        return client;
+      },
+    };
+    return client;
+  }
+
+  const start = (windows, stores = new Map()) => worker(network, stores, { windows, navigator: nav });
+  const wait = (ms) => vi.advanceTimersByTimeAsync(ms);
+  const takeOver = async (sw) => {
+    await sw.activate();
+    await wait(60000);
+  };
+
+  it('reloads a window whose page cannot answer, once, and no window of this version', async () => {
+    const old = windowOf('old');
+    const current = windowOf('new', STORAGE_FORMAT);
+    const sw = start([old, current]);
+    await takeOver(sw);
+    await sw.get('/assets/index-new.js');
+    await wait(60000);
+
+    expect(old.reloads).toEqual([`${ORIGIN}/progress`]);
+    expect(current.reloads).toEqual([]);
+  });
+
+  it('gives a page that is still starting time to answer', async () => {
+    const late = windowOf('late');
+    let port;
+    late.postMessage = (_message, ports) => { [port] = ports; };
+    const sw = start([late]);
+    await sw.activate();
+    await wait(6000);
+    port.postMessage(STORAGE_FORMAT);
+    await wait(60000);
+
+    expect(late.reloads).toEqual([]);
+  });
+
+  it('reloads a window that answers with an older storage format', async () => {
+    const behind = windowOf('behind', STORAGE_FORMAT - 1);
+    await takeOver(start([behind]));
+
+    expect(behind.reloads).toHaveLength(1);
+  });
+
+  it('asks nobody on a later update that keeps the storage format', async () => {
+    const stores = new Map();
+    await takeOver(start([windowOf('new', STORAGE_FORMAT)], stores));
+    const asleep = windowOf('asleep');
+
+    await takeOver(start([asleep], stores));
+
+    expect(asleep.reloads).toEqual([]);
+  });
+
+  it('asks again after a worker without this has had charge', async () => {
+    const stores = new Map();
+    await takeOver(start([], stores));
+    // The live version's worker drops every cache that is not one of its two.
+    stores.delete('swol-format');
+    const old = windowOf('old');
+
+    await takeOver(start([old], stores));
+
+    expect(old.reloads).toHaveLength(1);
+  });
+
+  it('leaves the window alone with no signal, and reloads it at its next request with signal', async () => {
+    const old = windowOf('old');
+    const sw = start([old]);
+    online = false;
+    await takeOver(sw);
+    expect(old.reloads).toEqual([]);
+
+    online = true;
+    await sw.get('/assets/index-new.js');
+    await wait(60000);
+
+    expect(old.reloads).toHaveLength(1);
+  });
+
+  it('does not reload a window that was opened after it took over', async () => {
+    const windows = [windowOf('old')];
+    const sw = start(windows);
+    online = false;
+    await takeOver(sw);
+    const later = windowOf('later');
+    windows.push(later);
+    online = true;
+    await sw.get('/assets/index-new.js');
+    await wait(60000);
+
+    expect(later.reloads).toEqual([]);
+  });
+
+  it('tries a window that refused again at its next request, and no other twice', async () => {
+    const refusing = windowOf('refusing');
+    refusing.refuses = true;
+    const old = windowOf('old');
+    const sw = start([refusing, old]);
+    await takeOver(sw);
+    expect(old.reloads).toHaveLength(1);
+
+    refusing.refuses = false;
+    // A reloaded window is a new client.
+    old.id = 'old, reloaded';
+    await sw.get('/assets/index-new.js');
+    await wait(60000);
+
+    expect(refusing.reloads).toHaveLength(1);
+    expect(old.reloads).toHaveLength(1);
+  });
+
+  it('sends an old window\'s write itself and reloads only after the writes have stopped', async () => {
+    const old = windowOf('old');
+    const sw = start([old]);
+    await sw.activate();
+    const first = sw.post(DB, 'old', '{"reps":5}');
+    await wait(20000);
+    expect(old.reloads).toEqual([]);
+    // Its own request, which is not cancelled with the page's.
+    expect(asked[0].options).toMatchObject({ method: 'POST', headers: { apikey: 'k' }, mode: 'cors' });
+    expect(asked[0].options.signal).toBeUndefined();
+    expect(new TextDecoder().decode(asked[0].options.body)).toBe('{"reps":5}');
+
+    replies[0].resolve();
+    expect((await first).status).toBe(201);
+    await wait(500);
+    // The next write of the same finish.
+    sw.post(DB, 'old');
+    await wait(5000);
+    expect(old.reloads).toEqual([]);
+    replies[1].resolve();
+    await wait(5000);
+
+    expect(old.reloads).toHaveLength(1);
+  });
+
+  it('reloads after half a minute when a write never ends, which it goes on sending', async () => {
+    const old = windowOf('old');
+    const sw = start([old]);
+    await sw.activate();
+    sw.post(DB, 'old');
+    await wait(45000);
+
+    expect(old.reloads).toHaveLength(1);
+  });
+
+  it('does not let a failed write hold the reload', async () => {
+    const old = windowOf('old');
+    const sw = start([old]);
+    await sw.activate();
+    const sent = sw.post(DB, 'old');
+    sent.catch(() => {});
+    await wait(100);
+    replies[0].reject(new TypeError('Failed to fetch'));
+    await wait(12000);
+
+    await expect(sent).rejects.toThrow('Failed to fetch');
+    expect(old.reloads).toHaveLength(1);
+  });
+
+  it('leaves the requests of this version\'s windows, and all of them afterwards, alone', async () => {
+    const current = windowOf('new', STORAGE_FORMAT);
+    const sw = start([current]);
+    await sw.activate();
+    await wait(100);
+    expect(sw.post(DB, 'new')).toBeUndefined();
+    await wait(60000);
+    expect(sw.post(DB, 'anyone')).toBeUndefined();
+  });
+
+  it('carries only database and sign-in writes', async () => {
+    const sw = start([windowOf('old')]);
+    await sw.activate();
+
+    expect(sw.post(`${ORIGIN}/api/llm`, 'old')).toBeUndefined();
+    expect(sw.post('https://errors.test/envelope', 'old')).toBeUndefined();
+    expect(sw.post('https://db.test/auth/v1/token', 'old')).toBeDefined();
+  });
+
+  it('drops the fragment, so that the window loads again, and skips what is not the app', async () => {
+    const hash = windowOf('hash', undefined, `${ORIGIN}/maxes#top`);
+    const file = windowOf('file', undefined, `${ORIGIN}/licenses/a.txt`);
+    const api = windowOf('api', undefined, `${ORIGIN}/api/mcp/skill`);
+    await takeOver(start([hash, file, api]));
+
+    expect(hash.reloads).toEqual([`${ORIGIN}/maxes`]);
+    expect([...file.reloads, ...api.reloads]).toEqual([]);
+  });
+
+  it('asks about the same storage format as the app answers with', () => {
+    expect(Number(/const STORAGE_FORMAT = (\d+);/.exec(source)?.[1])).toBe(STORAGE_FORMAT);
   });
 });
