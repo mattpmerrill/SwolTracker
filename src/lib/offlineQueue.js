@@ -36,10 +36,39 @@ export function writeKey(type, payload) {
   return `${type}:${userId}:${gymId}:${week}:${day}`;
 }
 
+/** The set and skip writes a completion carries, each as a write of its own. */
+function carriedWrites({ type, payload, token, createdAt }) {
+  if (type !== WRITE_TYPES.MARK_COMPLETE) return [];
+  const { userId, gymId, week, day } = payload;
+  const at = { userId, gymId, week, day };
+  const sets = (payload.missingSetLogs || []).map(({ exerciseIndex, setIndex, exerciseName, logData }) => ({
+    type: WRITE_TYPES.LOG_SET,
+    payload: { ...at, exerciseIndex, setIndex, exerciseName, entry: logData },
+  }));
+  const skip = payload.clearMissed ? [{ type: WRITE_TYPES.CLEAR_MISSED, payload: at }] : [];
+  return [...sets, ...skip].map((write) => {
+    const key = writeKey(write.type, write.payload);
+    // The token starts with the completion's, so releasing that one releases these too.
+    return { ...write, key, id: key, createdAt, ...(token && { token: `${token}/${key}` }) };
+  });
+}
+
+/**
+ * A completion that is replaced before it was sent must leave its set writes behind: the screen
+ * still shows those sets as done. They take its place in the queue, over anything older for the
+ * same key; a newer queued write for a key wins.
+ */
+function withCarried(older, completion, newer) {
+  const carried = carriedWrites(completion).filter((write) => !hasPendingWrite(newer, write.key));
+  return [...older.filter((item) => !hasPendingWrite(carried, item.key)), ...carried, ...newer];
+}
+
 export function mergeQueuedWrite(queue, write) {
   const key = write.key || writeKey(write.type, write.payload);
   const item = { ...write, key, id: write.id || key };
-  return [...queue.filter((existing) => existing.key !== key), item];
+  const at = queue.findIndex((existing) => existing.key === key);
+  if (at < 0) return [...queue, item];
+  return [...withCarried(queue.slice(0, at), queue[at], queue.slice(at + 1)), item];
 }
 
 /**
@@ -92,6 +121,21 @@ export function enqueueWrite(write) {
     token: nextWriteToken(),
   });
   return saveQueue(next);
+}
+
+/** Queues a write that is about to be sent directly, and returns the token that takes it out again. */
+export function holdWrite(write) {
+  return enqueueWrite(write).at(-1).token;
+}
+
+export function releaseWrite(token) {
+  saveQueue(loadQueue().filter((item) => item.token !== token && !item.token?.startsWith(`${token}/`)));
+}
+
+/** A completion that did not get through after a later press: keeps only what it carries. */
+export function keepCarriedWrites(write) {
+  const completion = { ...write, createdAt: Date.now(), token: nextWriteToken() };
+  saveQueue(withCarried([], completion, loadQueue()));
 }
 
 // Entries written before tokens existed have none. Two of them for one key cannot coexist (merge

@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { db } from '../lib/supabase';
 import { ErrorCategory, reportWriteFailure } from '../lib/errorService';
 import { describeWriteFailure } from '../lib/writeErrors';
@@ -9,11 +9,13 @@ import {
   enqueueWrite,
   hasPendingWrite,
   isBrowserOnline,
+  keepCarriedWrites,
   loadQueue,
   queueLength,
   requestFlush,
   writeKey,
 } from '../lib/offlineQueue';
+import { isDaySaving, pressFor, runInTurn, sendInTurn } from '../lib/dayWrites';
 
 function persistOrQueue({ result = null, error = null, enqueue, toast }) {
   const outcome = decideWriteOutcome({
@@ -60,14 +62,18 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
   const [completedWorkouts, setCompletedWorkouts] = useState({});
   /** Map of `${userId}-${week}-${day}` → { reason: string|null } */
   const [missedWorkouts, setMissedWorkouts] = useState({});
+  // What the server last accepted (or the queue holds) for a day with writes in flight: a refused
+  // write goes back to this, not to what an earlier, unconfirmed press put on the screen.
+  const confirmedDays = useRef({});
 
   // `failure` is what the write threw (null when it resolved empty). An expired session gets the
   // sign-in-again toast instead of `userMessage`, because retrying the tap cannot help.
-  const failWrite = useCallback(async (operation, failure, userMessage, context = {}) => {
+  // `quiet` logs a failure the lifter has already pressed past.
+  const failWrite = useCallback(async (operation, failure, userMessage, context = {}, { quiet = false } = {}) => {
     const { message, context: details, sessionExpired } = describeWriteFailure(operation, failure);
     await reportWriteFailure({
       db,
-      toast,
+      toast: quiet ? null : toast,
       userId: currentUser,
       component: 'useWorkoutLogger.js',
       operation,
@@ -105,6 +111,8 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     }));
 
     const rollBack = () => setExerciseLog(prev => {
+      // A later tap on this set stands; its own write decides what becomes of it.
+      if (prev[key] !== nextEntry) return prev;
       const next = { ...prev };
       if (previous === undefined) {
         delete next[key];
@@ -149,20 +157,35 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       return;
     }
 
+    const send = () => db.logSet(
+      currentUser,
+      gymId,
+      currentWeek,
+      currentDay,
+      exerciseIndex,
+      setIndex,
+      payload.exerciseName,
+      nextEntry,
+    );
+    const dayKey = `${currentUser}-${currentWeek}-${currentDay}`;
+
     let failure = null;
-    let outcome = queueBehindPending({ type: WRITE_TYPES.LOG_SET, payload, enqueue }) ? 'queue' : null;
-    if (!outcome) {
+    let outcome = null;
+    if (isDaySaving(dayKey)) {
+      // A finish that is still saving may be writing this very set, so this goes after it.
       try {
-        const result = await db.logSet(
-          currentUser,
-          gymId,
-          currentWeek,
-          currentDay,
-          exerciseIndex,
-          setIndex,
-          payload.exerciseName,
-          nextEntry,
-        );
+        outcome = await sendInTurn(dayKey, { type: WRITE_TYPES.LOG_SET, payload }, async () => {
+          if (!(await send())) throw new Error('logSet wrote nothing');
+        });
+      } catch (error) {
+        failure = error;
+      }
+      if (outcome === 'replaced') return;
+    } else if (queueBehindPending({ type: WRITE_TYPES.LOG_SET, payload, enqueue })) {
+      outcome = 'queue';
+    } else {
+      try {
+        const result = await send();
         outcome = persistOrQueue({ result, enqueue, toast });
       } catch (error) {
         failure = error;
@@ -225,7 +248,11 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     return missedWorkouts[`${targetUserId}-${week}-${day}`]?.reason ?? null;
   }, [missedWorkouts, currentUser]);
 
-  /** Finishes the day, or reopens a finished one. Resolves true when a full workout was saved or queued. */
+  /**
+   * Finishes the day, or reopens a finished one. The screen changes at once; the writes of one day
+   * reach the server in the order pressed, so the last press wins. Resolves true when a full workout
+   * was saved or queued, and no later press reopened it.
+   */
   const toggleWorkoutComplete = useCallback(async (week, day, fillMissing = true) => {
     const key = `${currentUser}-${week}-${day}`;
     const wasComplete = completedWorkouts[key] || false;
@@ -250,6 +277,15 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
     const previousLogSnapshot = missingSetLogs.length > 0
       ? Object.fromEntries(missingSetLogs.map(({ key: logKey }) => [logKey, exerciseLog[logKey]]))
       : null;
+    if (!isDaySaving(key)) {
+      confirmedDays.current[key] = { completion: previousCompletion, missed: previousMissed };
+    }
+    const confirm = () => {
+      confirmedDays.current[key] = {
+        completion: nextCompletion,
+        missed: wasComplete ? confirmedDays.current[key]?.missed : undefined,
+      };
+    };
 
     setCompletedWorkouts(prev => {
       const next = { ...prev };
@@ -265,32 +301,6 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       });
     }
 
-    const rollback = async (operation, failure) => {
-      setCompletedWorkouts(prev => {
-        const next = { ...prev };
-        if (previousCompletion === undefined) {
-          delete next[key];
-        } else {
-          next[key] = previousCompletion;
-        }
-        return next;
-      });
-      if (previousMissed) {
-        setMissedWorkouts((prev) => ({ ...prev, [key]: previousMissed }));
-      }
-      if (previousLogSnapshot) {
-        setExerciseLog(prev => {
-          const next = { ...prev };
-          for (const [logKey, prior] of Object.entries(previousLogSnapshot)) {
-            if (prior === undefined) delete next[logKey];
-            else next[logKey] = prior;
-          }
-          return next;
-        });
-      }
-      await failWrite(operation, failure, 'Could not update workout completion. Try again.', { week, day });
-    };
-
     // Fill missing sets only on a full completion. A partial day keeps its un-done sets blank.
     if (missingSetLogs.length > 0 && !wasComplete && fillMissing !== false) {
       setExerciseLog(prev => {
@@ -302,7 +312,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       });
     }
 
-    const enqueueComplete = () => enqueueWrite({
+    const write = {
       type: wasComplete ? WRITE_TYPES.UNMARK_COMPLETE : WRITE_TYPES.MARK_COMPLETE,
       payload: {
         userId: currentUser,
@@ -315,40 +325,34 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
         plannedSets,
         clearMissed: Boolean(!wasComplete && previousMissed),
       },
-    });
+    };
+    const enqueueComplete = () => enqueueWrite(write);
 
     if (!gymId) return false;
 
+    const superseded = pressFor(key);
     // The answer once the completion is saved or queued; a write that fails answers false.
     const finishedInFull = !wasComplete && completionType === 'full';
 
     if (!isBrowserOnline()) {
       persistOrQueue({ enqueue: enqueueComplete, toast });
+      confirm();
       return finishedInFull;
     }
 
-    // A completion is not a one-key write: it sends a logSet per missing set and may clear a skip,
-    // so the same-key check of queueBehindPending is too narrow. A queued un-log of one of those
-    // sets (or a queued skip this clears) would replay after the direct writes and undo them while
-    // the screen shows the day done. With anything queued, the completion joins the queue instead;
-    // the flush runs in order and the queued completion replays its own set logs, so it lands last.
-    // No info toast: the queue was not empty, so the user has already been told.
-    if (loadQueue().length > 0) {
-      enqueueComplete();
-      requestFlush();
-      return finishedInFull;
-    }
-
-    // The step in flight, so a failure is logged against the write that actually broke.
+    // The step in flight, so a failure is logged against the write that actually broke, and the
+    // filled sets the server did not take.
     let operation = wasComplete ? 'unmarkWorkoutComplete' : 'markWorkoutComplete';
-    try {
+    let unsaved = [];
+    const send = async () => {
       if (wasComplete) {
         const ok = await db.unmarkWorkoutComplete(currentUser, gymId, week, day);
         if (ok === false) throw new Error('unmarkWorkoutComplete wrote nothing');
       } else {
         if (missingSetLogs.length > 0 && fillMissing !== false) {
           operation = 'logSet.onComplete';
-          const results = await Promise.all(missingSetLogs.map(({ exerciseIndex, setIndex, exerciseName, logData }) => (
+          // All of them are waited for, so no set is still in flight when the next write goes.
+          const results = await Promise.allSettled(missingSetLogs.map(async ({ exerciseIndex, setIndex, exerciseName, logData }) => (
             db.logSet(
               currentUser,
               gymId,
@@ -360,7 +364,10 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
               logData,
             )
           )));
-          if (results.some((r) => !r)) throw new Error('logSet wrote nothing');
+          unsaved = missingSetLogs.filter((_, i) => !results[i].value);
+          const failed = results.find((r) => r.status === 'rejected');
+          if (failed) throw failed.reason;
+          if (unsaved.length > 0) throw new Error('logSet wrote nothing');
         }
         if (previousMissed) {
           operation = 'clearMissedDay.onComplete';
@@ -371,15 +378,78 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
         const result = await db.markWorkoutComplete(currentUser, gymId, week, day, completionType, loggedSets, plannedSets);
         if (!result) throw new Error('markWorkoutComplete wrote nothing');
       }
+      confirm();
+    };
+
+    // Un-ticks the filled sets that did not save, unless the lifter has changed them since.
+    const untickUnsaved = () => setExerciseLog(prev => {
+      const next = { ...prev };
+      for (const { key: logKey, logData } of unsaved) {
+        if (next[logKey] !== logData) continue;
+        if (previousLogSnapshot[logKey] === undefined) delete next[logKey];
+        else next[logKey] = previousLogSnapshot[logKey];
+      }
+      return next;
+    });
+
+    const rollback = async (failure) => {
+      // A later press stands whatever happened to this one.
+      if (superseded()) {
+        untickUnsaved();
+        await failWrite(operation, failure, 'Could not save some sets. Check them and try again.', { week, day }, { quiet: unsaved.length === 0 });
+        return;
+      }
+      const confirmed = confirmedDays.current[key];
+      setCompletedWorkouts(prev => {
+        const next = { ...prev };
+        if (confirmed.completion === undefined) {
+          delete next[key];
+        } else {
+          next[key] = confirmed.completion;
+        }
+        return next;
+      });
+      if (confirmed.missed) {
+        setMissedWorkouts((prev) => ({ ...prev, [key]: confirmed.missed }));
+      }
+      untickUnsaved();
+      await failWrite(operation, failure, 'Could not update workout completion. Try again.', { week, day });
+    };
+
+    try {
+      if (isDaySaving(key)) {
+        const outcome = await sendInTurn(key, write, send);
+        if (outcome === 'replaced') return false;
+        if (outcome === 'queue') confirm();
+      // A completion is not a one-key write: it sends a logSet per missing set and may clear a skip,
+      // so the same-key check of queueBehindPending is too narrow. A queued un-log of one of those
+      // sets (or a queued skip this clears) would replay after the direct writes and undo them while
+      // the screen shows the day done. With anything queued, the completion joins the queue instead;
+      // the flush runs in order and the queued completion replays its own set logs, so it lands last.
+      // No info toast: the queue was not empty, so the user has already been told.
+      } else if (loadQueue().length > 0) {
+        enqueueComplete();
+        requestFlush();
+        confirm();
+      } else {
+        await runInTurn(key, send);
+      }
     } catch (err) {
       // A queued replay re-sends every missing set, so a partial run is safe to repeat.
-      const outcome = persistOrQueue({ error: err, enqueue: enqueueComplete, toast });
+      const later = superseded();
+      const outcome = persistOrQueue({
+        error: err,
+        // Queued whole, an older completion would replace the newer one; only its sets are kept.
+        enqueue: later ? () => keepCarriedWrites(write) : enqueueComplete,
+        toast,
+      });
       if (outcome !== 'queue') {
-        await rollback(operation, err);
+        await rollback(err);
         return false;
       }
+      confirm();
     }
-    return finishedInFull;
+    return finishedInFull && !superseded();
   }, [currentUser, gymId, completedWorkouts, missedWorkouts, exerciseLog, workoutProgram, failWrite, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {

@@ -586,7 +586,13 @@ the last write per key wins. Each entry also carries a write token that is uniqu
   (replacing the older one) instead of going out directly, because the older write would otherwise
   replay later and overwrite the newer one. A workout completion touches many keys (a `logSet` per
   missing set and possibly a cleared skip), so it joins the queue behind anything pending, and
-  its replay re-sends its own set logs so it lands last.
+  its replay re-sends its own set logs so it lands last. A queued completion that is replaced before
+  it was sent leaves its set writes (and the cleared skip) in the queue as writes of their own.
+- **Writes in flight.** `src/lib/dayWrites.js` keeps one day's writes in the order pressed (Finish,
+  then Edit while the finish is still saving). A write pressed behind one in flight goes into the
+  queue at once, so it survives a closed app, and is sent from memory when its turn comes, with the
+  usual rollback. A flush waits until nothing is being sent directly. A request that hangs holds
+  these back until the browser gives up on it.
 - **Flushing.** The queue flushes on mount, on the `online` event, when the tab becomes visible,
   and on a retry timer: 5, 15 and 30 seconds, then 60 seconds, while the browser reports online
   and the tab is visible. The timer exists because a flaky connection queues writes without ever

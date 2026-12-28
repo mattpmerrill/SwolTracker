@@ -8,8 +8,6 @@ Where the project stands and how to pick it up. Update this at the end of each w
 - A workout finished in full gets confetti and a green result with the week's count. A partial one gets
   neither, and a completion that could not be saved or queued is not cheered.
 - Chad has a mark and a colour of his own, says he is an AI coach, and opens from the header on every tab.
-- Known gap, older than this: pressing Edit while a finish is still saving can send the un-finish first, so
-  the server may say complete while the screen shows the day open.
 
 **Program notes are private (2026-12-27).** `workout_programs.ai_notes` (what the owner asked for, why a
 lift was swapped) could be read by a group member through the API or their own agent. Migration 054 takes

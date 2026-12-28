@@ -11,6 +11,7 @@ import {
   subscribeQueue,
 } from '../lib/offlineQueue';
 import { executeQueuedWrite } from '../lib/offlineWrites';
+import { daysSettled, isAnyDaySaving } from '../lib/dayWrites';
 
 function isTabHidden() {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -64,6 +65,8 @@ export function useOfflineSync({ toast } = {}) {
   }, [clearRetry]);
 
   const flushOnce = useCallback(async () => {
+    // A write still being sent directly goes first; what is queued for that day was pressed after it.
+    if (isAnyDaySaving()) await daysSettled();
     const { flushed, failed, blockedBy } = await flushQueue(loadQueue(), {
       execute: executeQueuedWrite,
       isOnline: isBrowserOnline,

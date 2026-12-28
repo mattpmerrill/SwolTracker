@@ -7,6 +7,7 @@ vi.mock('../lib/offlineWrites', () => ({ executeQueuedWrite: vi.fn() }));
 import { executeQueuedWrite } from '../lib/offlineWrites';
 import { WRITE_TYPES, enqueueWrite, loadQueue, requestFlush } from '../lib/offlineQueue';
 import { RepositoryWriteError } from '../lib/writeErrors';
+import { runInTurn } from '../lib/dayWrites';
 import { useOfflineSync } from './useOfflineSync';
 
 const networkError = () => new RepositoryWriteError('logSet', { kind: 'network', message: 'Load failed' });
@@ -52,6 +53,25 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('useOfflineSync and a write still being sent directly', () => {
+  it('waits for it before sending what was queued behind it', async () => {
+    const direct = deferred();
+    const sent = runInTurn('u1-1-Monday', () => direct.promise);
+    enqueueWrite(setWrite(0));
+    executeQueuedWrite.mockResolvedValue({ ok: true });
+    mount();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(executeQueuedWrite).not.toHaveBeenCalled();
+
+    direct.resolve();
+    await sent;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(executeQueuedWrite).toHaveBeenCalledTimes(1);
+    expect(loadQueue()).toEqual([]);
+  });
 });
 
 describe('useOfflineSync reconcile after a flush', () => {

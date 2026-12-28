@@ -37,6 +37,30 @@ describe('writeKey', () => {
   });
 });
 
+describe('mergeQueuedWrite over a queued completion', () => {
+  const day = { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday' };
+  const fill = (setIndex) => ({ exerciseIndex: 0, setIndex, exerciseName: 'Bench', logData: { completed: true } });
+  const finish = { type: WRITE_TYPES.MARK_COMPLETE, payload: { ...day, missingSetLogs: [fill(0), fill(1)], clearMissed: true }, token: 't1' };
+  const reopen = { type: WRITE_TYPES.UNMARK_COMPLETE, payload: day, token: 't9' };
+  const set = (setIndex, completed) => ({
+    type: WRITE_TYPES.LOG_SET, payload: { ...day, exerciseIndex: 0, setIndex, entry: { completed } }, token: `s${setIndex}`,
+  });
+  const queueOf = (...writes) => writes.reduce((queue, write) => mergeQueuedWrite(queue, write), []);
+  const told = (queue) => queue.map((item) => [item.type, item.payload.setIndex ?? null, item.payload.entry?.completed ?? null]);
+
+  it('keeps the sets and the cleared skip the finish carried, ahead of the reopen', () => {
+    expect(told(queueOf(finish, reopen))).toEqual([
+      ['logSet', 0, true], ['logSet', 1, true], ['clearMissed', null, null], ['unmarkComplete', null, null],
+    ]);
+  });
+
+  it('lets a newer write for a set win, and replaces an older one', () => {
+    expect(told(queueOf(set(0, false), finish, set(1, false), reopen))).toEqual([
+      ['logSet', 0, true], ['clearMissed', null, null], ['logSet', 1, false], ['unmarkComplete', null, null],
+    ]);
+  });
+});
+
 describe('mergeQueuedWrite', () => {
   it('replaces an older write with the same key and keeps others', () => {
     const first = {
