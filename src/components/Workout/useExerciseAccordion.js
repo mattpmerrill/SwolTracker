@@ -34,7 +34,7 @@ export function useExerciseAccordion({ resetKey, currentIndex = null }) {
     return true;
   }, []);
 
-  /** Whether this press on "Finish workout" was meant for it. */
+  /** Whether this press on "Finish workout", or on a control below it, was meant for it. */
   const admitFinishTap = useCallback((tap) => !isStrayFinishTap(lastLogTap.current, tap), []);
 
   // After whichever render the request caused: by then the new header exists.
