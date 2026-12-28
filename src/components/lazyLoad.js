@@ -26,15 +26,27 @@ export function retryUrl(url, attempt) {
   return next.href;
 }
 
-/** 'present', 'gone' (an update removed it), 'offline', or 'unknown' when the file has no name. */
-export async function probeChunk(url, { fetcher = fetch, online = navigator.onLine } = {}) {
+/** The built script this page was started with, as index.html writes it. */
+const startedWith = () =>
+  globalThis.document?.querySelector('script[type="module"][src^="/assets/"]')?.getAttribute('src') ?? null;
+
+/**
+ * 'present', 'gone' (an update removed it), 'offline', or 'unknown'. Safari does not name a file that
+ * answered 404. Then the app page tells: if it starts another script now, there has been an update.
+ */
+export async function probeChunk(url, { fetcher = fetch, online = navigator.onLine, entry = startedWith() } = {}) {
   if (online === false) return 'offline';
-  if (!url) return 'unknown';
+  if (!url && !entry) return 'unknown';
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 8000);
   try {
-    const response = await fetcher(url, { cache: 'no-store', signal: abort.signal });
+    const response = await fetcher(url ?? '/index.html', { cache: 'no-store', signal: abort.signal });
     if (response.status >= 500) return 'offline';
+    if (!url) {
+      const page = response.ok ? await response.text() : '';
+      // Only a page that starts the app counts; a Wi-Fi sign-in page says nothing about an update.
+      return /src="\/assets\/[^"]+\.js"/.test(page) && !page.includes(`"${entry}"`) ? 'gone' : 'unknown';
+    }
     // A missing file answers 404 (vercel.json). A host that answers the app page instead is caught by type.
     const script = (response.headers.get('content-type') || '').includes('javascript');
     return response.ok && script ? 'present' : 'gone';

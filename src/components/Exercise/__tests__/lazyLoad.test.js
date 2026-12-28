@@ -70,6 +70,19 @@ describe("Safari's words for a file an update removed", () => {
     expect(loadFailure({ chunk, retries: 0 }).text).toContain('has been updated');
   });
 
+  it('names no file after a 404, so the app page is asked whether there was an update', async () => {
+    const unnamed = new TypeError('Importing a module script failed.');
+    const page = (script) => async (url) => {
+      expect(url).toBe('/index.html');
+      return new Response(`<script type="module" crossorigin src="${script}"></script>`, { headers: { 'content-type': 'text/html' } });
+    };
+    const ask = (fetcher) => diagnose(unnamed, ORIGIN, { fetcher, online: true, entry: '/assets/index-old.js' });
+    expect(await ask(page('/assets/index-new.js'))).toBe('gone');
+    expect(await ask(page('/assets/index-old.js'))).toBe('unknown');
+    expect(await ask(async () => new Response('<p>Sign in to the Wi-Fi</p>'))).toBe('unknown');
+    expect(await ask(async () => { throw new TypeError('Load failed'); })).toBe('offline');
+  });
+
   it('is not used to pick the module to retry: it may name a file the part depends on', () => {
     expect(requestedUrl(removed, ORIGIN)).toBeNull();
     expect(requestedUrl(failed, ORIGIN)).toBe(`${ORIGIN}/assets/Sheet-abc.js`);
