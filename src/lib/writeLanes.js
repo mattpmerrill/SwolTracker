@@ -1,7 +1,8 @@
 /**
  * Sends the write lanes (ADR-011). Each lane sends from its head, one tab at a time, and drops an
  * operation only when the server has answered it. Lanes do not wait for each other, and every send
- * has a deadline, so a stalled day holds up nothing else.
+ * has a deadline, so a stalled day holds up nothing else. A day another tab has held for more than a
+ * moment is said to be unsent, and is sent here once that tab lets go.
  */
 import { headBatch, isBrowserOnline, laneOf, project, rebase, sendFailure, writeKey } from './dayLanes';
 import { DONE_PREFIX, LEGACY_KEY, OUTBOX_PREFIX, createOfflineQueue } from './offlineQueue';
@@ -9,6 +10,9 @@ import { executeQueuedWrite } from './offlineWrites';
 import { createTabLock } from './tabLock';
 
 const SEND_DEADLINE_MS = 20000;
+// How long another tab may hold a day before the lifter is told, and how often to look again.
+const BUSY_POLL_MS = 1000;
+const BUSY_POLLS_BEFORE_SAYING = 5;
 
 export function createWriteLanes({
   storage,
@@ -16,18 +20,20 @@ export function createWriteLanes({
   send,
   events = null,
   isOnline = () => isBrowserOnline(),
-  now = () => Date.now(),
+  monotonic = () => performance.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
   tabId = Math.random().toString(36).slice(2, 8),
   deadlineMs = SEND_DEADLINE_MS,
 }) {
-  const queue = createOfflineQueue({ storage, now, tabId });
-  const lock = createTabLock({ locks, storage, now, tabId, setTimer });
+  const queue = createOfflineQueue({ storage, tabId });
+  const lock = createTabLock({ locks, storage, tabId, setTimer, monotonic });
   const listeners = new Set();
   const running = new Map();
   const waiters = new Set();
   const authBlocked = new Set();
+  // Lanes another tab holds: the next look, and how many looks have found them held.
+  const busy = new Map();
   // undefined: send everyone's (nothing has said who is signed in). null: send nothing.
   let activeUser;
 
@@ -44,21 +50,25 @@ export function createWriteLanes({
     for (const waiter of waiters) if (waiter.id === op.id) answer(waiter, { status });
   };
 
+  const saidBusy = (lane) => (busy.get(lane)?.polls ?? 0) >= BUSY_POLLS_BEFORE_SAYING;
+
   /** The lane cannot move for now: whoever is waiting on it hears that the write is kept. */
-  function stall(lane, reason, error) {
+  function stall(lane, reason, error, { heldElsewhere = false } = {}) {
     const ops = laneOps(lane);
-    if (reason !== 'busy') {
-      // 'busy' is another tab sending, which is not the same as having to wait.
-      ops.filter((op) => !op.deferred).forEach((op) => queue.update({ ...op, deferred: true }));
-      if (ops.length) queue.mark({ deferred: true });
-    }
+    // A day another tab holds is that tab's to rewrite: writing here could bring back a finished one.
+    if (!heldElsewhere) ops.filter((op) => !op.deferred).forEach(queue.defer);
+    if (ops.length) queue.mark({ deferred: true });
     // Only a failed sign-in stops the retry timer. Anything since means it is worth trying again.
     if (reason === 'auth') authBlocked.add(lane);
     else authBlocked.delete(lane);
+    const kept = laneOps(lane);
+    // One press hears that it is the first to wait; several answered together are one piece of news.
+    let news = true;
     for (const waiter of waiters) {
       if (waiter.lane !== lane) continue;
-      const unsaved = ops.some((op) => !op.stored && op.order <= waiter.order);
-      answer(waiter, { status: unsaved ? 'unsaved' : 'queued', reason, error, first: waiter.first });
+      const unsaved = kept.some((op) => !op.stored && op.order <= waiter.order);
+      answer(waiter, { status: unsaved ? 'unsaved' : 'queued', reason, error, first: waiter.first && news });
+      if (waiter.first) news = false;
     }
     changed();
   }
@@ -82,6 +92,38 @@ export function createWriteLanes({
     }
   }
 
+  function laneFree(lane) {
+    const watch = busy.get(lane);
+    if (!watch) return;
+    if (watch.timer !== null) clearTimer(watch.timer);
+    busy.delete(lane);
+    changed();
+  }
+
+  /** Another tab holds the lane. Look again shortly; say so once it has been held too long. */
+  function waitFor(lane) {
+    if (!laneOps(lane).some((op) => mine(op))) {
+      laneFree(lane);
+      answerSent(lane);
+      return;
+    }
+    const watch = busy.get(lane) ?? { polls: 0, timer: null, said: false };
+    busy.set(lane, watch);
+    // Spoken up when a press is waiting on it, and once more when the wait has become long.
+    const newly = saidBusy(lane) && !watch.said;
+    if (newly) watch.said = true;
+    if (newly || [...waiters].some((waiter) => waiter.lane === lane)) {
+      if (!isOnline()) stall(lane, 'offline', undefined, { heldElsewhere: true });
+      else if (watch.said) stall(lane, 'busy', undefined, { heldElsewhere: true });
+    }
+    if (watch.timer !== null) return;
+    watch.timer = setTimer(() => {
+      watch.timer = null;
+      watch.polls += 1;
+      drain(lane);
+    }, BUSY_POLL_MS);
+  }
+
   // Another tab can send a press before this one gets the lane; nothing above would then answer it.
   function answerSent(lane) {
     const left = new Set(laneOps(lane).map((op) => op.id));
@@ -93,7 +135,8 @@ export function createWriteLanes({
   }
 
   function refuse(op, error) {
-    const after = laneOps(laneOf(op)).filter((other) => other.order > op.order);
+    const ops = laneOps(laneOf(op));
+    const after = ops.slice(ops.findIndex((other) => other.id === op.id) + 1);
     const { updates, drops } = rebase(op, after);
     updates.forEach(queue.update);
     drops.forEach(queue.remove);
@@ -109,7 +152,7 @@ export function createWriteLanes({
     if (deferred && !failed) emit({ type: 'synced' });
   }
 
-  async function sendLane(lane, renew) {
+  async function sendLane(lane, stillMine) {
     for (;;) {
       const ops = laneOps(lane);
       if (!ops.length || !mine(ops[0])) return;
@@ -117,9 +160,13 @@ export function createWriteLanes({
         stall(lane, 'offline');
         return;
       }
-      renew();
+      if (!stillMine()) return;
+      const results = await Promise.all(headBatch(ops).map(attempt));
+      // Lost to another tab while waiting (a lease only): what it has not answered is its to handle.
+      const kept = stillMine();
       let blocked = null;
-      for (const { op, error } of await Promise.all(headBatch(ops).map(attempt))) {
+      for (const { op, error } of results) {
+        if (!queue.has(op)) continue;
         if (!error) {
           // The session works, so no day is waiting on a sign-in any more.
           authBlocked.clear();
@@ -128,6 +175,7 @@ export function createWriteLanes({
           emit({ type: 'confirmed', op });
           continue;
         }
+        if (!kept) continue;
         const failure = sendFailure(error, isOnline());
         if (failure === 'refused') refuse(op, error);
         else blocked = { reason: failure === 'auth' ? 'auth' : isOnline() ? 'network' : 'offline', error };
@@ -138,6 +186,7 @@ export function createWriteLanes({
       }
       changed();
       finishBatch();
+      if (!kept) return;
     }
   }
 
@@ -156,12 +205,13 @@ export function createWriteLanes({
         do {
           state.again = false;
           let stalled = false;
-          ran = await lock.run(`lane:${lane}`, async (renew) => {
-            await sendLane(lane, renew);
+          ran = await lock.run(`lane:${lane}`, async (stillMine) => {
+            laneFree(lane);
+            await sendLane(lane, stillMine);
             stalled = laneOps(lane).some((op) => op.deferred);
           });
           if (ran) answerSent(lane);
-          if (!ran) stall(lane, 'busy');
+          if (!ran) waitFor(lane);
           // Something another tab added as this one was letting go is sent too.
           else if (!stalled && laneOps(lane).some((op) => mine(op))) state.again = true;
         } while (ran && state.again);
@@ -179,7 +229,8 @@ export function createWriteLanes({
   };
 
   return {
-    now,
+    /** What has been confirmed by now; give it to `view` with the data read from here on. */
+    checkpoint: queue.checkpoint,
 
     /**
      * Adds one press's operations (all for one day) to their lane and starts sending. Resolves when
@@ -187,7 +238,8 @@ export function createWriteLanes({
      * when the browser would not store it).
      */
     press(ops) {
-      const first = !queue.pending().some((op) => op.deferred && mine(op));
+      const first = !queue.pending().some((op) => op.deferred && mine(op))
+        && ![...busy.values()].some((watch) => watch.said);
       const offline = !isOnline();
       const added = queue.append(offline ? ops.map((op) => ({ ...op, deferred: true })) : ops);
       if (offline) queue.mark({ deferred: true });
@@ -203,10 +255,12 @@ export function createWriteLanes({
 
     /** Tries every lane that has something waiting. */
     async flush() {
+      // A page brought back may not have heard what another tab did: let the screens read again.
+      changed();
       await Promise.all([...new Set(queue.pending().filter((op) => mine(op)).map(laneOf))].map(drain));
     },
 
-    /** `base` (server data read at `since`) with what has been confirmed since and what is waiting. */
+    /** `base` (server data) with what was confirmed after checkpoint `since` and what is waiting. */
     view(base, { userId, gymId, since }) {
       const ops = [...queue.confirmed(since), ...queue.pending()];
       return project(base, ops.filter((op) => op.userId === userId && op.gymId === gymId));
@@ -214,17 +268,22 @@ export function createWriteLanes({
 
     /**
      * `total` operations to be sent; `waiting` of them (sets and day changes, not presses) are held
-     * up; `unsaved` when one of those is only in memory; `blocked` 'auth' while signing in is needed.
+     * up; `unsaved` when one of those is only in memory; `blocked` 'auth' while signing in is needed;
+     * `busy` while another tab has held a day too long.
      */
     status(userId = activeUser) {
       const ops = queue.pending().filter((op) => mine(op, userId));
-      const stuck = new Set(ops.filter((op) => op.deferred).map(laneOf));
+      const stuck = new Set([
+        ...ops.filter((op) => op.deferred).map(laneOf),
+        ...ops.map(laneOf).filter(saidBusy),
+      ]);
       const held = ops.filter((op) => stuck.has(laneOf(op)));
       return {
         total: ops.length,
         waiting: new Set(held.map(writeKey)).size,
         unsaved: held.some((op) => !op.stored),
         blocked: [...authBlocked].some((lane) => stuck.has(lane)) ? 'auth' : null,
+        busy: [...stuck].some(saidBusy),
       };
     },
 
@@ -238,11 +297,13 @@ export function createWriteLanes({
       if (!external && events) {
         external = onStorage;
         events.addEventListener('storage', external);
+        events.addEventListener('pagehide', lock.releaseAll);
       }
       return () => {
         listeners.delete(listener);
         if (!listeners.size && external) {
           events.removeEventListener('storage', external);
+          events.removeEventListener('pagehide', lock.releaseAll);
           external = null;
         }
       };

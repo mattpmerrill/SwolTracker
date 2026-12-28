@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEGACY_KEY, OUTBOX_PREFIX, createOfflineQueue } from './offlineQueue';
 import { createStorage } from '../test/writeWorld.js';
 
@@ -8,26 +8,35 @@ const set = (setIndex, day = 'Monday') => ({
 const finish = (day = 'Monday') => ({ kind: 'finish', userId: 'u1', gymId: 'g1', week: 2, day, slots: { '0:0': true } });
 
 let storage;
-let clock;
 beforeEach(() => {
+  vi.useFakeTimers();
   storage = createStorage();
-  clock = 1000;
 });
-const queueFor = (tabId = 'a') => createOfflineQueue({ storage: () => storage, now: () => clock, tabId });
+afterEach(() => vi.useRealTimers());
+const queueFor = (tabId = 'a') => createOfflineQueue({ storage: () => storage, tabId });
 const told = (queue) => queue.pending().map((op) => [op.kind, op.day, op.setIndex ?? null, op.stored]);
 const storedCount = () => [...storage.map.keys()].filter((key) => key.startsWith(OUTBOX_PREFIX)).length;
 
 describe('createOfflineQueue', () => {
-  it('keeps the order pressed across tabs, even if the clock steps back', () => {
-    const a = queueFor('a');
-    const b = queueFor('b');
-    a.append([set(0)]);
-    clock = 500;
-    b.append([set(1), finish()]);
-    a.append([set(2)]);
+  it('keeps the order pressed across tabs and reloads, whatever the device clock says', () => {
+    vi.setSystemTime(10_000_000);
+    queueFor('a').append([set(0)]);
+    vi.setSystemTime(500);
+    queueFor('b').append([set(1), finish()]);
+    queueFor('reloaded').append([set(2)]);
 
-    expect(a.pending().map((op) => op.setIndex ?? op.kind)).toEqual([0, 1, 'finish', 2]);
-    expect(b.pending()).toEqual(a.pending());
+    expect(queueFor('a').pending().map((op) => op.setIndex ?? op.kind)).toEqual([0, 1, 'finish', 2]);
+  });
+
+  it('numbers a later press after what was confirmed, even once nothing is waiting', () => {
+    const queue = queueFor('a');
+    queue.append([set(0)]);
+    queue.confirm(queue.pending()[0]);
+    storage.removeItem('swoltracker-seq');
+
+    const [later] = queueFor('b').append([set(0)]);
+
+    expect(later.order).toBeGreaterThan(queue.confirmed()[0].order);
   });
 
   it('keeps what cannot be stored, and everything pressed after it that day, in memory', () => {
@@ -51,7 +60,7 @@ describe('createOfflineQueue', () => {
     expect(told(queue)).toEqual([['set', 'Monday', 0, false]]);
     queue.confirm(queue.pending()[0]);
     expect(queue.pending()).toEqual([]);
-    expect(queue.confirmed(0)).toHaveLength(1);
+    expect(queue.confirmed()).toHaveLength(1);
   });
 
   it('does not leave a finish stored with a claim it could not rewrite', () => {
@@ -66,17 +75,47 @@ describe('createOfflineQueue', () => {
     expect(storedCount()).toBe(0);
   });
 
-  it('tells another reader what the server confirmed, from the time it asks about', () => {
-    const queue = queueFor('a');
-    queue.append([set(0), set(1)]);
-    queue.confirm(queue.pending()[0]);
-    clock = 2000;
-    queue.confirm(queue.pending()[0]);
+  it('keeps a correction through a reload when the storage is full', () => {
+    const queue = queueFor();
+    queue.append([{ ...set(0), was: true }, { ...finish(), slots: { '0:0': true, '0:1': true } }]);
+    storage.mode = 'full';
+    const [first, last] = queue.pending();
+    queue.defer(first);
 
+    // What a refusal ahead of them rewrites: what the set replaced, and what the finish counted.
+    queue.update({ ...queue.pending()[0], was: false });
+    queue.update({ ...last, slots: { '0:0': false, '0:1': true } });
+
+    const [reloadedSet, reloadedFinish] = queueFor('reloaded').pending();
+    expect(reloadedSet).toMatchObject({ was: false, stored: true });
+    expect(reloadedFinish).toMatchObject({ slots: { '0:0': false, '0:1': true }, stored: true });
+  });
+
+  it('tells another reader what was confirmed after its checkpoint, in the order confirmed', () => {
+    const queue = queueFor('a');
+    queue.append([set(0), set(1), set(2)]);
+    const [first, second, third] = queue.pending();
+    queue.confirm(first);
     const other = queueFor('b');
-    expect(other.confirmed(0).map((op) => op.setIndex)).toEqual([0, 1]);
-    expect(other.confirmed(1500).map((op) => op.setIndex)).toEqual([1]);
-    expect(other.isConfirmed(queue.confirmed(0)[0].id)).toBe(true);
+    const mark = other.checkpoint();
+    queue.confirm(third);
+    queue.confirm(second);
+
+    expect(other.confirmed().map((op) => op.setIndex)).toEqual([0, 2, 1]);
+    expect(other.confirmed(mark).map((op) => op.setIndex)).toEqual([2, 1]);
+    expect(other.isConfirmed(first.id)).toBe(true);
+    expect(other.has(second)).toBe(false);
+  });
+
+  it('keeps a held-up write stored when there is no room to say it is held up', () => {
+    const queue = queueFor();
+    queue.append([finish()]);
+    storage.mode = 'full';
+
+    queue.defer(queue.pending()[0]);
+
+    expect(queue.pending()[0]).toMatchObject({ deferred: true, stored: true });
+    expect(storedCount()).toBe(1);
   });
 
   it('takes over the live version\'s queue once', () => {
@@ -127,6 +166,28 @@ describe('createOfflineQueue', () => {
       expect(storage.map.has(LEGACY_KEY)).toBe(false);
       expect(queueFor('reloaded').pending()).toEqual([]);
     });
+  });
+
+  it('keeps the live version\'s queue in its own order and a new press after it, whatever its times say', () => {
+    const entry = (setIndex, createdAt) => ({
+      type: 'logSet', key: `k${setIndex}`, createdAt, token: 't',
+      payload: { userId: 'u1', gymId: 'g1', week: 2, day: 'Monday', exerciseIndex: 0, setIndex, entry: { completed: true } },
+    });
+    // The clock stepped back between the two, and again before the new press.
+    storage.setItem(LEGACY_KEY, JSON.stringify([entry(0, 9_000_000), entry(1, 4_000)]));
+    vi.setSystemTime(100);
+
+    queueFor().append([set(2)]);
+
+    expect(queueFor('b').pending().map((op) => op.setIndex)).toEqual([0, 1, 2]);
+  });
+
+  it('ignores an entry whose stored flags are junk', () => {
+    const [stored] = queueFor().append([finish()]);
+    const key = `swoltracker-outbox:${stored.id}`;
+    storage.setItem(key, JSON.stringify({ ...JSON.parse(storage.getItem(key)), slots: { '0:0': 'yes' } }));
+
+    expect(queueFor('b').pending()).toEqual([]);
   });
 
   it('ignores an entry it cannot read', () => {

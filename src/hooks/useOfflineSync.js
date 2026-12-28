@@ -120,5 +120,5 @@ export function useOfflineSync({ toast, userId, lanes = getWriteLanes() } = {}) 
     };
   }, [lanes, userId, flush, clearRetry, refresh, scheduleRetry]);
 
-  return { pending: status.waiting, unsaved: status.unsaved, blocked: status.blocked, online, flush };
+  return { pending: status.waiting, unsaved: status.unsaved, blocked: status.blocked, busy: status.busy, online, flush };
 }

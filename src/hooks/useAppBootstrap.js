@@ -7,6 +7,7 @@ import {
   getBootstrapLogFromWeek,
 } from '../lib/bootstrapLogs';
 import { calculateCurrentWeek } from '../utils/date';
+import { getWriteLanes } from '../lib/writeLanes';
 
 /** True when the first load failed and there is nothing to show. */
 export function isBootstrapLoadError(loadError, bundle) {
@@ -107,7 +108,7 @@ export function useAppBootstrap(authUser) {
 async function loadUserBundle(authUser) {
   const userId = authUser.id;
   // Writes the server confirms from here on are laid over what is read below (see useWorkoutLogger).
-  const loadedAt = Date.now();
+  const loadMark = getWriteLanes().checkpoint();
 
   // A failed read is not a new user: it throws, which the caller turns into the retry screen.
   const { profile, error: profileError } = await db.readProfile(userId);
@@ -250,7 +251,7 @@ async function loadUserBundle(authUser) {
 
   return {
     kind: 'ready',
-    loadedAt,
+    loadMark,
     userId,
     profile: mergedProfile,
     groupRole: groupRoleData.role,

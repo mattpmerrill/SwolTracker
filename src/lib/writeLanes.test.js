@@ -9,6 +9,7 @@ const set = (setIndex, day = 'Monday') => ({
   kind: 'set', userId: 'u1', gymId: 'g1', week: 2, day, exerciseIndex: 0, setIndex,
   entry: { completed: true, actualWeight: 185 }, was: false,
 });
+const LEASE = 'swoltracker-lease:lane:u1:g1:2:Monday';
 const authError = () => Object.assign(new Error('JWT expired'), { kind: 'auth' });
 
 let storage;
@@ -128,14 +129,14 @@ describe('createWriteLanes', () => {
   describe('without Web Locks', () => {
     const bare = (tabId, send) => createWriteLanes({ storage: () => storage, locks: () => undefined, send, tabId, isOnline: () => true });
 
-    it('lets one tab at a time send a day', async () => {
+    it('lets one tab at a time send a day, and says so when the wait goes on', async () => {
       const first = vi.fn(() => new Promise(() => {}));
       const second = vi.fn(async () => ({ id: 1 }));
       bare('a', first).press([set(0)]);
       await tick(50);
 
       const pressed = bare('b', second).press([set(1)]);
-      await tick(50);
+      await tick(6000);
 
       await expect(pressed).resolves.toMatchObject({ status: 'queued', reason: 'busy' });
       expect(first).toHaveBeenCalledTimes(1);
@@ -149,25 +150,90 @@ describe('createWriteLanes', () => {
       await tick(50);
       expect(lanes.status('u1').blocked).toBe('auth');
 
-      storage.setItem('swoltracker-lease:lane:u1:g1:2:Monday', JSON.stringify({ owner: 'closed', until: Date.now() + 30000 }));
+      storage.setItem(LEASE, JSON.stringify({ owner: 'other', beat: 1 }));
       await lanes.flush();
+      await tick(6000);
 
-      expect(lanes.status('u1').blocked).toBeNull();
+      expect(lanes.status('u1')).toMatchObject({ blocked: null, busy: true });
     });
 
-    it('takes over the lease of a tab that never let go, once it has expired', async () => {
-      bare('a', () => new Promise(() => {})).press([set(0)]);
-      await tick(10);
-      storage.setItem('swoltracker-lease:lane:u1:g1:2:Monday', JSON.stringify({ owner: 'closed', until: Date.now() + 30000 }));
+    it.each([-3_600_000, 0, 3_600_000])('takes over a lease once it has stayed unchanged for 30 s, clock moved %s ms', async (step) => {
+      storage.setItem(LEASE, JSON.stringify({ owner: 'closed', beat: 1 }));
       const send = vi.fn(async () => ({ id: 1 }));
       const lanes = bare('b', send);
-      await tick(31000);
+      lanes.press([set(0)]);
+      vi.setSystemTime(Date.now() + step);
+      await tick(29_000);
+      expect(send).not.toHaveBeenCalled();
 
-      const flushed = lanes.flush();
-      await tick(50);
-      await flushed;
+      await tick(3000);
 
-      expect(send).toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
     });
+
+    it('does not take a lease its holder keeps renewing', async () => {
+      const send = vi.fn(async () => ({ id: 1 }));
+      const lanes = bare('b', send);
+      storage.setItem(LEASE, JSON.stringify({ owner: 'a', beat: 0 }));
+      lanes.press([set(0)]);
+      for (let beat = 1; beat <= 6; beat += 1) {
+        await tick(19_000);
+        storage.setItem(LEASE, JSON.stringify({ owner: 'a', beat }));
+      }
+
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('stops sending once its lease has been taken', async () => {
+      let answer;
+      const send = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+      const lanes = bare('a', send);
+      lanes.press([set(0)]);
+      lanes.press([{ kind: 'reopen', userId: 'u1', gymId: 'g1', week: 2, day: 'Monday' }]);
+      await tick(50);
+      storage.setItem(LEASE, JSON.stringify({ owner: 'b', beat: 1 }));
+
+      answer({ id: 1 });
+      await tick(50);
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(lanes.status('u1').total).toBe(1);
+    });
+
+    it('hands its lease back when the page is left', async () => {
+      const events = new EventTarget();
+      const lanes = createWriteLanes({ storage: () => storage, locks: () => undefined, send: () => new Promise(() => {}), events, tabId: 'a', isOnline: () => true });
+      lanes.subscribe(() => {});
+      lanes.press([set(0)]);
+      await tick(50);
+
+      events.dispatchEvent(new Event('pagehide'));
+
+      expect(storage.getItem(LEASE)).toBeNull();
+    });
+  });
+
+  it('lets the screens read again on a flush with nothing to send', async () => {
+    const lanes = lanesFor('a', vi.fn());
+    const seen = vi.fn();
+    lanes.subscribe(seen);
+
+    await lanes.flush();
+
+    expect(seen).toHaveBeenCalledWith({ type: 'change' });
+  });
+
+  it('does not put back a write another tab has finished with when its own reply comes late', async () => {
+    let answer;
+    const lanes = lanesFor('a', () => new Promise((resolve) => { answer = resolve; }));
+    lanes.press([set(0)]);
+    await tick();
+    const [key] = [...storage.map.keys()].filter((k) => k.startsWith('swoltracker-outbox:'));
+    storage.removeItem(key);
+
+    answer({ id: 1 });
+    await tick();
+
+    expect([...storage.map.keys()].filter((k) => k.startsWith('swoltracker-done:'))).toEqual([]);
   });
 });

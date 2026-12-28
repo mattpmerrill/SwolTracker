@@ -4,12 +4,17 @@ Where the project stands and how to pick it up. Update this at the end of each w
 
 **Write lanes (2026-12-27, branch `fix/small-fixes`).** A day's writes now share one ordered lane
 and the screen is derived from it ([ADR-011](decisions/ADR-011-write-lanes.md)).
-- Checked by seeded random walks against a model server, and findings 1, 2 and 4 of the review in
-  Chromium and WebKit with a fake Supabase. Not run against the real database or on a phone.
+- Second review round (same branch): order and "newer than loaded" no longer use the device clock; a
+  press no longer discards a week that is loading; a day held by another tab is shown as not sent.
+- Checked by seeded random walks against a model server (clock changes, hung tabs, failed reads),
+  and in Chromium and WebKit with a fake Supabase. Not run against the real database or on a phone.
+- **Deploys:** do not roll back to the previous version and then forward again. The old version
+  cannot see waiting writes, and rolling forward sends them over anything logged since.
 - Known gaps: a request given up on can still land late; a write applied whose reply was lost and
   whose retry is refused disappears from the screen until reload; with storage blocked two tabs do
-  not see each other's waiting writes; after a failed read of set logs the day still looks empty (fill
-  the rest is held back until the read works, but a single tap still writes over what is saved).
+  not see each other's waiting writes; a hung tab holds its day until it wakes or is closed; after a
+  failed read of set logs the day still looks empty (finishing is held back until the read works,
+  but a single tap still writes over what is saved).
 
 **Missing exercise figures (2026-12-27, merged as PR #37).** 537 movements now. Ten of our own were
 added and the burpee reworked (`scripts/motion/movements/`, ADR-010), and more names are matched. Mobility,

@@ -21,6 +21,8 @@ const SLOTS = [0, 1, 2];
 
 const ANSWERS = {
   ok: { apply: true, response: null },
+  // The server took it earlier and the reply is only now being heard.
+  applied: { apply: false, response: null },
   refuse: { apply: false, response: { error: { message: 'denied', code: '42501' }, status: 403 } },
   lost: { apply: false, response: { error: { message: 'TypeError: Failed to fetch' }, status: 0 } },
   lostAfter: { apply: true, response: { error: { message: 'TypeError: Failed to fetch' }, status: 0 } },
@@ -84,6 +86,11 @@ export function createServer() {
             if (index >= 0) pending.splice(index, 1);
             if (applied) request.apply();
           };
+          // As fetch does: a request whose signal has already aborted never leaves.
+          if (request.signal?.aborted) {
+            done(ANSWERS.lost.response);
+            return;
+          }
           pending.push(request);
           server.onRequest?.(request);
         }).then(resolve, reject);
@@ -114,6 +121,15 @@ export function createServer() {
 
   /** A set that was saved before the page opened. */
   server.seed = (day, slot, weight) => rows.set(`${day}|${slot}`, { completed: true, weight });
+
+  /** The set logs as the table holds them. */
+  server.logRows = () => [...rows].map(([key, row]) => {
+    const [day, slot] = key.split('|');
+    return {
+      user_id: USER, week_number: WEEK, day_name: day, exercise_index: 0, set_index: Number(slot),
+      completed: row.completed, actual_weight: row.weight, actual_reps: 5, exercise_name: 'Bench',
+    };
+  });
 
   server.snapshot = () => {
     const exerciseLog = {};

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../components/Toast';
 import { useWorkoutLogger } from '../hooks/useWorkoutLogger';
-import { exerciseLogFromRows } from '../lib/bootstrapLogs';
+import { createWeekLoader, mergeWeeks } from '../lib/weekLoader';
 import { db } from '../lib/supabase';
 import { noteDayMissed } from '../lib/checkin';
 import { CHECKIN_SHELVED } from '../../shared/checkin-contract';
@@ -20,15 +20,13 @@ const WorkoutLogContext = createContext(null);
 export function WorkoutLogProvider({ children, currentUser, bundle }) {
   const toast = useToast();
   const { currentWeek, currentDay, workoutProgram, gymId } = useProgram();
-  const [logFromWeek, setLogFromWeek] = useState(1);
-  const fetchInFlight = useRef(null);
-  // Asked before filling a week's sets. A week still missing (a failed read) is fetched again.
-  const [retries, setRetries] = useState(0);
-  const ensureWeekLoaded = useCallback((week) => {
-    if (week >= logFromWeek) return true;
-    setRetries((n) => n + 1);
-    return false;
-  }, [logFromWeek]);
+  const [logFromWeek, setLogFromWeek] = useState(bundle?.logFromWeek ?? 1);
+  const loader = useRef(null);
+  // Asked before a finish. Reading is the loader's business (see lib/weekLoader).
+  const ensureWeekLoaded = useCallback(
+    (week) => loader.current?.check(week, logFromWeek) ?? (week >= logFromWeek || 'loading'),
+    [logFromWeek],
+  );
 
   const {
     exerciseLog,
@@ -57,7 +55,7 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     workoutProgram,
     gymId,
     toast,
-    loadedAt: bundle?.loadedAt ?? null,
+    loadMark: bundle?.loadMark ?? null,
     ensureWeekLoaded,
   });
 
@@ -81,37 +79,29 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     setLogFromWeek(bundle.logFromWeek ?? 1);
   }, [bundle, setExerciseLog, setCompletedWorkouts, setMissedWorkouts]);
 
-  // Lazy-load set logs when navigating earlier than the bootstrap window.
+  // Set logs older than the bootstrap window (or all of them, if that read failed).
   useEffect(() => {
-    if (!gymId || !Number.isFinite(currentWeek)) return;
-    if (currentWeek >= logFromWeek) return;
-
-    const fromWeek = currentWeek;
-    const toWeek = logFromWeek - 1;
-    const key = `${gymId}:${fromWeek}-${toWeek}`;
-    if (fetchInFlight.current === key) return;
-    fetchInFlight.current = key;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const rows = await db.getWorkoutLogsInWeekRange(gymId, fromWeek, toWeek);
-        // null: the read failed, so the week stays unread.
-        if (cancelled || rows === null) return;
-        const partial = exerciseLogFromRows(rows);
-        setExerciseLog((prev) => ({ ...partial, ...prev }));
+    if (!gymId) return undefined;
+    const weeks = createWeekLoader({
+      loadedFrom: bundle?.logFromWeek ?? 1,
+      read: (fromWeek, toWeek) => db.getWorkoutLogsInWeekRange(gymId, fromWeek, toWeek),
+      onLoaded: (rows, fromWeek) => {
+        setExerciseLog((prev) => mergeWeeks(prev, rows));
         setLogFromWeek(fromWeek);
-      } catch (error) {
-        console.error('Error lazy-loading workout logs:', error);
-      } finally {
-        if (fetchInFlight.current === key) fetchInFlight.current = null;
-      }
-    })();
-
+      },
+    });
+    loader.current = weeks;
+    window.addEventListener('online', weeks.retry);
     return () => {
-      cancelled = true;
+      window.removeEventListener('online', weeks.retry);
+      weeks.dispose();
+      loader.current = null;
     };
-  }, [gymId, currentWeek, logFromWeek, retries, setExerciseLog]);
+  }, [gymId, bundle, setExerciseLog]);
+
+  useEffect(() => {
+    if (Number.isFinite(currentWeek)) loader.current?.ensure(currentWeek);
+  }, [gymId, bundle, currentWeek]);
 
   const value = useMemo(() => ({
     exerciseLog,

@@ -26,22 +26,30 @@ afterAll(() => {
 });
 
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms);
+const setClock = (delta) => vi.setSystemTime(Date.now() + delta);
 
 describe('write lanes, random walk', () => {
   it(`ends with the screen and the server agreeing in ${WALKS} walks`, async () => {
     const failed = [];
     const kinds = {};
     let presses = 0;
+    // How often the walks reached the awkward places, so that a model that stops reaching them shows.
+    const reached = { hung: 0, heldBehindHung: 0, unread: 0, clock: 0 };
     for (let seed = FROM; seed < FROM + WALKS; seed += 1) {
-      const result = await walk(seed, { tick, world: WORLD, steps: 10 + (seed % 30) });
+      const result = await walk(seed, { tick, setClock, world: WORLD, steps: 10 + (seed % 30) });
       presses += result.presses;
+      reached.hung += result.events.some((e) => e.startsWith('hang ')) ? 1 : 0;
+      reached.heldBehindHung += result.heldUp ? 1 : 0;
+      reached.unread += result.events.some((e) => e.endsWith('set logs not read')) ? 1 : 0;
+      reached.clock += result.events.some((e) => e.startsWith('clock ')) ? 1 : 0;
       if (result.violations.length) {
         failed.push(result);
         for (const kind of new Set(result.violations.map((v) => v.kind))) kinds[kind] = (kinds[kind] ?? 0) + 1;
       }
     }
-    const shortest = failed.sort((a, b) => a.events.length - b.events.length).slice(0, Number(process.env.WALK_SHOW || 1));
-    if (process.env.WALKS) process.stdout.write(`\nwalks ${FROM}..${FROM + WALKS - 1}: ${failed.length} failed, ${presses} presses ${JSON.stringify(kinds)}\n`);
+    const shortest = failed.filter((f) => !process.env.WALK_KIND || f.violations.some((v) => v.kind === process.env.WALK_KIND)).sort((a, b) => a.events.length - b.events.length).slice(0, Number(process.env.WALK_SHOW || 1));
+    if (process.env.WALKS) process.stdout.write(`\nwalks ${FROM}..${FROM + WALKS - 1}: ${failed.length} failed, ${presses} presses ${JSON.stringify(kinds)}\nreached ${JSON.stringify(reached)}\n`);
+    for (const count of Object.values(reached)) expect(count).toBeGreaterThan(0);
     expect(shortest.map(({ seed, shape, violations, events }) => ({ seed, shape, violations, events }))).toEqual([]);
   }, 30 * 60 * 1000);
 });

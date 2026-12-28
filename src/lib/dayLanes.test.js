@@ -91,6 +91,13 @@ describe('rebase', () => {
     expect(rebase(set('a', 1, { was: true }), behind)).toEqual({ updates: [], drops: [] });
   });
 
+  it('drops a finish it cannot recount when what the refused write replaced is not known', () => {
+    const behind = [set('b', 1, { was: true }), finish('f', { '0:1': true }, { completionType: 'partial', loggedSets: 2 })];
+    expect(rebase(set('a', 1, { was: null }), behind).updates).toMatchObject([{ id: 'b', was: null }]);
+
+    expect(rebase(set('a', 1, { was: null }), behind.slice(1)).drops).toMatchObject([{ id: 'f' }]);
+  });
+
   it('never lets a fill land on a set that turns out to be logged', () => {
     const unlog = set('a', 1, { was: true, entry: { completed: false } });
     const behind = [set('fill', 1, { fill: true }), finish('f', { '0:1': true })];

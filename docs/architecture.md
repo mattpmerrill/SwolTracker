@@ -591,20 +591,24 @@ skip, undo skip) goes through that day's **write lane**, online or not
 | `src/lib/offlineQueue.js` | The stored operations (`swoltracker-outbox:<id>`), what was recently confirmed (`swoltracker-done:<id>`), the memory fallback |
 | `src/lib/writeLanes.js` | Sending: order, deadline, one tab per lane, outcomes. `getWriteLanes()` is the page's instance |
 | `src/lib/tabLock.js` | Web Locks, or a lease in `localStorage` |
+| `src/lib/weekLoader.js` | Reading the set logs of weeks not yet held, with retries |
 | `src/lib/offlineWrites.js` | One operation to one repository call |
 
 - **Order.** A press appends to the lane and the lane sends from its head, so presses reach the
   server in order. Consecutive writes to different sets are sent together. Lanes are independent.
-- **Screen.** `useWorkoutLogger` holds the server rows it was given (read at `bundle.loadedAt`) and
-  returns them with the confirmed-since and waiting operations on top. Nothing is rolled back by hand.
+- **Screen.** `useWorkoutLogger` holds the server rows it was given and returns them with what was
+  confirmed after `bundle.loadMark` (a `checkpoint`) and what is waiting on top. Nothing is rolled
+  back by hand, and nothing is ordered or compared by the device clock.
 - **Outcome.** The logs repository throws a `RepositoryWriteError`. `sendFailure` answers `later`
   (offline, no reply within 20 s, HTTP 408, 429 or 5xx: keep and retry), `auth` (keep, ask for a new
   sign-in; the repository has already refreshed once) or `refused` (drop, say so, log it).
 - **Finish.** The filled sets are operations ahead of the finish. If the server refuses a set the
   finish counted, a full finish is not sent and a part finish is sent with the true count. A week
-  whose sets have not loaded, or could not be read, is not filled; asking fetches it again.
+  whose sets have not loaded, or could not be read, cannot be finished, full or part; the read
+  carries on or starts again, and the message says which.
 - **Two tabs.** One sends a lane at a time; the other's presses are stored and picked up. A `storage`
-  event makes each tab redraw.
+  event makes each tab redraw. A lane held for more than five seconds is shown as not sent, and is
+  sent here when the holder lets go. A lock is never stolen from a hung tab.
 - **Storage refused.** The operation, and everything pressed after it that day, is kept in memory,
   retried while the page is open and reported as not saved.
 - **Flushing.** On mount, on the `online` event, when the tab becomes visible, and on a timer (5, 15,

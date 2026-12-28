@@ -66,10 +66,11 @@ async function openTab(day = MON) {
   Object.assign(db, server.db);
   const { useWorkoutLogger } = await import('./useWorkoutLogger');
   const { useOfflineSync } = await import('./useOfflineSync');
+  const { getWriteLanes } = await import('../lib/writeLanes');
 
   const notes = [];
   const toast = Object.fromEntries(['info', 'success', 'warning', 'error'].map((kind) => [kind, (text) => notes.push(`${kind}: ${text}`)]));
-  const props = { currentUser: USER, currentWeek: WEEK, currentDay: day, gymId: GYM, workoutProgram: PROGRAM, toast, loadedAt: Date.now() };
+  const props = { currentUser: USER, currentWeek: WEEK, currentDay: day, gymId: GYM, workoutProgram: PROGRAM, toast, loadMark: getWriteLanes().checkpoint() };
   const snapshot = server.snapshot();
   const logger = renderHook((p) => useWorkoutLogger(p), props);
   logger.result.current.setExerciseLog(snapshot.exerciseLog);
@@ -328,5 +329,134 @@ describe('finding 7: one stalled day', () => {
     server.pending.at(-1).settle();
     await tick();
     expect(server.day(TUE).sets[0]).toBe(215);
+  });
+});
+
+describe('round 2, finding 1: the device clock is not trusted', () => {
+  it('keeps a confirmed set when the clock steps back past the load, and fill leaves it alone', async () => {
+    const tab = await openTab();
+    vi.setSystemTime(Date.now() - 60_000);
+    tab.log(0, 225);
+    await answerAll();
+
+    expect(tab.screen().sets[0]).toBe(225);
+    tab.finish();
+    await answerAll();
+
+    expect(server.day(MON).sets[0]).toBe(225);
+    expectAgreement(tab);
+  });
+
+  it('shows the newest weight after a clock that was ahead is corrected', async () => {
+    const right = Date.now();
+    vi.setSystemTime(right + 3_600_000);
+    const first = await openTab();
+    first.log(0, 200);
+    await answerAll();
+    first.close();
+    vi.setSystemTime(right);
+
+    const tab = await openTab();
+    tab.hook().logSet(0, 0, { ...tapData(225), completed: true });
+    await answerAll();
+
+    expect(tab.screen().sets[0]).toBe(225);
+    expectAgreement(tab);
+  });
+
+  it('takes a write confirmed in the same millisecond as the load to be already in the data', async () => {
+    const first = await openTab();
+    first.log(0, 200);
+    await answerAll();
+    // Changed afterwards by someone else (the lifter's agent), then the page is loaded again.
+    server.seed(MON, 0, 205);
+
+    const tab = await openTab();
+
+    expect(tab.screen().sets[0]).toBe(205);
+  });
+});
+
+describe('round 2, finding 3: a hung tab holds a day', () => {
+  const hang = () => locks.forTab('hung').request(`swoltracker:lane:${USER}:${GYM}:${WEEK}:${MON}`, {}, () => new Promise(() => {}));
+
+  it('says the set is not sent yet, and sends it by itself once the day is free', async () => {
+    hang();
+    const tab = await openTab();
+    tab.log(0, 225);
+    await tick(10_000);
+
+    expect(server.pending).toEqual([]);
+    expect(tab.sync().pending).toBe(1);
+    expect(tab.sync().busy).toBe(true);
+    expect(tab.notes.filter((note) => note.startsWith('warning') && /not sent/i.test(note))).toHaveLength(1);
+    expect(tab.notes).not.toContain(`info: ${SAVED_ON_PHONE}`);
+
+    locks.release('hung');
+    await tick(2000);
+    await answerAll();
+
+    expect(server.day(MON).sets[0]).toBe(225);
+    expect(tab.sync().pending).toBe(0);
+    expect(tab.sync().busy).toBe(false);
+    expectAgreement(tab);
+  });
+
+  it('says nothing about another tab that is only a moment slow', async () => {
+    hang();
+    const tab = await openTab();
+    tab.log(0, 225);
+    await tick(2000);
+    locks.release('hung');
+    await tick(2000);
+    await answerAll();
+
+    expect(tab.notes).toEqual([]);
+    expect(server.day(MON).sets[0]).toBe(225);
+  });
+});
+
+describe('storage that fills between the press and a failed send', () => {
+  it('still has on the phone whatever it says is saved on the phone', async () => {
+    [0, 1, 2].forEach((slot) => server.seed(MON, slot, PLANNED));
+    const tab = await openTab();
+    tab.finish();
+    storage.mode = 'full';
+    await answerAll(() => 'lost');
+
+    expect(tab.notes).toContain(`info: ${SAVED_ON_PHONE}`);
+    expect(stillQueued()).toBe(1);
+  });
+});
+
+describe('a press means what the screen showed, even before it has heard of another tab', () => {
+  it('Edit on a day another tab already reopened does not finish and fill it', async () => {
+    server.seed(MON, 0, PLANNED);
+    const a = await openTab();
+    a.finish();
+    await answerAll();
+    server.rows.delete(`${MON}|2`);
+    const b = await openTab();
+    expect(b.screen().done).toBe('full');
+    a.finish();
+    await answerAll();
+
+    await expect(Promise.race([b.finish(), tick(100).then(() => 'pending')])).resolves.not.toBe(true);
+    await answerAll();
+
+    expect(server.day(MON).done).toBeNull();
+    expect(server.history.at(-1)).toBe(`reopen:${MON}`);
+  });
+
+  it('a tap that logs a set on screen never un-logs one another tab just logged', async () => {
+    const b = await openTab();
+    const a = await openTab();
+    a.log(0, 215);
+    await answerAll();
+
+    b.log(0, 225);
+    await answerAll();
+
+    expect(server.day(MON).sets[0]).toBe(225);
   });
 });

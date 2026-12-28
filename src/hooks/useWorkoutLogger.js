@@ -13,20 +13,21 @@ const KEPT = new Set(['saved', 'queued']);
  * Hook for managing workout set logging, completion, and missed-day tracking.
  *
  * Every press goes into the day's write lane (ADR-011). What is returned is the server's data
- * (`setExerciseLog` and friends hold it, read at `loadedAt`) with the lane's writes on top, so the
- * screen follows each write's outcome without being told: a confirmed one stays, a refused one goes.
+ * (`setExerciseLog` and friends hold it) with the lane's writes on top, so the screen follows each
+ * write's outcome without being told: a confirmed one stays, a refused one goes. `loadMark` is
+ * `lanes.checkpoint()` from when that data began to be read.
  */
 export function useWorkoutLogger({
   currentUser, currentWeek, currentDay, workoutProgram, gymId, toast,
-  loadedAt = null, ensureWeekLoaded = null, lanes = getWriteLanes(),
+  loadMark = null, ensureWeekLoaded = null, lanes = getWriteLanes(),
 }) {
   const [serverLog, setExerciseLog] = useState({});
   const [serverCompletions, setCompletedWorkouts] = useState({});
   /** Map of `${userId}-${week}-${day}` → { reason: string|null } */
   const [serverMissed, setMissedWorkouts] = useState({});
   const [revision, setRevision] = useState(0);
-  const [openedAt] = useState(() => lanes.now());
-  const since = loadedAt ?? openedAt;
+  const [openedMark] = useState(() => lanes.checkpoint());
+  const since = loadMark ?? openedMark;
   const presses = useRef({});
 
   // Read from storage each time, so a press sees what another tab has queued.
@@ -93,6 +94,8 @@ export function useWorkoutLogger({
       toast?.warning?.('Not saved yet. Keep this page open until it syncs.');
     } else if (outcome.status === 'queued' && outcome.first && ['offline', 'network'].includes(outcome.reason)) {
       toast?.info?.('Saved on this phone. Will sync when you have signal.');
+    } else if (outcome.status === 'queued' && outcome.first && outcome.reason === 'busy') {
+      toast?.warning?.('Not sent yet. Close your other SwolTracker tab if this stays.');
     }
   }, [fail, toast]);
 
@@ -116,7 +119,11 @@ export function useWorkoutLogger({
       await refuseWithoutGym('logSet', 'Could not save that set yet. Reload the app and try again.', context);
       return;
     }
-    const previous = readView().exerciseLog[getExerciseLogKey(currentUser, currentWeek, currentDay, exerciseIndex, setIndex)];
+    const key = getExerciseLogKey(currentUser, currentWeek, currentDay, exerciseIndex, setIndex);
+    // What the tap means is what the lifter saw. What it replaces is what is stored now, which
+    // another tab may have changed since.
+    const shown = Boolean(exerciseLog[key]?.completed);
+    const previous = readView().exerciseLog[key];
     const wasCompleted = previous?.completed || false;
     const entry = {
       actualWeight: data.actualWeight ?? data.prescribedWeight ?? data.weight ?? null,
@@ -124,7 +131,7 @@ export function useWorkoutLogger({
       actualReps: data.actualReps ?? data.reps ?? null,
       prescribedReps: data.prescribedReps ?? data.reps ?? null,
       // Taps toggle; a caller that must never un-log (a block score re-save) passes completed: true.
-      completed: data.completed ?? !wasCompleted,
+      completed: data.completed ?? !shown,
       exerciseName: data.exerciseName ?? previous?.exerciseName ?? null,
     };
     const outcome = await lanes.press([{
@@ -137,10 +144,12 @@ export function useWorkoutLogger({
       setIndex,
       exerciseName: data.exerciseName || `Exercise ${exerciseIndex + 1}`,
       entry,
-      was: wasCompleted,
+      // Not known when nothing is held for the set and its week has not been read (asking also
+      // sends for it).
+      was: !previous && ensureWeekLoaded && ensureWeekLoaded(currentWeek) !== true ? null : wasCompleted,
     }]);
     await announce(outcome, 'logSet', context);
-  }, [lanes, currentUser, gymId, currentWeek, currentDay, readView, announce, refuseWithoutGym]);
+  }, [lanes, currentUser, gymId, currentWeek, currentDay, exerciseLog, ensureWeekLoaded, readView, announce, refuseWithoutGym]);
 
   const isSetLogged = useCallback((exerciseIndex, setIndex, targetUserId = currentUser) => {
     return exerciseLog[getExerciseLogKey(targetUserId, currentWeek, currentDay, exerciseIndex, setIndex)]?.completed;
@@ -194,7 +203,8 @@ export function useWorkoutLogger({
   const toggleWorkoutComplete = useCallback(async (week, day, fillMissing = true) => {
     const key = `${currentUser}-${week}-${day}`;
     const current = readView();
-    const wasComplete = Boolean(current.completedWorkouts[key]);
+    // Edit or Finish is the button the lifter saw, not what another tab has done since.
+    const wasComplete = Boolean(completedWorkouts[key]);
     const operation = wasComplete ? 'unmarkWorkoutComplete' : 'markWorkoutComplete';
     if (!gymId) {
       await refuseWithoutGym(operation, 'Could not update workout completion. Try again.', { week, day });
@@ -202,9 +212,13 @@ export function useWorkoutLogger({
     }
     const target = { userId: currentUser, gymId, week, day };
     const fill = fillMissing !== false;
-    // Filling a week whose sets have not loaded would write the plan over what is saved there.
-    if (!wasComplete && fill && ensureWeekLoaded && !ensureWeekLoaded(week)) {
-      toast?.info?.('Still loading that week. Try again in a moment.');
+    // A finish from a week whose sets have not been read would write the plan over what is saved
+    // there, or record a part workout with the wrong count.
+    const loaded = wasComplete || !ensureWeekLoaded ? true : ensureWeekLoaded(week);
+    if (loaded !== true) {
+      toast?.info?.(loaded === 'failed'
+        ? 'Could not load that week yet. Trying again now.'
+        : 'Still loading that week. Try again in a moment.');
       return false;
     }
     const ops = wasComplete
@@ -214,7 +228,7 @@ export function useWorkoutLogger({
         view: current,
         fill,
         target,
-        group: `${lanes.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        group: Math.random().toString(36).slice(2, 10),
       });
 
     const mine = (presses.current[key] ?? 0) + 1;
@@ -222,7 +236,7 @@ export function useWorkoutLogger({
     const outcome = await lanes.press(ops);
     await announce(outcome, operation, { week, day });
     return ops.at(-1).completionType === 'full' && KEPT.has(outcome.status) && presses.current[key] === mine;
-  }, [lanes, currentUser, gymId, workoutProgram, ensureWeekLoaded, readView, announce, refuseWithoutGym, toast]);
+  }, [lanes, currentUser, gymId, workoutProgram, ensureWeekLoaded, completedWorkouts, readView, announce, refuseWithoutGym, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {
     const key = `${currentUser}-${week}-${day}`;

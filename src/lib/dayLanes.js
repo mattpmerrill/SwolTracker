@@ -89,18 +89,21 @@ export function rebase(refused, after) {
   }
   if (refused.kind === OP.SET) {
     const slot = slotOf(refused);
-    const was = Boolean(refused.was);
+    // null: tapped before its week had been read, so what the server holds there is not known.
+    const was = refused.was === null ? null : Boolean(refused.was);
     for (const op of after) {
       if (op.kind === OP.SET && slotOf(op) === slot) {
         // A filled set must never land on one that turns out to be logged already.
-        if (op.fill && was) {
+        // Nor on one that might be.
+        if (op.fill && was !== false) {
           drops.push(op);
           continue;
         }
         if (op.was !== was) updates.set(op.id, { ...op, was });
         break;
       }
-      if (op.kind === OP.FINISH && slot in op.slots && op.slots[slot] !== was) {
+      if (op.kind === OP.FINISH && slot in op.slots && was === null) dropFinish(op);
+      else if (op.kind === OP.FINISH && slot in op.slots && op.slots[slot] !== was) {
         const loggedSets = op.loggedSets + (was ? 1 : -1);
         // A full workout with a set missing is not full, and a part workout with nothing is nothing.
         if (!was && (op.completionType === 'full' || loggedSets <= 0)) dropFinish(op);

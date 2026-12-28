@@ -1,12 +1,14 @@
 import { WifiOff } from 'lucide-react';
 
-export default function OfflineSyncBanner({ pending, online, blocked, unsaved }) {
+export default function OfflineSyncBanner({ pending, online, blocked, unsaved, busy }) {
   if (!pending) return null;
 
   // Retrying cannot help until the user signs in, so say that instead of promising a sync.
-  const status = blocked === 'auth'
-    ? '. Sign in again to sync.'
-    : unsaved ? '. Keep this page open.' : (online ? '. Syncing…' : '. Will sync when you have signal.');
+  let status = '. Syncing…';
+  if (blocked === 'auth') status = '. Sign in again to sync.';
+  else if (unsaved) status = '. Keep this page open.';
+  else if (!online) status = '. Will sync when you have signal.';
+  else if (busy) status = ', not sent yet. Close your other SwolTracker tab if this stays.';
   // When the browser refuses to store, nothing may be called saved.
   const what = unsaved
     ? `${pending === 1 ? 'change' : 'changes'} not saved yet`
