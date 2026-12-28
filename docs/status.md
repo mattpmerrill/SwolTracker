@@ -26,8 +26,9 @@ the column away from the browser, and the MCP tools return it only to someone wh
 Exercise notes and coach notes inside a workout are still shown to the group, because they are part of it.
 
 **Sets waiting on the phone are shown after a reload (2026-12-28).** A set logged offline looked open once the
-app was opened again, and "fill the rest" then saved the planned weight over it. Queued writes are now laid
-over the loaded data (`lib/queuedView.js`), and taken off again if the server refuses them.
+app was opened again, and "fill the rest" then saved the planned weight over it. Waiting sets are now
+shown over the loaded data (`lib/queuedView.js`), and a finish sends them again with their real weight.
+- A waiting un-log, finish or skip is still not shown after a reload.
 - Still open: writes from two tabs, two devices or a very late request are not ordered. A client-only rebuild
   of the queue was tried and parked (PR #36, branch `fix/small-fixes`): it needs a version on each row.
 - A logged row prints the weight typed on this phone, not the saved one.

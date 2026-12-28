@@ -1,81 +1,65 @@
 /**
- * What the screen shows while writes wait in the offline queue. After a reload the server's data does
- * not have them yet: a set logged offline would look open, and "fill the rest" would save the planned
- * weight over the real one.
+ * Sets logged on this phone that still wait in the offline queue. The server's data does not have them
+ * after a reload, so they looked open and "fill the rest" saved the planned weight over the real one.
+ *
+ * Only logged sets are shown. A waiting un-log, finish or skip is not: if the server refused it, the
+ * screen would have led the next finish to write over sets that are still saved.
  */
 import { WRITE_TYPES } from './offlineQueue';
 import { getExerciseLogKey } from '../utils/workout';
 
-/** The entries one queued write puts on the screen: [part, key, value], undefined for "nothing there". */
-function entriesOf({ type, payload }) {
-  const { userId, week, day } = payload;
-  const dayKey = `${userId}-${week}-${day}`;
-  switch (type) {
-    case WRITE_TYPES.LOG_SET:
-      return [['exerciseLog', getExerciseLogKey(userId, week, day, payload.exerciseIndex, payload.setIndex), payload.entry]];
-    case WRITE_TYPES.MARK_COMPLETE:
-      return [
-        ...(payload.missingSetLogs ?? []).map((set) => [
-          'exerciseLog', getExerciseLogKey(userId, week, day, set.exerciseIndex, set.setIndex), set.logData,
-        ]),
-        ['completedWorkouts', dayKey, {
-          type: payload.completionType, loggedSets: payload.loggedSets, plannedSets: payload.plannedSets,
-        }],
-        ...(payload.clearMissed ? [['missedWorkouts', dayKey, undefined]] : []),
-      ];
-    case WRITE_TYPES.UNMARK_COMPLETE:
-      return [['completedWorkouts', dayKey, undefined]];
-    case WRITE_TYPES.LOG_MISSED:
-      return [['missedWorkouts', dayKey, { reason: payload.reason || null }]];
-    case WRITE_TYPES.CLEAR_MISSED:
-      return [['missedWorkouts', dayKey, undefined]];
-    default:
-      return [];
-  }
+function waitingSets(queue, { userId, gymId }) {
+  return queue.filter((write) => (
+    write?.type === WRITE_TYPES.LOG_SET
+    && write.payload?.entry?.completed
+    && write.payload.userId === userId
+    && write.payload.gymId === gymId
+  )).map((write) => {
+    const { week, day, exerciseIndex, setIndex, entry } = write.payload;
+    return { write, key: getExerciseLogKey(userId, week, day, exerciseIndex, setIndex), entry };
+  });
 }
 
-function put(state, part, key, value) {
-  const next = { ...state[part] };
-  if (value === undefined) delete next[key];
-  else next[key] = value;
-  return { ...state, [part]: next };
+/** The server's set logs with the waiting sets on top. `laid` is for `takeBackSet`. */
+export function showWaitingSets(exerciseLog, queue, owner) {
+  const laid = waitingSets(queue, owner).map((set) => ({ ...set, covered: exerciseLog[set.key] }));
+  return { laid, exerciseLog: { ...exerciseLog, ...Object.fromEntries(laid.map(({ key, entry }) => [key, entry])) } };
 }
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const isSameWrite = (a, b) => a.key === b.key && a.token === b.token && a.createdAt === b.createdAt;
-
-/**
- * Lays this user's queued writes over the server's data, in the order they will be sent. `laid`
- * remembers what each one covered, for `takeBack`.
- */
-export function layQueuedOver(server, queue, { userId, gymId }) {
-  let state = server;
-  const laid = [];
-  for (const write of queue) {
-    if (write?.payload?.userId !== userId || write.payload.gymId !== gymId) continue;
-    for (const [part, key, value] of entriesOf(write)) {
-      laid.push({ write, part, key, value, covered: state[part][key] });
-      state = put(state, part, key, value);
-    }
-  }
-  return { state, laid };
-}
-
-/** Set logs read later (an older week) are what a write laid over that week covers. */
-export function coverRead(laid, exerciseLog) {
-  return laid.map((entry) => (
-    entry.part === 'exerciseLog' && entry.covered === undefined && entry.key in exerciseLog
-      ? { ...entry, covered: exerciseLog[entry.key] }
-      : entry
-  ));
+/** Set logs of an older week, read later, are what a set laid over that week covers. */
+export function coverRead(laid, rows) {
+  return laid.map((set) => ({ ...set, covered: set.covered ?? rows[set.key] }));
 }
 
 /**
- * The server refused a write that was laid over its data: shows what it covered again, unless the
- * lifter has changed that since.
+ * The server refused a waiting set: what it covered shows again. Compared by identity, because every
+ * press makes a new entry and logging the same weight again must keep its tick.
  */
-export function takeBack(state, laid, write) {
-  return laid.filter((entry) => isSameWrite(entry.write, write)).reduce((next, { part, key, value, covered }) => (
-    same(next[part][key], value) ? put(next, part, key, covered) : next
-  ), state);
+export function takeBackSet(exerciseLog, laid, refused) {
+  const set = laid.find(({ write }) => write.key === refused.key && write.token === refused.token);
+  if (!set || exerciseLog[set.key] !== set.entry) return exerciseLog;
+  const next = { ...exerciseLog };
+  if (set.covered) next[set.key] = set.covered;
+  else delete next[set.key];
+  return next;
+}
+
+/**
+ * The set logs a finish sends: the ones it fills in, and the day's sets that still wait, with their
+ * real weight. A finish is then never saved without a set it counted.
+ */
+export function setLogsForFinish(filled, queue, { userId, gymId, week, day }) {
+  const waiting = waitingSets(queue, { userId, gymId })
+    .filter(({ write }) => write.payload.week === week && write.payload.day === day);
+  const keys = new Set(waiting.map(({ key }) => key));
+  return [
+    ...filled.filter(({ key }) => !keys.has(key)),
+    ...waiting.map(({ write: { payload }, key, entry }) => ({
+      key,
+      exerciseIndex: payload.exerciseIndex,
+      setIndex: payload.setIndex,
+      exerciseName: payload.exerciseName,
+      logData: entry,
+    })),
+  ];
 }

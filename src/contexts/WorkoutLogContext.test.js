@@ -97,20 +97,31 @@ describe('sets waiting on the phone when the app opens', () => {
     expect(weight(0)).toBe(215);
   });
 
-  it('show a queued un-log, and a queued finish with the sets it filled', async () => {
-    const saved = { 'u1-2-Monday-0-0': entry(200) };
-    queueSet(0, 200, { completed: false });
-    open({ exerciseLog: saved });
-    expect(weight(0)).toBeNull();
-    view.unmount();
-
+  it('leave a queued un-log and finish off the screen, so a refused one cannot cost a saved set', async () => {
+    db.logSet.mockRejectedValue(refused());
+    queueSet(0, 215, { completed: false });
     enqueueWrite({
       type: WRITE_TYPES.MARK_COMPLETE,
-      payload: { ...day, userId: 'u1', completionType: 'full', loggedSets: 2, plannedSets: 3, missingSetLogs: [{ exerciseIndex: 0, setIndex: 2, logData: entry(185) }] },
+      payload: { ...day, userId: 'u1', completionType: 'full', loggedSets: 1, plannedSets: 3, missingSetLogs: [null] },
     });
-    open({ exerciseLog: saved });
-    expect(weight(2)).toBe(185);
-    expect(view.result.current.isWorkoutComplete(2, 'Monday')).toBe(true);
+    open({ exerciseLog: { 'u1-2-Monday-0-0': entry(215) } });
+    await tick();
+    db.logSet.mockReset();
+    db.logSet.mockResolvedValue({ id: 1 });
+    await view.result.current.toggleWorkoutComplete(2, 'Monday', true);
+    expect(sent()).toEqual([[1, 185], [2, 185]]);
+  });
+
+  it('are sent again by a finish pressed while they wait', async () => {
+    db.logSet.mockRejectedValueOnce(new RepositoryWriteError('logSet', { kind: 'network', message: 'Load failed' }));
+    db.logSet.mockRejectedValueOnce(refused());
+    queueSet(0, 215);
+    open();
+    await tick();
+    await view.result.current.toggleWorkoutComplete(2, 'Monday', true);
+    await tick();
+    expect(sent().slice(2)).toEqual([[1, 185], [2, 185], [0, 215]]);
+    expect(db.markWorkoutComplete).toHaveBeenCalledTimes(1);
   });
 
   it('of another account are not shown', () => {
@@ -140,10 +151,11 @@ describe('a waiting set the server refuses', () => {
     queueSet(0, 215);
     open();
     const press = (data) => view.result.current.logSet(0, 0, { actualReps: 5, completed: true, ...data });
-    await press({ actualWeight: 225 });
+    await press({ completed: false });
+    await press({ actualWeight: 215 });
     answer(refused());
     await tick();
-    expect(weight(0)).toBe(225);
+    expect(weight(0)).toBe(215);
     expect(loadQueue()).toHaveLength(1);
   });
 

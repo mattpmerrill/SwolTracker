@@ -3,7 +3,7 @@ import { useToast } from '../components/Toast';
 import { useWorkoutLogger } from '../hooks/useWorkoutLogger';
 import { exerciseLogFromRows } from '../lib/bootstrapLogs';
 import { loadQueue } from '../lib/offlineQueue';
-import { coverRead, layQueuedOver, takeBack } from '../lib/queuedView';
+import { coverRead, showWaitingSets, takeBackSet } from '../lib/queuedView';
 import { db } from '../lib/supabase';
 import { noteDayMissed } from '../lib/checkin';
 import { CHECKIN_SHELVED } from '../../shared/checkin-contract';
@@ -24,7 +24,7 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
   const { currentWeek, currentDay, workoutProgram, gymId } = useProgram();
   const [logFromWeek, setLogFromWeek] = useState(1);
   const fetchInFlight = useRef(null);
-  // What the queued writes of the last load cover on the screen (see queuedView).
+  // What the waiting sets of the last load cover on the screen (see queuedView).
   const laid = useRef([]);
 
   const {
@@ -70,26 +70,19 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
   // Hydrate from bootstrap once the ready bundle arrives / reloads.
   useEffect(() => {
     if (!bundle || bundle.kind === 'onboarding') return;
-    const shown = layQueuedOver({
-      exerciseLog: bundle.exerciseLog || {},
-      completedWorkouts: bundle.completedWorkouts || {},
-      missedWorkouts: bundle.missedWorkouts || {},
-    }, loadQueue(), { userId: currentUser, gymId: bundle.gymId });
+    const shown = showWaitingSets(bundle.exerciseLog || {}, loadQueue(), { userId: currentUser, gymId: bundle.gymId });
     laid.current = shown.laid;
-    setExerciseLog(shown.state.exerciseLog);
-    setCompletedWorkouts(shown.state.completedWorkouts);
-    setMissedWorkouts(shown.state.missedWorkouts);
+    setExerciseLog(shown.exerciseLog);
+    setCompletedWorkouts(bundle.completedWorkouts || {});
+    setMissedWorkouts(bundle.missedWorkouts || {});
     setLogFromWeek(bundle.logFromWeek ?? 1);
   }, [bundle, currentUser, setExerciseLog, setCompletedWorkouts, setMissedWorkouts]);
 
-  /** A queued write the server refused for good: what it covered since the last load shows again. */
+  /** A waiting set the server refused for good: what it covered since the last load shows again. */
   const dropRefusedWrite = useCallback((write) => {
-    const entries = laid.current;
-    const undo = (part) => (shown) => takeBack({ exerciseLog: {}, completedWorkouts: {}, missedWorkouts: {}, [part]: shown }, entries, write)[part];
-    setExerciseLog(undo('exerciseLog'));
-    setCompletedWorkouts(undo('completedWorkouts'));
-    setMissedWorkouts(undo('missedWorkouts'));
-  }, [setExerciseLog, setCompletedWorkouts, setMissedWorkouts]);
+    const sets = laid.current;
+    setExerciseLog((shown) => takeBackSet(shown, sets, write));
+  }, [setExerciseLog]);
 
   // Lazy-load set logs when navigating earlier than the bootstrap window.
   useEffect(() => {

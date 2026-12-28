@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { db } from '../lib/supabase';
 import { ErrorCategory, reportWriteFailure } from '../lib/errorService';
 import { describeWriteFailure } from '../lib/writeErrors';
+import { setLogsForFinish } from '../lib/queuedView';
 import { buildMissingWorkoutSetLogs, getExerciseLogKey } from '../utils/workout';
 import {
   WRITE_TYPES,
@@ -302,6 +303,10 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       });
     }
 
+    // Read at the press: what is queued later is newer than this finish and lands after it.
+    const finishSetLogs = wasComplete ? [] : setLogsForFinish(
+      fillMissing === false ? [] : missingSetLogs, loadQueue(), { userId: currentUser, gymId, week, day },
+    );
     const enqueueComplete = () => enqueueWrite({
       type: wasComplete ? WRITE_TYPES.UNMARK_COMPLETE : WRITE_TYPES.MARK_COMPLETE,
       payload: {
@@ -309,7 +314,7 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
         gymId,
         week,
         day,
-        missingSetLogs: wasComplete ? [] : (fillMissing === false ? [] : missingSetLogs),
+        missingSetLogs: finishSetLogs,
         completionType,
         loggedSets,
         plannedSets,
