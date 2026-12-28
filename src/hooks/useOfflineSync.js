@@ -21,12 +21,14 @@ function isTabHidden() {
  * on a backoff timer while the browser says it is online: a flaky connection queues writes without
  * ever firing an 'online' event. `blocked: 'auth'` means the session is gone; the timer stays off
  * then because every attempt would call refreshSession again.
+ * `onRefused` is told each write the server turned down for good.
  */
-export function useOfflineSync({ toast } = {}) {
+export function useOfflineSync({ toast, onRefused } = {}) {
   const [pending, setPending] = useState(() => queueLength());
   const [online, setOnline] = useState(() => isBrowserOnline());
   const [blocked, setBlocked] = useState(null);
   const toastRef = useRef(toast);
+  const onRefusedRef = useRef(onRefused);
   const flushing = useRef(false);
   const rerunRequested = useRef(false);
   const retryTimer = useRef(null);
@@ -37,7 +39,8 @@ export function useOfflineSync({ toast } = {}) {
 
   useEffect(() => {
     toastRef.current = toast;
-  }, [toast]);
+    onRefusedRef.current = onRefused;
+  }, [toast, onRefused]);
 
   const clearRetry = useCallback(() => {
     if (retryTimer.current !== null) {
@@ -84,6 +87,7 @@ export function useOfflineSync({ toast } = {}) {
       toastRef.current?.success?.('Synced your gym sets.');
     }
     if (failed.length > 0) {
+      failed.forEach((write) => onRefusedRef.current?.(write));
       toastRef.current?.warning?.('Some sets could not sync. Check them when you have signal.');
     }
   }, []);

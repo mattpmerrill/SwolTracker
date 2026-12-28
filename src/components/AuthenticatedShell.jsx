@@ -38,7 +38,6 @@ import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStren
  */
 export default function AuthenticatedShell({ authUser, signOut, bundle, onboardedVia = null }) {
   const toast = useToast();
-  const { pending: pendingSync, online: syncOnline, blocked: syncBlocked } = useOfflineSync({ toast });
   const { isAdmin, adminChecked, checkAdmin } = useAdmin(authUser);
   const {
     activeTab,
@@ -88,7 +87,9 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
     getMissedReason,
     markWorkoutMissed,
     clearWorkoutMissed,
+    dropRefusedWrite,
   } = useWorkoutLog();
+  const { pending: pendingSync, online: syncOnline, blocked: syncBlocked } = useOfflineSync({ toast, onRefused: dropRefusedWrite });
 
   const currentUser = authUser.id;
 

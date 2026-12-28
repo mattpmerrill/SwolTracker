@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useToast } from '../components/Toast';
 import { useWorkoutLogger } from '../hooks/useWorkoutLogger';
 import { exerciseLogFromRows } from '../lib/bootstrapLogs';
+import { loadQueue } from '../lib/offlineQueue';
+import { coverRead, showWaitingSets, takeBackSet } from '../lib/queuedView';
 import { db } from '../lib/supabase';
 import { noteDayMissed } from '../lib/checkin';
 import { CHECKIN_SHELVED } from '../../shared/checkin-contract';
@@ -22,6 +24,8 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
   const { currentWeek, currentDay, workoutProgram, gymId } = useProgram();
   const [logFromWeek, setLogFromWeek] = useState(1);
   const fetchInFlight = useRef(null);
+  // What the waiting sets of the last load cover on the screen (see queuedView).
+  const laid = useRef([]);
 
   const {
     exerciseLog,
@@ -66,11 +70,19 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
   // Hydrate from bootstrap once the ready bundle arrives / reloads.
   useEffect(() => {
     if (!bundle || bundle.kind === 'onboarding') return;
-    setExerciseLog(bundle.exerciseLog || {});
+    const shown = showWaitingSets(bundle.exerciseLog || {}, loadQueue(), { userId: currentUser, gymId: bundle.gymId });
+    laid.current = shown.laid;
+    setExerciseLog(shown.exerciseLog);
     setCompletedWorkouts(bundle.completedWorkouts || {});
     setMissedWorkouts(bundle.missedWorkouts || {});
     setLogFromWeek(bundle.logFromWeek ?? 1);
-  }, [bundle, setExerciseLog, setCompletedWorkouts, setMissedWorkouts]);
+  }, [bundle, currentUser, setExerciseLog, setCompletedWorkouts, setMissedWorkouts]);
+
+  /** A waiting set the server refused for good: what it covered since the last load shows again. */
+  const dropRefusedWrite = useCallback((write) => {
+    const sets = laid.current;
+    setExerciseLog((shown) => takeBackSet(shown, sets, write));
+  }, [setExerciseLog]);
 
   // Lazy-load set logs when navigating earlier than the bootstrap window.
   useEffect(() => {
@@ -89,6 +101,7 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
         const rows = await db.getWorkoutLogsInWeekRange(gymId, fromWeek, toWeek);
         if (cancelled) return;
         const partial = exerciseLogFromRows(rows);
+        laid.current = coverRead(laid.current, partial);
         setExerciseLog((prev) => ({ ...partial, ...prev }));
         setLogFromWeek(fromWeek);
       } catch (error) {
@@ -124,6 +137,7 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     getMissedReason,
     markWorkoutMissed,
     clearWorkoutMissed,
+    dropRefusedWrite,
   }), [
     exerciseLog,
     setExerciseLog,
@@ -145,6 +159,7 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     getMissedReason,
     markWorkoutMissed,
     clearWorkoutMissed,
+    dropRefusedWrite,
   ]);
 
   return (
