@@ -8,12 +8,12 @@ import {
   formCue,
   muscleRows,
   offeredMistakes,
-  shownAs,
   stageMessage,
   startsPlaying,
   toggleMuscle,
   toggleSpeed,
 } from '../demoSheetState';
+import { shownAs } from '../shownAs';
 import { nextFocus } from '../useDialog';
 
 describe('form sheet decisions', () => {

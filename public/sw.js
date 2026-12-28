@@ -154,7 +154,16 @@ async function motionFirst(request) {
   const cache = await caches.open(MOTION_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
-  const fresh = await fetch(request);
+  let fresh;
+  try {
+    fresh = await fetch(request);
+  } catch (error) {
+    // The version in the address changes when any movement does. With no signal, the copy of this same
+    // file saved before the update is still the right picture.
+    const older = (await cache.keys()).filter((key) => new URL(key.url).pathname === new URL(request.url).pathname);
+    if (older.length > 0) return cache.match(older.at(-1));
+    throw error;
+  }
   if (keepable(fresh)) {
     try {
       await cache.put(request, fresh.clone());

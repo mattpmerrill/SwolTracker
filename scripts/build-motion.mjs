@@ -74,7 +74,6 @@ const WRONG = new Set([
   'spider-curl', // the bar passes through the pad
   'neck-extension', // nothing to push against, face in the pad
   'single-arm-overhead-cable-extension', // the source's skin flickers by 5 cm in the good form
-  'burpee', // the still is a tiny crouch with a detached shadow; no frame or angle tried was better
   'single-arm-dumbbell-snatch', // no frame reads as a snatch
   'seated-calf-raise', // the weight does not rest on the knees from any angle
   'cross-body-hammer-curl', // the curl never crosses the body
@@ -116,9 +115,18 @@ const UNSHOWN_VIEWS = {
 const dropped = (id, mode) => Boolean(SPIKY_VIEWS[id]?.includes(mode) || UNSHOWN_VIEWS[id]?.includes(mode));
 
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
-const catalog = json(join(SOURCE, 'data/catalog.json')).filter(
-  (entry) => inScope(entry) && !LEAST_LIKELY.has(entry.id) && !WRONG.has(entry.id),
-);
+// Names that promise more than the figure shows. The library has a separate sled pull.
+const RENAMED = { 'sled-push-pull': 'Sled Push' };
+const catalog = json(join(SOURCE, 'data/catalog.json'))
+  .filter((entry) => inScope(entry) && !LEAST_LIKELY.has(entry.id) && !WRONG.has(entry.id))
+  .map((entry) => ({ ...entry, name: RENAMED[entry.id] ?? entry.name }));
+
+// SwolTracker's own movements have to be in the source first (scripts/motion/movements/README.md);
+// building without them would delete their files.
+if (!catalog.some(({ id }) => id === 'barbell-push-press')) {
+  console.error('the source lacks SwolTracker\'s movements, see scripts/motion/movements/README.md');
+  process.exit(1);
+}
 
 /** A source asset: the header object and each named array as bytes. */
 function readSource(folder, name) {

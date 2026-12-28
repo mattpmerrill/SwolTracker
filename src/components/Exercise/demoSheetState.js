@@ -1,7 +1,6 @@
 // The decisions of the form sheet: what each state says, the choices, and the labels.
 import { REVIEWED_MISTAKES } from './reviewedMistakes';
 
-export { shownAs } from './shownAs';
 
 export const SPEEDS = { full: 1, half: 0.5 };
 

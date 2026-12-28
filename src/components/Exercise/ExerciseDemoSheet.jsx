@@ -15,7 +15,6 @@ import {
   initialStatus,
   muscleRows,
   offeredMistakes,
-  shownAs,
   stageMessage,
   startsPlaying,
   toggleMuscle,
@@ -24,6 +23,7 @@ import {
 import { Library } from './player/asset';
 import { loadManifest } from './player/manifest';
 import { createViewer } from './player/viewer';
+import { figureCaption } from './shownAs';
 import { useDialog } from './useDialog';
 
 // Rigs and equipment are shared by many movements, so they are kept between openings.
@@ -153,7 +153,8 @@ export default function ExerciseDemoSheet({ name, body = 'male', onClose }) {
   const ready = status === 'ready';
   const message = stageMessage(status);
   const mistake = entry?.mistakes.find((m) => m.id === mistakeId) ?? null;
-  const version = shownAs(name, entry?.name);
+  // From the bundle, as on the card: an older manifest served offline may still use an older name.
+  const version = figureCaption(name);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex lg:items-center lg:justify-center lg:bg-ground/90 lg:p-6">
