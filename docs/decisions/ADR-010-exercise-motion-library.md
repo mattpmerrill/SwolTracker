@@ -45,12 +45,22 @@ skin weights as float32 (`scripts/motion/exact.mjs`).
 
 ## Scope
 
-526 movements. Left out: suspension straps, swimming, outdoor running and riding, stretches,
+537 movements: 526 from the source and 11 of our own (see below). Left out: suspension straps, swimming, outdoor running and riding, stretches,
 mobility drills, range-of-motion and performance tests, the incline treadmill walk, 26 niche
 movements (to stay under 45 MB), and the movements and mistake views that were wrong or unreadable
 when looked at. `scripts/build-motion.mjs` lists each with its reason.
 
+## Our own movements
+
+Added 2026-12-27 for names lifters log that had no figure. They are key poses of our own, written for
+the source's MIT generator and built with its MIT bodies, so the licence texts in `public/motion/`
+still cover what ships. The code is in `scripts/motion/movements/` with its rebuild steps. Ten are new
+ids; the eleventh is the source's burpee, reworked. None has a mistake view. `build-motion.mjs` stops
+if the source has not been patched, so a plain rebuild cannot drop them.
+
 ## How to rebuild
+
+Patch the copy first: `scripts/motion/movements/README.md`.
 
 ```bash
 node scripts/build-motion.mjs <copy of the source repository> --commit f28f0b3

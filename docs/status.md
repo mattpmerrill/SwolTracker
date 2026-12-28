@@ -2,6 +2,10 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Missing exercise figures (2026-12-27, branch `fix/figures`).** 537 movements now. Ten of our own were
+added and the burpee reworked (`scripts/motion/movements/`, ADR-010), and more names are matched. Mobility,
+face, walk, stretch and combined lines stay without a figure on purpose. Not checked on a real phone.
+
 **Colour, finish and Chad (2026-12-27).** From the first use of the live redesign (ADR-009, amended).
 - Finished sets, days, weeks and rising lifts are green, with the same marks in the day strip and the
   program overview (`ui/DayMark`).
@@ -24,7 +28,7 @@ Exercise library: ADR-010.
   rest bar never covers the next set, and a past day shows as part done or not logged.
 - **Exercise figures.** 526 movements, self-hosted in `public/motion/`, with a live 3D form view. A name
   with no true match shows no figure. Mistake views are offered only for the 59 movements someone
-  watched (`reviewedMistakes.js`); Burpees has no figure because its still was unreadable.
+  watched (`reviewedMistakes.js`).
 - **Groups see less.** Migration 050: a buddy sees a name, a picture and whether you trained. Before it,
   the whole profile row (e-mail, age, body weight) and some logged sets were readable.
 - **Group links and skip reasons.** Migration 051: a group link is only written by the invite functions

@@ -2,6 +2,7 @@
 //   az, el  camera direction in degrees (az 0 looks at the front of the body, 180 at its back)
 //   at      which frame to show, as a fraction of the clip
 //   low     show the frame where the body is lowest
+//   close   fit the picture to the shown pose instead of the whole movement
 const turned = (az, ...ids) => Object.fromEntries(ids.map((id) => [id, { az }]));
 
 const BASE = {
@@ -154,6 +155,17 @@ const LOOKED_AT = {
   'machine-hip-thrust': { az: 90 },
   'reverse-grip-incline-push-up': { az: 90 },
   'foot-assisted-pull-up': { az: 35 },
+  // SwolTracker's own movements (scripts/motion/movements/). `close` frames the one pose, not the whole movement.
+  'banded-lateral-walk': { az: 22, at: 0.14 },
+  'banded-tricep-pushdown': { az: 75, at: 0.25 },
+  'barbell-push-press': { az: -35 },
+  burpee: { az: 55, at: 0.155, close: true },
+  'double-unders': { az: 15, at: 0.2 },
+  'dumbbell-romanian-deadlift': { az: 65, at: 0.5 },
+  'heel-elevated-goblet-squat': { az: 55 },
+  'jumping-lunges': { az: 80, at: 0.5, close: true },
+  'kettlebell-high-pull': { az: 35, at: 0.48 },
+  'seated-dumbbell-arnold-press': { az: 30, at: 0.03 },
 };
 
 export const OVERRIDES = {
