@@ -11,6 +11,10 @@ Where the project stands and how to pick it up. Update this at the end of each w
 - Known gap, older than this: pressing Edit while a finish is still saving can send the un-finish first, so
   the server may say complete while the screen shows the day open.
 
+**Blank page offline and stray taps (2026-12-27, branch `fix/blank-page`).** Offline, the worker opens
+only an app page whose files it has, and carries saved lazy parts over to a new build. The entries below a
+session drop only a real double tap. Not checked on a real phone, an installed app or a Vercel preview.
+
 **Program notes are private (2026-12-27).** `workout_programs.ai_notes` (what the owner asked for, why a
 lift was swapped) could be read by a group member through the API or their own agent. Migration 054 takes
 the column away from the browser, and the MCP tools return it only to someone who may write the program.
