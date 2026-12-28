@@ -110,7 +110,9 @@ Pure rules, with tests, keep the components thin:
 - A set press goes through `isStrayLogTap` (`src/utils/sessionView.js`): for a moment after a log it
   drops a second press on the same set, or on the same spot where another set now is (and, from the
   keyboard, any press after the open card changed). "Finish workout" drops the same-spot press too, never
-  a keyboard one. A press while a weight or reps editor is open, on a set or on another editor, saves the
+  a keyboard one. The entries below the session (Chad, the Coach Board and the cards around them) write no
+  training data, so they drop only a real double tap (`isStrayEntryTap`): the same spot within 500 ms,
+  with no scroll and no pointer elsewhere in between. A press while a weight or reps editor is open, on a set or on another editor, saves the
   typed value first (`SetRow`); an editor closed without a new value writes nothing (`editorSave`).
 - `dayStatus` (same file) compares calendar dates on the lifter's program clock, so a day before
   `program_start_date`, today and the future are never shown as not logged.
@@ -151,6 +153,12 @@ A missing file under `/assets/`, `/motion/`, `/icons/` or `/licenses/` is not re
 (`vercel.json`), so it answers 404. If the entry script or style sheet does not load, the inline
 script in `index.html` reloads once (remembered in `sessionStorage`; without it, or offline, it does
 not reload) and otherwise shows a short message with a reload button. `src/test/deploy.test.js` pins both.
+
+Offline, the worker answers a navigation with a saved app page whose built scripts and style sheet are
+all in its cache: `/index.html` first (the newest), else an older copy that can still start, else a
+short offline message. It keeps that one page for every route, never saves a page that runs no built
+script, and on activation removes the per-route copies older workers left
+(`src/components/Exercise/__tests__/serviceWorker.test.js`).
 
 ## Request flow: external AI agent over MCP
 

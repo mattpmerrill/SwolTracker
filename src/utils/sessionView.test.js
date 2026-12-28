@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAYS_OF_WEEK } from '../constants';
 import {
-  buildLedger, currentExerciseIndex, finishSummary, dayState, dayStatus, isExerciseOpen, isLastOpenSet, headerToFocus, isStrayLogTap, LOG_TAP_HOLD_MS, isStrayFinishTap, editorSave, pressOf,
+  buildLedger, currentExerciseIndex, finishSummary, dayState, dayStatus, isExerciseOpen, isLastOpenSet, headerToFocus, isStrayLogTap, LOG_TAP_HOLD_MS, isStrayFinishTap, isStrayEntryTap, movedOnFrom, editorSave, pressOf,
   programDayName, programRow, programToday, revealScroll, setCountLabel, splitFocus, withoutOverride,
 } from './sessionView';
 
@@ -351,5 +351,27 @@ describe('finishSummary', () => {
     expect(finishSummary({ ledger: { total: 1, done: 1 }, weekDone: 1, weekPlanned: 1 })).toBe('1 set.');
     expect(finishSummary({ ledger: { total: 0, done: 0 }, weekDone: 1, weekPlanned: 3 })).toBe('1 of 3 sessions this week.');
     expect(finishSummary({ ledger: { total: 0, done: 0 } })).toBe('');
+  });
+});
+
+describe('isStrayEntryTap', () => {
+  const last = { at: 1000, x: 360, y: 500 };
+  const tap = { at: 1200, x: 355, y: 510 };
+
+  it('drops only a quick second tap in the same spot with nothing done in between', () => {
+    expect(isStrayEntryTap(last, tap, false)).toBe(true);
+    expect(isStrayEntryTap(last, tap, true)).toBe(false);
+    expect(isStrayEntryTap(last, { ...tap, at: 1541 }, false)).toBe(false);
+    expect(isStrayEntryTap(last, { ...tap, x: 200 }, false)).toBe(false);
+    expect(isStrayEntryTap(last, pressOf({ detail: 0, timeStamp: 1100 }), false), 'the keyboard').toBe(false);
+    expect(isStrayEntryTap(null, tap, false)).toBe(false);
+  });
+
+  it('counts a scroll, or a pointer away from the tap, as having moved on', () => {
+    expect(movedOnFrom(last, { type: 'wheel', clientX: 360, clientY: 500 })).toBe(true);
+    expect(movedOnFrom(last, { type: 'pointercancel', clientX: 360, clientY: 500 })).toBe(true);
+    expect(movedOnFrom(last, { type: 'pointermove', clientX: 360, clientY: 560 })).toBe(true);
+    expect(movedOnFrom(last, { type: 'pointerdown', clientX: 100, clientY: 500 })).toBe(true);
+    expect(movedOnFrom(last, { type: 'pointermove', clientX: 370, clientY: 490 })).toBe(false);
   });
 });

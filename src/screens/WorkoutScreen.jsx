@@ -605,7 +605,7 @@ export default function WorkoutScreen({
 
       {session}
 
-      <StrayTapGuard admitTap={accordion.admitFinishTap}>
+      <StrayTapGuard admitTap={accordion.admitEntryTap}>
         {wrapUp.card && isViewingCurrentWeek && (
           <div className="mt-6">
             <ProgramWrapUpCard
