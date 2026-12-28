@@ -129,6 +129,16 @@ describe('sets waiting on the phone when the app opens', () => {
     expect(weight(0)).toBe(225);
   });
 
+  it('of a damaged entry are not shown', () => {
+    queueSet(0, 215);
+    const [write] = loadQueue();
+    write.payload.entry.exerciseName = ['Bench'];
+    localStorage.setItem('swoltracker-offline-queue', JSON.stringify([write, null]));
+    db.logSet.mockReturnValue(new Promise(() => {}));
+    open();
+    expect(view.result.current.exerciseLog).toEqual({});
+  });
+
   it('of another account are not shown', () => {
     queueSet(0, 215, { userId: 'u2' });
     open();
@@ -178,5 +188,65 @@ describe('a waiting set the server refuses', () => {
     answer(refused());
     await tick();
     expect(weight(0)).toBe(225);
+  });
+});
+
+describe('two presses on one set while the first has no answer', () => {
+  const network = () => new RepositoryWriteError('logSet', { kind: 'network', message: 'Load failed' });
+  let replies;
+  const press = (data) => view.result.current.logSet(0, 0, { actualReps: 5, ...data });
+  const untickThenLog225 = async () => {
+    open({ exerciseLog: { 'u1-2-Monday-0-0': entry(215) } });
+    press({ completed: false });
+    press({ actualWeight: 225, completed: true });
+    await tick();
+  };
+
+  beforeEach(() => {
+    replies = [];
+    db.logSet.mockImplementation(() => new Promise((ok, fail) => { replies.push({ ok: () => ok({ id: 1 }), fail }); }));
+  });
+
+  it('sends the second after the first is answered', async () => {
+    await untickThenLog225();
+    expect(replies).toHaveLength(1);
+    replies[0].ok();
+    await tick();
+    expect(sent().at(-1)).toEqual([0, 225]);
+    replies[1].ok();
+    await tick();
+    expect(loadQueue()).toEqual([]);
+    expect(weight(0)).toBe(225);
+  });
+
+  it.each([['the network', network], ['the server', refused]])('keeps the second when %s fails the first', async (_, error) => {
+    await untickThenLog225();
+    replies[0].fail(error());
+    await tick();
+    expect(weight(0)).toBe(225);
+    expect(loadQueue().map((write) => write.payload.entry.actualWeight)).toEqual([225]);
+    expect(sent().at(-1)).toEqual([0, 225]);
+  });
+
+  it('sends the second at once when the phone stores nothing', async () => {
+    localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    await untickThenLog225();
+    expect(sent().at(-1)).toEqual([0, 225]);
+  });
+
+  it('does not wait for ever: the retry clock sends the second', async () => {
+    await untickThenLog225();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sent().at(-1)).toEqual([0, 225]);
+  });
+
+  it('keeps a second press made offline', async () => {
+    open({ exerciseLog: { 'u1-2-Monday-0-0': entry(215) } });
+    press({ completed: false });
+    navigator.onLine = false;
+    press({ actualWeight: 225, completed: true });
+    replies[0].fail(network());
+    await tick();
+    expect(loadQueue().map((write) => write.payload.entry.actualWeight)).toEqual([225]);
   });
 });

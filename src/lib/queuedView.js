@@ -8,10 +8,17 @@
 import { WRITE_TYPES } from './offlineQueue';
 import { getExerciseLogKey } from '../utils/workout';
 
+// Read back from storage: an entry of another shape would break the screens that print it.
+const isPrintable = (value) => value == null || typeof value === 'number' || typeof value === 'string';
+const isSound = ({ exerciseName, actualWeight, actualReps }) => (
+  (exerciseName == null || typeof exerciseName === 'string') && isPrintable(actualWeight) && isPrintable(actualReps)
+);
+
 function waitingSets(queue, { userId, gymId }) {
   return queue.filter((write) => (
     write?.type === WRITE_TYPES.LOG_SET
     && write.payload?.entry?.completed
+    && isSound(write.payload.entry)
     && write.payload.userId === userId
     && write.payload.gymId === gymId
   )).map((write) => {
