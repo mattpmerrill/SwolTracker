@@ -4,7 +4,7 @@
  * has a deadline, so a stalled day holds up nothing else. A day another tab has held for more than a
  * moment is said to be unsent, and is sent here once that tab lets go.
  */
-import { headBatch, isBrowserOnline, laneOf, notYetRead, project, rebase, sendFailure, writeKey } from './dayLanes';
+import { OP, headBatch, isBrowserOnline, laneOf, notYetRead, project, rebase, sendFailure, writeKey } from './dayLanes';
 import { DONE_PREFIX, LEGACY_KEY, OUTBOX_PREFIX, createOfflineQueue } from './offlineQueue';
 import { executeQueuedWrite } from './offlineWrites';
 import { createTabLock } from './tabLock';
@@ -26,12 +26,19 @@ export function createWriteLanes({
   tabId = Math.random().toString(36).slice(2, 8),
   deadlineMs = SEND_DEADLINE_MS,
 }) {
-  const queue = createOfflineQueue({ storage, tabId });
+  const queue = createOfflineQueue({
+    storage,
+    tabId,
+    // Not at once: it can be noticed in the middle of a render.
+    onWipe: ({ lost }) => queueMicrotask(() => emit({ type: 'wiped', lost })),
+  });
   const lock = createTabLock({ locks, storage, tabId, setTimer, monotonic });
   const listeners = new Set();
   const running = new Map();
   const waiters = new Set();
   const authBlocked = new Set();
+  // Requests out now, each with how often storage had been wiped when it left.
+  const flying = new Set();
   // Lanes another tab holds: the next look, and how many looks have found them held.
   const busy = new Map();
   // undefined: send everyone's (nothing has said who is signed in). null: send nothing.
@@ -74,6 +81,8 @@ export function createWriteLanes({
   }
 
   async function attempt(op) {
+    const flight = { wipes: queue.wipes() };
+    flying.add(flight);
     const abort = new AbortController();
     let timer;
     const deadline = new Promise((_, reject) => {
@@ -88,6 +97,7 @@ export function createWriteLanes({
     } catch (error) {
       return { op, error };
     } finally {
+      flying.delete(flight);
       clearTimer(timer);
     }
   }
@@ -155,7 +165,7 @@ export function createWriteLanes({
   }
 
   /**
-   * The server said yes to this tab, whatever has happened to the stored copy since: cleared, or
+   * The server said yes to this tab, whatever has happened to the stored copy since: wiped, or
    * settled by a tab of the live version. Only another tab's record of the same answer stands, so
    * that a late reply is not put after newer ones.
    */
@@ -179,7 +189,6 @@ export function createWriteLanes({
       }
       if (!stillMine()) return;
       const batch = headBatch(ops);
-      queue.hold(batch);
       // Each yes is recorded as it arrives: until then the write looks unsent, and a read that
       // begins meanwhile would have it laid over what it returns.
       const results = await Promise.all(batch.map(async (op) => {
@@ -191,9 +200,12 @@ export function createWriteLanes({
       const kept = stillMine();
       let blocked = null;
       for (const { op, error } of results) {
-        if (!error || !kept || !queue.has(op)) continue;
+        if (!error || !kept) continue;
         const failure = sendFailure(error, isOnline());
-        if (failure === 'refused') refuse(op, error);
+        // Gone from storage and no answer heard: it may or may not be on the server.
+        if (!queue.has(op)) {
+          if (failure !== 'refused') queue.doubt();
+        } else if (failure === 'refused') refuse(op, error);
         else blocked = { reason: failure === 'auth' ? 'auth' : isOnline() ? 'network' : 'offline', error };
       }
       if (blocked) {
@@ -248,6 +260,15 @@ export function createWriteLanes({
     /** What has been confirmed by now; give it to `view` with the data read from here on. */
     checkpoint: queue.checkpoint,
 
+    /** How often storage has been found wiped. A checkpoint from before the last one is stale. */
+    wipes: queue.wipes,
+
+    /**
+     * A request is out that left before the last wipe. Nothing shows it now, so what has been read
+     * may miss what it is about to save.
+     */
+    adrift: () => [...flying].some((flight) => flight.wipes < queue.wipes()),
+
     /**
      * Adds one press's operations (all for one day) to their lane and starts sending. Resolves when
      * the last of them is 'saved' or 'refused', or the lane has to wait ('queued', or 'unsaved'
@@ -277,15 +298,15 @@ export function createWriteLanes({
     },
 
     /** `base` (server data) with what its reads missed (see `notYetRead`) and what is waiting. */
-    view(base, { userId, gymId, since, reads }) {
-      const ops = [...notYetRead(queue.confirmed(), since, reads), ...queue.pending()];
+    view(base, { userId, gymId, since, reads, days }) {
+      const ops = [...notYetRead(queue.confirmed(), since, reads, days), ...queue.pending()];
       return project(base, ops.filter((op) => op.userId === userId && op.gymId === gymId));
     },
 
     /**
      * `total` operations to be sent; `waiting` of them (sets and day changes, not presses) are held
-     * up; `unsaved` when one of those is only in memory; `blocked` 'auth' while signing in is needed;
-     * `busy` while another tab has held a day too long.
+     * up, `setsOnly` when every one of those is a logged set; `unsaved` of them are only in memory;
+     * `blocked` 'auth' while signing in is needed; `busy` while another tab has held a day too long.
      */
     status(userId = activeUser) {
       const ops = queue.pending().filter((op) => mine(op, userId));
@@ -294,10 +315,13 @@ export function createWriteLanes({
         ...ops.map(laneOf).filter(saidBusy),
       ]);
       const held = ops.filter((op) => stuck.has(laneOf(op)));
+      // The latest word on each thing: an un-logged set is a change, not a set saved.
+      const things = new Map(held.map((op) => [writeKey(op), op]));
       return {
         total: ops.length,
-        waiting: new Set(held.map(writeKey)).size,
-        unsaved: held.some((op) => !op.stored),
+        waiting: things.size,
+        setsOnly: [...things.values()].every((op) => op.kind === OP.SET && Boolean(op.entry.completed)),
+        unsaved: [...things.values()].filter((op) => !op.stored).length,
         blocked: [...authBlocked].some((lane) => stuck.has(lane)) ? 'auth' : null,
         busy: [...stuck].some(saidBusy),
       };

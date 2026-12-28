@@ -10,15 +10,22 @@
  * `done` keeps what the server recently confirmed, for a screen whose server data was read before
  * the confirmation arrived (this tab after a reload, or another tab).
  *
+ * The mark says storage still holds that history. A tab that finds it gone or changed no longer
+ * knows what was sent or changed: it brings nothing back, forgets what it had confirmed, and counts
+ * what it loaded as unread (`wipes`). Without a mark nothing is stored, so only this tab sends it.
+ *
  * The device clock is never read: it can step back, stand still or jump. Order comes from a counter
  * that is stored and only moves forward, and "confirmed since the data was read" means "not among
  * what was confirmed when the read began" (`checkpoint`).
  */
 import { z } from 'zod';
 import { OP, fromLegacyQueue, laneOf, legacyKey, settleLegacy } from './dayLanes';
+import { safeStorage } from './safeStorage';
 
 export const OUTBOX_PREFIX = 'swoltracker-outbox:';
 const MARK_KEY = 'swoltracker-mark';
+// The first character of a mark that replaces one because an answer could not be recorded.
+const UNRECORDED = '~';
 export const DONE_PREFIX = 'swoltracker-done:';
 const BATCH_KEY = 'swoltracker-outbox-batch';
 const SEQ_KEY = 'swoltracker-seq';
@@ -62,54 +69,56 @@ const unpack = (stored) => (stored && typeof stored === 'object' ? recode(stored
 
 const byOrder = (a, b) => a.order - b.order || (a.id < b.id ? -1 : 1);
 
-export function createOfflineQueue({ storage, tabId }) {
+export function createOfflineQueue({ storage, tabId, onWipe = () => {} }) {
+  // The mark as this tab last saw it, how often its data stopped counting, and what was waiting then.
+  let seen = null;
+  let wipes = 0;
+  // The days with writes waiting in storage.
+  let stored = new Set();
   const memory = new Map();
-  // Pressed or sent in this tab and not answered: still waiting even if storage is wiped under it.
-  const unanswered = new Map();
   // Stored, but the browser would not take a newer version.
   const overrides = new Map();
   const removed = new Set();
   const done = new Map();
-  const parsed = new Map();
   let lastSeq = 0;
   let counter = 0;
   let confirmations = 0;
+  // Whether any of the batch had to wait or was refused (see `mark`).
+  let batch = {};
 
-  const attempt = (work, fallback) => {
-    try {
-      return work(storage());
-    } catch {
-      return fallback;
-    }
-  };
-  const keys = (prefix) => attempt((store) => {
-    const found = [];
-    for (let i = 0; i < store.length; i += 1) {
-      const key = store.key(i);
-      if (key?.startsWith(prefix)) found.push(key);
-    }
-    return found;
-  }, []);
-  const read = (key) => attempt((store) => {
-    const raw = store.getItem(key);
-    if (raw == null) return null;
-    if (parsed.get(key)?.raw !== raw) parsed.set(key, { raw, value: JSON.parse(raw) });
-    return parsed.get(key).value;
-  }, null);
-  const erase = (key) => attempt((store) => {
-    store.removeItem(key);
-    return true;
-  }, false);
-  const put = (key, value) => attempt((store) => {
-    store.setItem(key, JSON.stringify(value));
-    return true;
-  }, false);
+  const { raw, keys, read, put, erase } = safeStorage(storage);
   const write = (key, value) => {
     if (put(key, value)) return true;
     // Full: the record of what already reached the server is the first thing to go.
     keys(DONE_PREFIX).forEach(erase);
     return put(key, value);
   };
+
+  /** What has been read may no longer hold: see `wipes`. */
+  function unread(lost) {
+    wipes += 1;
+    onWipe({ lost });
+  }
+
+  /** Notices a wipe. Every way in starts here. True while storage carries a mark. */
+  function look() {
+    const now = raw(MARK_KEY);
+    // Could not look, which is no news.
+    if (now === undefined) return false;
+    if (seen !== null && now !== seen) {
+      done.clear();
+      batch = {};
+      // Unless another tab only says it could not record an answer, what was stored is gone.
+      const wiped = !now?.startsWith(`"${UNRECORDED}`);
+      // A finish held in memory may count sets that have just gone, so it goes with them.
+      for (const [id, op] of memory) if (wiped && op.kind === OP.FINISH && stored.has(laneOf(op))) memory.delete(id);
+      unread(wiped && stored.size > 0);
+      if (wiped) stored = new Set();
+    }
+    if (now === null) put(MARK_KEY, `${tabId}:${Math.random()}`);
+    seen = raw(MARK_KEY) ?? null;
+    return seen !== null;
+  }
 
   function isConfirmed(id) {
     return done.has(id) || Boolean(read(DONE_PREFIX + id));
@@ -163,6 +172,7 @@ export function createOfflineQueue({ storage, tabId }) {
 
   /** Every operation still to be sent, oldest first. `stored` is false for those only in memory. */
   function pending() {
+    look();
     const found = livePending().map((op) => ({ ...op, stored: true }));
     const held = heldByLive();
     // An entry that was not there at the press was queued by the live version since: it is the newer
@@ -172,55 +182,25 @@ export function createOfflineQueue({ storage, tabId }) {
       const now = held.get(legacyKey(op));
       return now !== undefined && now !== op.past;
     };
-    const drop = (op, key) => {
-      memory.delete(op.id);
-      unanswered.delete(op.id);
-      if (key) erase(key);
-    };
     for (const key of keys(OUTBOX_PREFIX)) {
       const op = unpack(read(key));
       if (!op || !isOp(op) || memory.has(op.id) || removed.has(op.id)) continue;
       // Also: answered, but the page was killed before the entry was taken off.
-      if (isConfirmed(op.id) || superseded(op)) drop(op, key);
+      if (isConfirmed(op.id) || superseded(op)) erase(key);
       else found.push({ ...(overrides.get(op.id) ?? op), stored: true });
     }
+    stored = new Set(found.map(laneOf));
     for (const op of memory.values()) {
-      if (superseded(op)) drop(op);
+      if (superseded(op)) memory.delete(op.id);
       else found.push({ ...op, stored: false });
     }
-    for (const { op, mark } of unanswered.values()) {
-      if (superseded(op)) drop(op);
-      else if (isConfirmed(op.id)) unanswered.delete(op.id);
-      else if (!found.some((other) => other.id === op.id)) {
-        // Unanswered and not where it was left. Wiped storage says nothing about what became of it,
-        // so it goes back; otherwise another sender has settled it. (With no mark, only a write of
-        // the live version, which another tab can settle, is taken as settled.)
-        if (mark ? read(MARK_KEY) === mark : op.live) unanswered.delete(op.id);
-        else found.push(restore(op));
-      }
-    }
     return found.sort(byOrder);
-  }
-
-  /** A value that storage keeps until it is wiped. */
-  const marked = () => {
-    if (read(MARK_KEY) == null) put(MARK_KEY, `${tabId}-${(counter += 1)}`);
-    return read(MARK_KEY);
-  };
-
-  /** Keeps a write as one of this version's own, whichever queue it came from. */
-  function restore({ live: _live, ...op }) {
-    const kept = { ...op, deferred: true };
-    const stored = write(OUTBOX_PREFIX + kept.id, pack(kept));
-    if (!stored) memory.set(kept.id, kept);
-    unanswered.set(kept.id, { op: kept, mark: marked() });
-    return { ...kept, stored };
   }
 
   function append(ops) {
     const waiting = pending();
     if (waiting.length === 0) takeBatch();
-    let unsaved = waiting.some((op) => !op.stored && laneOf(op) === laneOf(ops[0]));
+    let unsaved = !look() || waiting.some((op) => !op.stored && laneOf(op) === laneOf(ops[0]));
     const floor = Math.max(waiting.at(-1)?.order ?? 0, lastConfirmed());
     const held = heldByLive();
     return ops.map((op) => {
@@ -231,8 +211,7 @@ export function createOfflineQueue({ storage, tabId }) {
       if (unsaved || !write(OUTBOX_PREFIX + record.id, pack(record))) {
         memory.set(record.id, record);
         unsaved = true;
-      }
-      unanswered.set(record.id, { op: record, mark: marked() });
+      } else stored.add(laneOf(record));
       return { ...record, stored: !unsaved };
     });
   }
@@ -249,12 +228,6 @@ export function createOfflineQueue({ storage, tabId }) {
 
   /** Still waiting. False once it has been answered, whichever tab heard the answer. */
   const has = (op) => pending().some((other) => other.id === op.id);
-
-  /** The writes this tab is about to send, some of them not pressed here. */
-  function hold(ops) {
-    const mark = marked();
-    ops.forEach(({ stored: _stored, ...op }) => unanswered.set(op.id, { op, mark }));
-  }
 
   /** Rewrites a waiting operation. Only the tab sending the lane calls this. */
   function update({ stored, ...op }) {
@@ -276,7 +249,6 @@ export function createOfflineQueue({ storage, tabId }) {
 
   /** Takes a write off the queue. `refused` is the write that a dropped finish is going with. */
   function remove(op, refused) {
-    unanswered.delete(op.id);
     if (op.live) {
       // Leaving a dropped finish's sets behind makes the queue bigger. If that does not fit, the
       // whole entry goes: a full workout with a set missing must not come back after a reload.
@@ -286,7 +258,6 @@ export function createOfflineQueue({ storage, tabId }) {
     memory.delete(op.id);
     overrides.delete(op.id);
     if (!erase(OUTBOX_PREFIX + op.id)) removed.add(op.id);
-    parsed.delete(OUTBOX_PREFIX + op.id);
   }
 
   function prune() {
@@ -295,20 +266,28 @@ export function createOfflineQueue({ storage, tabId }) {
       .map((key) => ({ key, seq: read(key)?.seq ?? 0 }))
       .sort((a, b) => b.seq - a.seq)
       .slice(DONE_MAX)
-      .forEach((entry) => { erase(entry.key); parsed.delete(entry.key); });
+      .forEach((entry) => erase(entry.key));
   }
 
   function confirm({ stored: _stored, ...op }) {
+    look();
     const entry = { op, seq: nextSeq(Math.max(op.order, lastConfirmed())) };
     done.set(op.id, entry);
-    unanswered.delete(op.id);
     // Recorded before it is removed, so no reader sees it in neither place. A full store takes the
     // record once the operation has made room.
     const recorded = write(DONE_PREFIX + op.id, entry);
     // A finish is only sent once its filled sets have been saved, so all of it goes.
     if (op.live && op.kind === OP.FINISH) settle(op, { whole: true });
     else remove(op);
-    if (!recorded) write(DONE_PREFIX + op.id, entry);
+    // No room to record the answer: a new mark, shorter so that it fits, makes other tabs read again.
+    if (!recorded && !write(DONE_PREFIX + op.id, entry)) {
+      const next = UNRECORDED + Math.random().toString().slice(2, 8);
+      if (put(MARK_KEY, next)) seen = raw(MARK_KEY) ?? null;
+      else {
+        erase(MARK_KEY);
+        seen = null;
+      }
+    }
     // On the first confirmation of a visit, then now and again.
     if (confirmations % 50 === 0) prune();
     confirmations += 1;
@@ -316,8 +295,11 @@ export function createOfflineQueue({ storage, tabId }) {
 
   /** What had been confirmed by now. Taken when a read of server data begins. */
   function checkpoint() {
+    look();
     loadDone();
-    return new Set([...done.keys(), ...keys(DONE_PREFIX).map((key) => key.slice(DONE_PREFIX.length))]);
+    const mark = new Set([...done.keys(), ...keys(DONE_PREFIX).map((key) => key.slice(DONE_PREFIX.length))]);
+    mark.wipes = wipes;
+    return mark;
   }
 
   /** What the server confirmed after the checkpoint `since`, in the order it did. */
@@ -329,9 +311,7 @@ export function createOfflineQueue({ storage, tabId }) {
       .map((entry) => entry.op);
   }
 
-  // One batch is from the first write until nothing is waiting: whether any of it had to wait, and
-  // whether any of it was refused.
-  let batch = {};
+  // One batch is from the first write until nothing is waiting.
   const readBatch = () => ({ ...batch, ...read(BATCH_KEY) });
   function mark(flags) {
     batch = { ...readBatch(), ...flags };
@@ -344,5 +324,9 @@ export function createOfflineQueue({ storage, tabId }) {
     return flags;
   }
 
-  return { pending, append, update, defer, has, hold, remove, confirm, checkpoint, confirmed, isConfirmed, mark, takeBatch };
+  return {
+    pending, append, update, defer, has, remove, confirm, checkpoint, confirmed, isConfirmed, mark, takeBatch,
+    wipes: () => (look(), wipes),
+    doubt: () => unread(false),
+  };
 }

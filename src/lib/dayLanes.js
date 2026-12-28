@@ -168,7 +168,7 @@ export function describeRefusal(op, { dropped = [], waited = false } = {}) {
   if (waited) {
     message = unfinished
       ? 'Some sets could not sync, so the workout is not marked complete.'
-      : 'Some sets could not sync. Check them when you have signal.';
+      : `Some ${op.kind === OP.SET ? 'sets' : 'changes'} could not sync. Check them when you have signal.`;
   } else if (op.fill || unfinished) {
     message = 'Could not save some sets. Check them and try again.';
   } else if (op.kind === OP.SET) message = 'Could not save that set. Check your connection and try again.';
@@ -180,7 +180,8 @@ export function describeRefusal(op, { dropped = [], waited = false } = {}) {
 
 const LEGACY_DAY = ['userId', 'gymId', 'week', 'day'];
 
-const legacyId = (entry) => `legacy:${entry?.key}:${entry?.token ?? entry?.createdAt}`;
+// `as`: a filled set that outlived its finish keeps the name it had inside it.
+const legacyId = (entry) => entry?.as ?? `legacy:${entry?.key}:${entry?.token ?? entry?.createdAt}`;
 
 /**
  * The queue the live version keeps (`[{ type, payload, key, createdAt, token }]`, one entry per
@@ -198,7 +199,7 @@ export function fromLegacyQueue(entries) {
     if (!payload || LEGACY_DAY.some((field) => payload[field] == null)) continue;
     const live = legacyId(entry);
     const at = Object.fromEntries(LEGACY_DAY.map((field) => [field, payload[field]]));
-    const add = (op, suffix = '') => ops.push({ v: 2, ...at, ...op, id: `${live}${suffix}`, live, deferred: true });
+    const add = (op, id = live) => ops.push({ v: 2, ...at, ...op, id, live, deferred: true });
     const set = ({ exerciseIndex, setIndex, exerciseName }, data, extra) => ({
       kind: OP.SET, exerciseIndex, setIndex, exerciseName, entry: data, was: !data?.completed, ...extra,
     });
@@ -211,9 +212,9 @@ export function fromLegacyQueue(entries) {
       const slots = { ...queuedSets.get(lane) };
       for (const missing of payload.missingSetLogs ?? []) {
         slots[slotOf(missing)] = true;
-        add(set(missing, missing.logData, { was: false, fill: true, group: live }), `/${slotOf(missing)}`);
+        add(set(missing, missing.logData, { was: false, fill: true, group: live }), `${live}/${slotOf(missing)}`);
       }
-      if (payload.clearMissed) add({ kind: OP.UNSKIP, group: live }, '/unskip');
+      if (payload.clearMissed) add({ kind: OP.UNSKIP, group: live }, `${live}/unskip`);
       add({
         kind: OP.FINISH,
         completionType: payload.completionType ?? 'full',
@@ -246,7 +247,8 @@ function filledSets(entry, entries) {
   return missingSetLogs
     .map(({ exerciseIndex, setIndex, exerciseName, logData }) => {
       const set = { userId, gymId, week, day, exerciseIndex, setIndex, exerciseName, entry: logData };
-      return { ...entry, type: 'logSet', key: legacyKey({ ...set, kind: OP.SET }), filled: true, payload: set };
+      const as = `${legacyId(entry)}/${slotOf(set)}`;
+      return { ...entry, type: 'logSet', key: legacyKey({ ...set, kind: OP.SET }), filled: true, as, payload: set };
     })
     // A set queued since under the same key is the newer word on it.
     .filter((set) => !entries.some((other) => other.key === set.key));
@@ -260,7 +262,10 @@ function filledSets(entry, entries) {
  */
 export function settleLegacy(entries, op, { keep = false, whole = false, without } = {}) {
   return entries.flatMap((entry) => {
-    if (legacyId(entry) !== op.live) return [entry];
+    const id = legacyId(entry);
+    // A filled set whose finish has gone is an entry of its own.
+    if (id === op.id && entry.filled) return [];
+    if (id !== op.live) return [entry];
     const change = (payload) => [{ ...entry, payload: { ...entry.payload, ...payload } }];
     if (keep) return change({ completionType: op.completionType, loggedSets: op.loggedSets });
     if (op.fill) return change({ missingSetLogs: entry.payload.missingSetLogs.filter((set) => slotOf(set) !== slotOf(op)) });
@@ -273,11 +278,12 @@ export function settleLegacy(entries, op, { keep = false, whole = false, without
 /**
  * Which confirmed writes the server data on screen does not have yet. `since` is what had been
  * confirmed when the first load began. Set logs of older weeks are read later, and each such read
- * (`reads`: `{ from, to, mark }`) has its own.
+ * (`reads`: `{ from, to, mark }`) has its own; so have completions and skips read again (`days`).
  */
-export function notYetRead(confirmed, since, reads = []) {
+export function notYetRead(confirmed, since, reads = [], days = null) {
   return confirmed.filter((op) => {
-    const later = op.kind === OP.SET && reads.find(({ from, to }) => op.week >= from && op.week <= to);
+    if (op.kind !== OP.SET) return !(days ?? since)?.has(op.id);
+    const later = reads.find(({ from, to }) => op.week >= from && op.week <= to);
     return !(later ? later.mark : since)?.has(op.id);
   });
 }

@@ -13,7 +13,7 @@ beforeEach(() => {
   storage = createStorage();
 });
 afterEach(() => vi.useRealTimers());
-const queueFor = (tabId = 'a') => createOfflineQueue({ storage: () => storage, tabId });
+const queueFor = (tabId = 'a', options = {}) => createOfflineQueue({ storage: () => storage, tabId, ...options });
 const told = (queue) => queue.pending().map((op) => [op.kind, op.day, op.setIndex ?? null, op.stored]);
 const storedCount = () => [...storage.map.keys()].filter((key) => key.startsWith(OUTBOX_PREFIX)).length;
 
@@ -295,20 +295,39 @@ describe('createOfflineQueue', () => {
     expect(queueFor('reopened').pending()).toEqual([]);
   });
 
-  it('brings back a write it has sent only if storage was wiped, not if another tab settled it', () => {
-    const queue = queueFor();
+  it('brings nothing back once storage is wiped, and says whether anything was waiting', () => {
+    const lost = [];
+    const queue = queueFor('a', { onWipe: (event) => lost.push(event.lost) });
     queue.append([set(0)]);
-    queue.hold(queue.pending());
-    const other = queueFor('b');
-    other.remove(other.pending()[0]);
+    queue.pending();
+    const before = queue.checkpoint();
 
-    expect(queue.pending()).toEqual([]);
-
-    queue.append([set(1)]);
-    queue.hold(queue.pending());
     storage.clear();
 
-    expect(queue.pending()).toHaveLength(1);
+    expect(queue.pending()).toEqual([]);
+    expect(queue.wipes()).toBeGreaterThan(before.wipes);
+    storage.clear();
+    queue.pending();
+    expect(lost).toEqual([true, false]);
+  });
+
+  it('forgets what it had confirmed when another tab could not record an answer', () => {
+    const queue = queueFor();
+    const other = queueFor('b');
+    queue.append([set(0)]);
+    queue.confirm(queue.pending()[0]);
+    const before = queue.wipes();
+    other.append([set(1)]);
+    const real = storage.setItem;
+    storage.setItem = (key, value) => {
+      if (key.startsWith('swoltracker-done:')) throw new Error('QuotaExceededError');
+      real(key, value);
+    };
+
+    other.confirm(other.pending()[0]);
+
+    expect(queue.wipes()).toBeGreaterThan(before);
+    expect(queue.confirmed()).toEqual([]);
   });
 
   it('keeps the live version\'s queue in its own order and a new press after it, whatever its times say', () => {

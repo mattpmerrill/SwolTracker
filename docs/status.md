@@ -9,6 +9,11 @@ and the screen is derived from it ([ADR-011](decisions/ADR-011-write-lanes.md)).
 - Third review round: the old version's queue is read in place (never converted), each week read has
   its own checkpoint, a cleared store no longer loses an answer, and a day with every set ticked can
   be finished without its week having loaded.
+- Fourth review round: writes are no longer brought back from memory after storage is wiped. The tab
+  resends nothing, reads again and warns if something was waiting. A refused filled set is not sent
+  twice, and the banner counts sets as sets and everything else as changes.
+- Open: a set row prints the weight last typed on this phone, not the saved one (also before this
+  branch).
 - Checked by seeded random walks against a model server (clock changes, hung tabs, failed reads, a
   second device, a tab of the old version, cleared storage, killed pages), and in Chromium and WebKit
   with a fake Supabase. Not run against the real database or on a phone.

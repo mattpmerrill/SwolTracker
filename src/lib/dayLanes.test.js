@@ -188,6 +188,13 @@ describe('describeRefusal', () => {
     expect(describeRefusal(set('a', 0)).message).toBe('Could not save that set. Check your connection and try again.');
     expect(describeRefusal(set('a', 0, { fill: true })).operation).toBe('logSet.onComplete');
   });
+
+  it('calls only sets sets when a write kept for later is refused', () => {
+    const skip = { ...day, id: 's', kind: OP.SKIP };
+
+    expect(describeRefusal(set('a', 0), { waited: true }).message).toBe('Some sets could not sync. Check them when you have signal.');
+    expect(describeRefusal(skip, { waited: true }).message).toBe('Some changes could not sync. Check them when you have signal.');
+  });
 });
 
 describe('nextFlushDelayMs', () => {

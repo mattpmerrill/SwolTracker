@@ -1,7 +1,8 @@
 # ADR-011: One ordered write lane per day, and a screen derived from it
 
-Status: accepted, 2026-12-27. Amended 2026-12-28 (the old version's queue, week reads, storage
-wipes, finishing an unread week, reloading old windows).
+Status: accepted, 2026-12-27. Amended 2026-12-28 (the old version's queue, week reads,
+finishing an unread week, reloading old windows) and again the same day (storage wiped under an open
+page).
 
 ## Context
 
@@ -35,9 +36,7 @@ screen and "fill the rest" then wrote over it, and an unstorable write disappear
 - **Every read of server data has its own checkpoint**, taken as that read begins, and is overlaid
   only with what was confirmed after it: the first load, and each later week read for the weeks it
   brought, in whatever order they land.
-- **A yes counts even if storage no longer has the write** (cleared, or settled by another tab). A
-  write on its way is also held in memory, so a cleared store still shows it and, if no answer came,
-  gets it back.
+- **A yes counts even if storage no longer has the write** (wiped, or settled by another tab).
 - **A held lane is said to be held.** A tab that finds a lane busy looks again every second and,
   after five, shows the banner and says the set is not sent. It sends once the lane is free. A Web
   Lock is **not** stolen from a hung tab: nothing proves its request is no longer on the way, and two
@@ -54,6 +53,33 @@ screen and "fill the rest" then wrote over it, and an unstorable write disappear
   operation the browser will not store stays in memory, along with everything pressed after it that
   day, and is never called saved. The flags rewritten later (held up, what a set replaced, what a
   finish counted) are stored as one digit each, so a full store still takes the rewrite.
+
+## Storage wiped under an open page
+
+"Clear site data" or an eviction can empty `localStorage` while a page is open. The queue keeps a
+mark there. A tab that finds it gone or changed no longer knows what was sent, or what was changed
+since, so it:
+
+- brings nothing back from memory and resends nothing (a finish held only in memory goes too, when it
+  counted sets that were stored);
+- still records a yes for a request already on its way; a send that ends with no answer makes it read
+  once more, in case it landed after the last read;
+- counts what it loaded as unread: set logs, finished and skipped days are read again before a fill or
+  a finish needs them, and no set log read before the wipe is shown;
+- says "Changes waiting on this phone may have been lost. Check today's sets.", only when something
+  was waiting.
+
+Until the read lands (offline, until there is signal) no set shows as ticked unless it is waiting
+here. A tap then is sent as pressed. A refusal of a wiped write is not reported on its own; the
+warning above is what says it.
+
+Putting writes back from memory was built and removed: a tab cannot know whether what it holds was
+already dealt with, so it undid corrections.
+
+- **Full storage.** When an answer cannot be recorded, the mark is swapped for a shorter one, which a
+  full store still takes. Other tabs read again, and nothing is announced as lost.
+- **No mark at all** (the browser stores nothing): writes stay in memory, are called not saved, and
+  only the tab that took the press sends them.
 
 ## Two versions at once
 
@@ -127,20 +153,31 @@ These need the server to take part (a version column or a sequence per row, so a
   safely from the other tab.
 - Two tabs that press in the same instant may get the same number; which went first is then
   arbitrary.
+- A set row prints the weight last typed on this phone, not the saved one (as before this change). A
+  weight corrected elsewhere shows as ticked, under the old number.
 
 `src/hooks/writeLanes.walk.test.js` checks the rules with seeded random walks: clock changes, hung
 tabs, failed and overlapping week reads, a second device, a running tab of the old version (its real
-code, in `src/test/liveVersion/`), storage cleared, and a page killed between two storage writes. It
+code, in `src/test/liveVersion/`), storage wiped, and a page killed between two storage writes. It
 can switch the first, third and fourth of the above on (`WALK_WORLD`).
 
 ### Conflicts the walk allows or only counts
 
 - A newer press made after a request had left may be overwritten by it: nothing can recall it. The
   same for a finish that left before Edit was pressed.
+- A request on its way when storage was wiped is unknown to every other tab, which may then fill over
+  what it saves, or not show it until it reads again. Without Web Locks the lease is wiped too, so a
+  second tab can send the day while that request is still out.
 - A write that arrived but got no reply may stand over an older view for now; the row must end with
   it or something newer.
 - A press that could not be stored (and said so) is lost on reload.
-- Counted apart, not failing, as `old:*`: what the old tab's own code writes (it writes directly over
+- Counted apart, not failing, as `old:*`: what the old tab's own code does (it writes directly over
   anything, queues an older press over a newer one after a late failure, and drops a write answered
-  with an expired session or a full phone); the case above (`old:newer-replaced`); and a write put
-  back after a storage wipe over one the old tab made since (`old:resent-after-wipe`).
+  with an expired session or a full phone).
+- **Counted as this version's own failures, and not zero:** with a tab of the old version running
+  beside it, this version can send over a newer value saved there (`newer-replaced`), or send or keep
+  an older one the old code queued again (`requeued-older`). Nothing in the browser can tell it. The
+  walk prints them on their own and does not fail on these two while an old tab is running. Reloading
+  old windows is the remedy.
+- A walk counts as harmed by what is still wrong at its end. What a later write put right is listed
+  apart.

@@ -12,6 +12,7 @@
  * - `lost`: the last thing typed into a set reaches the server, unless it is refused;
  * - `full-with-missing`, `partial-count`: a finish claims what is there;
  * - `disagree`: screens match the server, before and after a reload;
+ * - `sent-again`: a write the server refused is not sent a second time;
  * - `finish-refused`: with every planned set ticked on screen, Finish finishes;
  * - `edit-lost`: when the last thing pressed on a day is Edit, the day ends open;
  * - `hidden-read`: a week just read shows what another device wrote there;
@@ -21,9 +22,17 @@
  * - another device's change may be replaced by a write that was already waiting, or that was made
  *   from a screen read before it;
  * - the same between the live version and a tab of the new one;
- * - the live version's own queued finish may fill over its own later direct edit (main does);
- * - after storage is cleared with two tabs open, one cannot know what the other sent.
+ * - the live version's own queued finish may fill over its own later direct edit (main does).
+ * Cleared storage excuses only that what was waiting there is not sent.
  * Checks on a finish apply to days only one writer has touched.
+ *
+ * `old:` in front of a kind means a tab of the live version did it. `newer-replaced` and
+ * `requeued-older` are the new version's own: it sent, or kept, something older than what the old
+ * tab had saved or queued, which nothing in the browser can tell it. They are why the service worker
+ * reloads old tabs; the walk keeps one running to measure what an unreloaded one still costs.
+ *
+ * `harmed` in a result: the data was still lost or wrong at the end. `repaired`: something went
+ * wrong on the way and a later write put it right.
  *
  * `app: 'main'` runs the same world with every tab on the live version's code. The caller provides
  * the fake timers, `setClock`, the mocked `db` and `current`, the tab being rendered (see the test).
@@ -45,6 +54,8 @@ import { WRITE_TYPES, writeKey } from './liveVersion/offlineQueue.js';
 import { sender as liveDb } from './liveVersion/db.js';
 
 const LIVE_KEY = 'swoltracker-offline-queue';
+// Kinds that lose or falsify what a lifter did.
+const HARM = /(^|:)(newer-replaced|stale|overwrite|not-repaired|lost|lost-old-press|requeued-older|edit-lost|full-with-missing|partial-count)$/;
 const FIRST = 1000;
 
 function createRandom(seed) {
@@ -107,7 +118,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     faultRate: random.chance(0.3) ? 0 : 0.3,
     old: chance('old', 0.3),
     device: chance('device', 0.25),
-    clear: chance('clear', 0.08),
+    clear: chance('clear', 0.2),
     kill: chance('kill', 0.12),
   };
   if (only.trouble === false) shape.trouble = 'none';
@@ -116,7 +127,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
   const events = [];
   const violations = [];
   const note = (event) => events.push(event);
-  const violate = (kind, detail) => violations.push({ kind, detail });
+  const violate = (kind, detail, where) => violations.push({ kind, detail, ...where });
   const reached = new Set();
   // Press number -> who made it, what it was, and how fresh the screen it was made on was.
   const presses = new Map();
@@ -135,12 +146,15 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
   const owed = new Map();
   // Writes a tab heard the server accept.
   const heardOk = new Set();
+  // Writes the server refused and a tab of the new version heard so, by the tab.
+  const refusedSends = new Map();
   const reads = [];
   let applyClock = 0;
   let press = FIRST;
   let tabNumber = 0;
-  let appTabsEver = 0;
   let cleared = false;
+  // Requests just told the sign-in had expired: the repository asks each once more.
+  const retrying = new Map();
 
   const rawSet = storage.setItem;
   // Presses the live version queued while a tab of the new one was running to see them.
@@ -186,7 +200,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
       latestQueued.set(entry.key, number);
       if (number < held && !applied.has(held)) {
         doomed.add(held);
-        violate('old:requeued-older', `${entry.key} #${number} replaced #${held}`);
+        violate('old:requeued-older', `${entry.key} #${number} replaced #${held}`, { row: rowId(entry.payload.week, entry.payload.day, entry.payload.setIndex), want: held });
       }
     }
   };
@@ -208,7 +222,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     if (op.kind === 'set' && again < op.entry.actualReps) {
       requeued.add(again);
       doomed.add(op.entry.actualReps);
-      violate('old:requeued-older', `${op.day} #${again} replaced #${op.entry.actualReps}`);
+      violate('requeued-older', `${op.day} #${again} replaced #${op.entry.actualReps}`, { row: rowId(op.week, op.day, op.setIndex), want: op.entry.actualReps });
     }
   };
 
@@ -227,6 +241,12 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
   const writersOfDay = (week, day) => touched.get(`${week}|${day}`) ?? new Set();
   const touch = (week, day, by) => by && touched.set(`${week}|${day}`, new Set(writersOfDay(week, day)).add(by));
 
+  /** That write was on its way, from a tab other than `tab`, when storage was wiped. */
+  const unannouncedTo = (asked, tab) => Boolean(asked?.orphaned) && asked.owner?.id !== tab;
+  const unannounced = (id, tab) => unannouncedTo(meta.get(id)?.request, tab);
+  // The last request to write each day's finish or skip.
+  const dayWrites = new Map();
+
   // Day -> who last wrote its completion, and days where the server refused one.
   const completedBy = new Map();
   const refusedDays = new Set();
@@ -236,9 +256,10 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
   server.onApply = ({ table, row, before, request, deleted }) => {
     applyClock += 1;
     const from = !request ? 'device' : request.owner?.live && app === 'head' ? 'old' : 'app';
-    const flag = (kind, detail) => violate(from === 'old' ? `old:${kind}` : kind, detail);
+    const flag = (kind, detail, where) => violate(from === 'old' ? `old:${kind}` : kind, detail, where);
+    if (table !== 'workout_logs') dayWrites.set(`${table}|${row.week_number}|${row.day_name}`, request);
     if (table === 'workout_completions') completedBy.set(`${row.week_number}|${row.day_name}`, { from, sentAt: request?.sentAt });
-    if (deleted) return;
+    if (deleted || table === 'missed_days') return;
     if (table === 'workout_logs') {
       const id = rowId(row.week_number, row.day_name, row.set_index);
       if (from === 'app' && request) ownWrite.set(id, request);
@@ -260,44 +281,42 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
             && (there.via === 'direct' || (!mine.visible.has(typed) && !(newer && shownInQueue.has(typed)))))
           // The request had left before the old tab's newer write could be read from storage.
           || (other.by === 'old' && mine.by === 'app' && newer && !((shownAt.get(typed) ?? Infinity) < request.sentBeat))
-          // An un-log still waiting showed the set as not done when the fill was pressed, and storage
-          // was wiped before it went: the fill says what that un-log and the fill would have.
-          || (fill && cleared && other.by === 'device' && [...presses].some(([n, p]) => p.unlog && p.row === id && n < row.actual_reps && !applied.has(n)))
           // A number the lifter has since taken back is not one a fill has to keep.
           || (fill && [...presses].some(([n, p]) => p.unlog && p.row === id && n > typed && n < row.actual_reps))
           || (other.by === 'app' && mine.by === 'old' && !newer && unseen)
           || (other.by === 'old' && mine.by === 'old' && request.held.has(row.actual_reps))
-          || (cleared && appTabsEver > 1 && unseen);
+          // Another tab's request was out when storage was wiped: nothing told this one of it.
+          || unannounced(id, mine.tab)
+          // Without Web Locks the lease goes with the storage, so a second tab sends the day while
+          // the first one's request is still out.
+          || (!shape.webLocks && request.orphaned && there.request?.owner !== request.owner);
         // It arrived but no reply did, so it is still waiting and goes again: allowed for now, and
         // the row has to end up with it or something newer.
         const unanswered = !allowed && !heardOk.has(`${id}|${typed}`) && stored().some((op) => pressesIn([{ payload: op }]).includes(typed));
         if (unanswered) owed.set(id, Math.max(typed, owed.get(id) ?? 0));
-        // The price of putting a wiped write back: the live version's tab may have written the set
-        // since, directly, which leaves no trace. Counted, and reported with the old tab's own.
-        else if (!allowed && cleared && from === 'app' && mine.by === 'old' && other.by === 'old') violate('old:resent-after-wipe', `${id} #${row.actual_reps} over #${typed}`);
-        else if (!allowed && requeued.has(row.actual_reps)) violate('old:requeued-older', `${id} #${row.actual_reps} sent over #${typed}`);
-        else if (!allowed) flag(fill ? 'overwrite' : 'stale', `${id} ${mine.by}#${row.actual_reps} over ${other.by}#${typed} ${request.held.has(row.actual_reps) ? 'queued' : 'direct'} ${unseen ? 'unseen' : 'seen'} ${mine.kind}`);
-        // Allowed, as nothing could have told the new version of it. A newer number is still lost.
-        else if (other.by === 'old' && mine.by === 'app' && typed > row.actual_reps) violate('old:newer-replaced', `${id} #${row.actual_reps} over #${typed}`);
+        else if (!allowed && requeued.has(row.actual_reps)) flag('requeued-older', `${id} #${row.actual_reps} sent over #${typed}`, { row: id, want: typed });
+        else if (!allowed) flag(fill ? 'overwrite' : 'stale', `${id} ${mine.by}#${row.actual_reps} over ${other.by}#${typed} ${request.held.has(row.actual_reps) ? 'queued' : 'direct'} ${unseen ? 'unseen' : 'seen'} ${mine.kind}`, { row: id, want: typed });
+        // Nothing could have told the new version of it, and a newer number is lost all the same.
+        else if (other.by === 'old' && mine.by === 'app' && typed > row.actual_reps) flag('newer-replaced', `${id} #${row.actual_reps} over #${typed}`, { row: id, want: typed });
         else reached.add('conflict');
       }
-      meta.set(id, { press: row.actual_reps, by: mine?.by, from, at: applyClock, via: request?.held.has(row.actual_reps) ? 'queued' : 'direct' });
+      meta.set(id, { press: row.actual_reps, by: mine?.by, from, at: applyClock, via: request?.held.has(row.actual_reps) ? 'queued' : 'direct', request });
       touch(row.week_number, row.day_name, mine?.by);
       applied.add(row.actual_reps);
       return;
     }
     const writers = writersOfDay(row.week_number, row.day_name);
-    if (!request || writers.size > 1 || writers.has('device') || cleared) return;
+    if (!request || writers.size > 1 || writers.has('device')) return;
+    if ([0, 1, 2].some((slot) => unannounced(rowId(row.week_number, row.day_name, slot), request.presser))) return;
     if (from === 'app' && writers.has('old') && request.heldFinish) return;
     // The live version moves an entry it replaces to the end of its queue, so a finish can go out
     // just ahead of a set it counted. The end state is checked by the other rules.
     if (request.heldFinish && [0, 1, 2].some((slot) => waitingFor(row.week_number, row.day_name, slot))) return;
     const { sets } = server.day(row.day_name, row.week_number);
     const count = sets.filter((s) => s !== null).length;
-    // A claim the live version queued is sent as it stands, whichever tab sends it.
-    const claim = from === 'app' && request.heldFinish && shape.old ? (kind) => violate(`queued:${kind}`, `${row.week_number} ${row.day_name}`) : flag;
-    if (row.completion_type === 'full' && count < sets.length) claim('full-with-missing', `${row.week_number} ${row.day_name} ${count}`);
-    if (row.completion_type === 'partial' && row.logged_sets !== count) claim('partial-count', `${row.week_number} ${row.day_name} says ${row.logged_sets} has ${count}`);
+    const claim = { day: `${row.week_number}|${row.day_name}` };
+    if (row.completion_type === 'full' && count < sets.length) flag('full-with-missing', `${row.week_number} ${row.day_name} ${count}`, claim);
+    if (row.completion_type === 'partial' && row.logged_sets !== count) flag('partial-count', `${row.week_number} ${row.day_name} says ${row.logged_sets} has ${count}`, claim);
   };
 
   Object.assign(db, server.db, {
@@ -320,6 +339,13 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
       if (reads.length) reached.add('overlappingReads');
       reads.push(read);
     }),
+    getDayStates: () => new Promise((resolve) => {
+      const early = random.chance(0.5) ? server.dayStates() : null;
+      // The set logs it is paired with were asked for at the same moment.
+      reads.push({
+        name: 'read', days: true, clock: applyClock, beganAt: beat, answer: (ok) => resolve(ok ? early ?? server.dayStates() : null),
+      });
+    }),
   });
 
   const stateOf = (tab) => tab.view.result.current.props.value;
@@ -335,7 +361,6 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
       timers: new Set(), due: [], held: [], toggles: {}, waiting: 0, shownFrom: WEEK, readAt: {},
       events: new EventTarget(),
     };
-    if (!isOld) appTabsEver += 1;
     // Some are killed early, while they are still taking over what was left.
     if (!live && !clean && !settling && shape.kill && random.chance(0.3)) tab.fuse = random(12);
     tab.toast = { info(message) { if (/your saved sets|that week/.test(message)) tab.turnedAway = true; }, success() {}, warning() {}, error() {} };
@@ -347,6 +372,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
       const writing = (work) => {
         if (tab.fuse === 0) {
           tab.dead = true;
+          tab.killed = true;
           tab.fuse = null;
         } else if (tab.fuse !== null) tab.fuse -= 1;
         return alive(work);
@@ -377,6 +403,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
         send: (op, options) => {
           if (tab.dead) return new Promise(() => {});
           server.owner = tab;
+          server.presser = /-(tab-\d+)-\d+$/.exec(op.id)?.[1];
           return executeQueuedWrite(op, options);
         },
         events: tab.events,
@@ -440,6 +467,8 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
   function freeze(tab) {
     note(`hang ${tab.id}`);
     reached.add('hung');
+    tab.wasHung = true;
+    forgetUnheard(tab);
     for (const request of sendingFor(tab)) {
       server.pending.splice(server.pending.indexOf(request), 1);
       let heard = 'lost';
@@ -475,13 +504,14 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     await tick();
   }
 
+  /** A tab acts on a batch's answers once the last one is in; before that it has not heard them. */
+  function forgetUnheard(...owners) {
+    for (const [sent, owner] of refusedSends) if (owners.includes(owner) && sendingFor(owner).length) refusedSends.delete(sent);
+  }
+
   function closeTab(tab) {
+    forgetUnheard(tab);
     for (const number of memoryOnly) if (presses.get(number).tab === tab.id && !applied.has(number)) doomed.add(number);
-    // After a wipe, what a tab had not yet put back goes with it.
-    if (cleared) {
-      const kept = new Set(stored().flatMap((op) => pressesIn([{ payload: op }])));
-      for (const [number, made] of presses) if (made.tab === tab.id && !applied.has(number) && !kept.has(number)) doomed.add(number);
-    }
     // What it had asked for either arrived or did not; nothing comes back to it. The live version
     // has no way to be told, so what it asked for is answered later as if just before it closed.
     if (!tab.live) {
@@ -505,9 +535,26 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     request.settle = (how) => {
       request.answeredAt = (beat += 1);
       const values = request.values ?? {};
-      if (how === 'ok' && values.actual_reps) heardOk.add(`${rowId(values.week_number, values.day_name, values.set_index)}|${values.actual_reps}`);
+      const sent = values.actual_reps && `${rowId(values.week_number, values.day_name, values.set_index)}|${values.actual_reps}`;
+      if (how === 'ok' && sent) heardOk.add(sent);
+      if (how === 'auth') retrying.set(`${request.name}#${values.actual_reps}`, request);
+      // Heard while offline it is kept for later, and a hung lease holder's answers are not acted on.
+      if (how === 'refuse' && sent && request.owner && !request.owner.live && nav.onLine && !request.signal?.aborted
+        && (shape.webLocks || !request.owner.wasHung)) refusedSends.set(sent, request.owner);
       settle(how);
     };
+    const asked = request.values ?? {};
+    // That retry is the same tab's, though `server.owner` has moved on. A closed page makes none.
+    const first = retrying.get(`${request.name}#${asked.actual_reps}`);
+    if (first) {
+      retrying.delete(`${request.name}#${asked.actual_reps}`);
+      Object.assign(request, { owner: first.owner, orphaned: first.orphaned });
+      if (first.owner?.dead) request.drop(false);
+    }
+    const before = refusedSends.get(`${rowId(asked.week_number, asked.day_name, asked.set_index)}|${asked.actual_reps}`);
+    if (request.owner && !request.owner.live && before && !before.killed) {
+      violate('sent-again', `${asked.day_name} ${asked.set_index} #${asked.actual_reps}`);
+    }
     const entries = liveEntries(storage);
     request.sentAt = press;
     request.sentBeat = (beat += 1);
@@ -532,7 +579,8 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     .concat(liveEntries(storage).map((e) => ({ ...e.payload, missing: e.payload.missingSetLogs })));
   const waitingFor = (week, day, slot) => stored().some((op) => Number(op.week) === week && op.day === day
     && (Number(op.setIndex) === slot || op.missing?.some((m) => m.setIndex === slot)))
-    // Or held in memory only, where the model cannot look.
+    // Or held in memory only, where the model cannot look: a finish may have filled the row.
+    || [...memoryOnly].some((number) => presses.get(number).completes === `${week}|${day}` && !applied.has(number))
     || [...presses].some(([number, p]) => p.row === rowId(week, day, slot) && p.by === 'app'
       && !applied.has(number) && !refusedPresses.has(number));
 
@@ -557,7 +605,9 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
   async function answerRead(read, how) {
     reads.splice(reads.indexOf(read), 1);
     const ok = how === 'ok' || (nav.onLine && !server.sessionExpired && !random.chance(shape.faultRate));
-    note(`read -> ${ok ? 'ok' : 'failed'}`);
+    note(`${read.days ? 'days' : 'read'} -> ${ok ? 'ok' : 'failed'}`);
+    // A tab may have found its storage wiped, and count nothing as read any more.
+    for (const tab of tabs) tab.shownFrom = Math.max(tab.shownFrom, stateOf(tab).logFromWeek);
     read.answer(ok);
     await tick();
     // Which weeks a tab now holds, and how fresh they are.
@@ -566,7 +616,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
       if (!ok || !(from < tab.shownFrom)) continue;
       for (const w of WEEKS) {
         if (w < from || w >= tab.shownFrom) continue;
-        tab.readAt[w] ??= read.clock;
+        tab.readAt[w] = read.clock;
         checkRead(tab, w, read);
       }
       tab.shownFrom = from;
@@ -597,6 +647,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     request.settle(outcome);
     await tick();
     answeringOld = false;
+    retrying.clear();
   }
 
   // Presses the new version could not store: it says so, and a reload loses them.
@@ -661,11 +712,13 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     note('storage cleared');
     reached.add('cleared');
     cleared = true;
-    // A tab of the new version that is still open remembers what it pressed. Nothing else does.
+    // What was waiting there goes with it. A write only ever held in memory does not.
     for (const [number, made] of presses) {
-      const remembered = made.by === 'app' && tabs.some((t) => t.id === made.tab);
-      if (made.by !== 'device' && !applied.has(number) && !remembered) doomed.add(number);
+      const held = memoryOnly.has(number) && tabs.some((t) => t.id === made.tab);
+      if (made.by !== 'device' && !applied.has(number) && !held) doomed.add(number);
     }
+    storedOps.clear();
+    for (const request of [...server.pending, ...tabs.flatMap((t) => t.held.map((h) => h.request))]) request.orphaned = true;
     storage.clear();
     await tick();
   }
@@ -675,7 +728,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     await tick();
     check();
     // Storage goes while that write is still on the way.
-    if (shape.clear && storage.mode === 'ok' && server.pending.length && random.chance(0.06)) await clearStorage();
+    if (shape.clear && storage.mode === 'ok' && server.pending.length && random.chance(0.12)) await clearStorage();
   }
 
   function choices(tab) {
@@ -771,6 +824,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
   const oldTab = () => tabs.find((t) => t.by === 'old');
   const secondTabAllowed = () => (storage.mode === 'ok' && shape.trouble === 'none') || world.twoTabsWithoutStorage;
   function goOnline(online) {
+    if (!online) forgetUnheard(...tabs);
     nav.onLine = online;
     note(online ? 'online' : 'offline');
     window.dispatchEvent(new Event(online ? 'online' : 'offline'));
@@ -946,8 +1000,7 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
 
   function compare(kind) {
     for (const tab of appTabs()) {
-      if (cleared && appTabsEver > 1 && kind === 'disagree') return;
-      for (const week of WEEKS) {
+        for (const week of WEEKS) {
         if (stateOf(tab).logFromWeek > week) continue;
         for (const day of DAYS) {
           const screen = seenBy(tab, day, week);
@@ -963,9 +1016,11 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
             return kind === 'disagree' && !heardOk.has(`${id}|${number}`)
               && [...presses].some(([n, p]) => n > number && p.row === id && p.by === 'old');
           };
-          const setsDiffer = screen.sets.some((s, slot) => !foreign(slot) && !unheard(slot) && s !== held.sets[slot]);
+          const missed = (slot) => kind === 'disagree' && unannounced(rowId(week, day, slot), tab.id);
+          const setsDiffer = screen.sets.some((s, slot) => !foreign(slot) && !unheard(slot) && !missed(slot) && s !== held.sets[slot]);
+          const unsaid = (table) => kind === 'disagree' && unannouncedTo(dayWrites.get(`${table}|${week}|${day}`), tab.id);
           const dayDiffers = !(kind === 'disagree' && (writers.has('old') || writers.has('device') || shape.old))
-            && (screen.done !== held.done || screen.skipped !== held.skipped);
+            && ((screen.done !== held.done && !unsaid('workout_completions')) || (screen.skipped !== held.skipped && !unsaid('missed_days')));
           if (setsDiffer || dayDiffers) violate(kind, `${tab.id} w${week} ${day} screen ${JSON.stringify(screen)} server ${JSON.stringify(held)}`);
         }
       }
@@ -997,14 +1052,14 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
     const last = meta.get(id);
     if (last.press < number && last.by !== 'device' && last.from !== 'old' && !refusedPresses.has(number) && !doomed.has(number)) {
       // What is there instead is an older press the live version queued again: its own doing.
-      violate(requeued.has(last.press) ? 'old:requeued-older' : 'not-repaired', `${id} #${number}`);
+      violate(requeued.has(last.press) ? 'requeued-older' : 'not-repaired', `${id} #${number}`, { row: id, want: number });
     }
   }
 
   // An Edit that was the last word on a day has left it open.
   const lastWord = new Map();
   for (const [number, made] of presses) if (made.completes) lastWord.set(made.completes, number);
-  if (shape.trouble !== 'blocked' && !busy() && !cleared) {
+  if (shape.trouble !== 'blocked' && !busy()) {
     for (const [day, number] of lastWord) {
       const [week, name] = day.split('|');
       if (presses.get(number).kind !== 'edit' || !server.day(name, Number(week)).done) continue;
@@ -1016,8 +1071,9 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
       const made = presses.get(number);
       const older = last.from !== 'old';
       if (older && number > last.sentAt) continue;
-      if (older && made.by === 'old' && !seenTokens.has(made.token)) violate('old:newer-replaced', `${day} #${number}`);
-      else violate(last.from === 'old' || requeuedDays.has(day) ? 'old:edit-lost' : 'edit-lost', `${day} #${number}`);
+      if (older && made.by === 'old' && !seenTokens.has(made.token)) violate('newer-replaced', `${day} #${number}`);
+      else if (last.from === 'old') violate('old:edit-lost', `${day} #${number}`);
+      else violate(requeuedDays.has(day) ? 'requeued-older' : 'edit-lost', `${day} #${number}`);
     }
   }
 
@@ -1027,18 +1083,36 @@ export async function walk(seed, { steps = 14, tick, setClock, current, app = 'h
   if (shape.trouble === 'none' && !busy()) {
     for (const [row, number] of newest) {
       if (!applied.has(number) && !refusedPresses.has(number) && !doomed.has(number)) {
-        violate(presses.get(number).by === 'old' ? 'lost-old-press' : 'lost', `${row} #${number}`);
+        violate(presses.get(number).by === 'old' ? 'lost-old-press' : 'lost', `${row} #${number}`, { row, want: number });
       }
     }
   }
   // Every write the browser stored was answered by the server: none was mislaid on the way.
-  if (app === 'head' && !busy() && shape.trouble === 'none' && !cleared) {
+  if (app === 'head' && !busy() && shape.trouble === 'none') {
     for (const id of storedOps) {
       if (!refusedOps.has(id) && !superseded.has(id) && !storage.map.has(DONE_PREFIX + id)) violate('lost-write', id);
     }
   }
 
-  const counts = { presses: press - FIRST, shape, reached: [...reached] };
+  // Whether what went wrong is still wrong now.
+  const repaired = ({ kind, row, want, day }) => {
+    if (row) {
+      const last = meta.get(row)?.press;
+      return last === want || (last > want && presses.get(last)?.kind === 'typed');
+    }
+    if (day) {
+      const [week, name] = day.split('|');
+      const claim = server.completions.get(Number(week) === WEEK ? name : `${week}|${name}`);
+      const count = server.day(name, Number(week)).sets.filter((s) => s !== null).length;
+      return !claim || (claim.type === 'full' ? count === 3 : claim.logged === count);
+    }
+    return !kind;
+  };
+  const data = violations.filter((v) => HARM.test(v.kind));
+  const counts = {
+    presses: press - FIRST, shape, reached: [...reached],
+    harmed: data.some((v) => !repaired(v)), repaired: data.filter(repaired).length,
+  };
   while (tabs.length) closeTab(tabs[0]);
   server.pending.splice(0);
   return { seed, violations, events, ...counts };

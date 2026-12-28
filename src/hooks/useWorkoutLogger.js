@@ -22,25 +22,49 @@ export function useWorkoutLogger({
   currentUser, currentWeek, currentDay, workoutProgram, gymId, toast,
   loadMark = null, ensureWeekLoaded = null, lanes = getWriteLanes(),
 }) {
-  // The set logs and, for weeks read after the first load, when each read began.
-  const [{ log: serverLog, reads }, setServer] = useState({ log: {}, reads: [] });
-  const setExerciseLog = useCallback((log) => setServer({ log, reads: [] }), []);
-  const addWeeks = useCallback((log, from, to, mark) => setServer((held) => ({
-    log: { ...held.log, ...log }, reads: [...held.reads, { from, to, mark }],
-  })), []);
+  // The set logs, for weeks read after the first load when each read began, and how often storage had
+  // been wiped by then.
+  const [held, setServer] = useState({ log: {}, reads: [], wipes: 0 });
+  const { log: serverLog, reads } = held;
+  const setExerciseLog = useCallback((log, mark) => setServer({ log, reads: [], wipes: mark?.wipes ?? 0 }), []);
+  const addWeeks = useCallback((log, from, to, mark) => setServer((before) => {
+    const wipes = mark?.wipes ?? 0;
+    if (wipes < before.wipes) return before;
+    const kept = wipes === before.wipes ? before : { log: {}, reads: [] };
+    return { log: { ...kept.log, ...log }, reads: [...kept.reads, { from, to, mark }], wipes };
+  }), []);
   const [serverCompletions, setCompletedWorkouts] = useState({});
   /** Map of `${userId}-${week}-${day}` → { reason: string|null } */
   const [serverMissed, setMissedWorkouts] = useState({});
+  // When the two above were last read, if not with the first load.
+  const [daysMark, setDaysMark] = useState(null);
+  const setDayStates = useCallback(({ completedWorkouts: completed, missedWorkouts: missed }, mark) => {
+    setCompletedWorkouts(completed ?? {});
+    setMissedWorkouts(missed ?? {});
+    setDaysMark(mark);
+  }, []);
   const [revision, setRevision] = useState(0);
   const [openedMark] = useState(() => lanes.checkpoint());
   const since = loadMark ?? openedMark;
+  const wipes = lanes.wipes();
   const presses = useRef({});
 
   // Read from storage each time, so a press sees what another tab has queued.
+  // Set logs read before a wipe say nothing about what has been sent since, so they are not used.
   const readView = useCallback(() => lanes.view(
-    { exerciseLog: serverLog, completedWorkouts: serverCompletions, missedWorkouts: serverMissed },
-    { userId: currentUser, gymId, since, reads },
-  ), [lanes, serverLog, serverCompletions, serverMissed, currentUser, gymId, since, reads]);
+    {
+      exerciseLog: held.wipes === lanes.wipes() ? serverLog : {},
+      completedWorkouts: serverCompletions,
+      missedWorkouts: serverMissed,
+    },
+    { userId: currentUser, gymId, since, reads, days: daysMark },
+  ), [lanes, held, serverLog, serverCompletions, serverMissed, currentUser, gymId, since, reads, daysMark]);
+  /** Whether `week`'s set logs are held: true, 'loading' or 'failed'. Asking sends for them. */
+  const weekState = useCallback((week) => {
+    const state = ensureWeekLoaded ? ensureWeekLoaded(week) : true;
+    if (held.wipes === lanes.wipes() && !lanes.adrift()) return state;
+    return state === 'failed' ? state : 'loading';
+  }, [ensureWeekLoaded, held, lanes]);
   // `revision` moves when the lanes do, which React cannot see.
   const view = useMemo(() => ({ ...readView(), revision }), [readView, revision]);
   const { exerciseLog, completedWorkouts, missedWorkouts } = view;
@@ -152,10 +176,10 @@ export function useWorkoutLogger({
       entry,
       // Not known when nothing is held for the set and its week has not been read (asking also
       // sends for it).
-      was: !previous && ensureWeekLoaded && ensureWeekLoaded(currentWeek) !== true ? null : wasCompleted,
+      was: !previous && weekState(currentWeek) !== true ? null : wasCompleted,
     }]);
     await announce(outcome, 'logSet', context);
-  }, [lanes, currentUser, gymId, currentWeek, currentDay, exerciseLog, ensureWeekLoaded, readView, announce, refuseWithoutGym]);
+  }, [lanes, currentUser, gymId, currentWeek, currentDay, exerciseLog, weekState, readView, announce, refuseWithoutGym]);
 
   const isSetLogged = useCallback((exerciseIndex, setIndex, targetUserId = currentUser) => {
     return exerciseLog[getExerciseLogKey(targetUserId, currentWeek, currentDay, exerciseIndex, setIndex)]?.completed;
@@ -221,7 +245,7 @@ export function useWorkoutLogger({
     // A finish from a week whose sets have not been read would write the plan over what is saved
     // there, or record a part workout with the wrong count. With every planned set ticked here there
     // is nothing to fill or guess, so that finish goes ahead.
-    const loaded = wasComplete || !ensureWeekLoaded ? true : ensureWeekLoaded(week);
+    const loaded = wasComplete ? true : weekState(week);
     if (loaded !== true && buildMissingWorkoutSetLogs(workoutProgram[week]?.[day], current.exerciseLog, currentUser, week, day).length) {
       toast?.info?.(loaded === 'failed'
         ? 'Could not load your saved sets. Tick every set yourself to finish now, or finish when you have signal.'
@@ -243,7 +267,7 @@ export function useWorkoutLogger({
     const outcome = await lanes.press(ops);
     await announce(outcome, operation, { week, day });
     return ops.at(-1).completionType === 'full' && KEPT.has(outcome.status) && presses.current[key] === mine;
-  }, [lanes, currentUser, gymId, workoutProgram, ensureWeekLoaded, completedWorkouts, readView, announce, refuseWithoutGym, toast]);
+  }, [lanes, currentUser, gymId, workoutProgram, weekState, completedWorkouts, readView, announce, refuseWithoutGym, toast]);
 
   const markWorkoutMissed = useCallback(async (week, day, reason = null) => {
     const key = `${currentUser}-${week}-${day}`;
@@ -281,6 +305,8 @@ export function useWorkoutLogger({
     exerciseLog,
     setExerciseLog,
     addWeeks,
+    setDayStates,
+    wipes,
     checkpoint: lanes.checkpoint,
     completedWorkouts,
     setCompletedWorkouts,

@@ -87,7 +87,10 @@ export function useOfflineSync({ toast, userId, lanes = getWriteLanes() } = {}) 
     mounted.current = true;
     lanes.setUser(userId);
     const unsubscribe = lanes.subscribe((event) => {
-      if (event.type === 'synced') toastRef.current?.success?.('Synced your gym sets.');
+      if (event.type === 'synced') toastRef.current?.success?.('Synced your changes.');
+      if (event.type === 'wiped' && event.lost) {
+        toastRef.current?.warning?.('Changes waiting on this phone may have been lost. Check today’s sets.');
+      }
       // Something got through, so the next wait starts short again.
       if (event.type === 'confirmed') retryAttempt.current = 0;
       refresh();
@@ -120,5 +123,5 @@ export function useOfflineSync({ toast, userId, lanes = getWriteLanes() } = {}) 
     };
   }, [lanes, userId, flush, clearRetry, refresh, scheduleRetry]);
 
-  return { pending: status.waiting, unsaved: status.unsaved, blocked: status.blocked, busy: status.busy, online, flush };
+  return { pending: status.waiting, setsOnly: status.setsOnly, unsaved: status.unsaved, blocked: status.blocked, busy: status.busy, online, flush };
 }

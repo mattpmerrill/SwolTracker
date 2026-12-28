@@ -27,3 +27,16 @@ export function exerciseLogFromRows(logs) {
   }
   return exerciseLog
 }
+
+/** Completion and skipped-day rows as the client's two maps, keyed `${userId}-${week}-${day}`. */
+export function dayStatesFromRows({ completions = [], missed = [] } = {}) {
+  const key = (row) => `${row.user_id}-${row.week_number}-${row.day_name}`
+  return {
+    completedWorkouts: Object.fromEntries(completions.map((c) => [key(c), {
+      type: c.completion_type || 'full',
+      loggedSets: c.logged_sets ?? null,
+      plannedSets: c.planned_sets ?? null,
+    }])),
+    missedWorkouts: Object.fromEntries(missed.map((m) => [key(m), { reason: m.reason || null }])),
+  }
+}

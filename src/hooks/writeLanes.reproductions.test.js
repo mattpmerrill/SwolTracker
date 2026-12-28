@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const shared = vi.hoisted(() => ({}));
 vi.mock('react', () => shared.react);
 vi.mock('../lib/supabase', () => ({ db: {} }));
+vi.mock('../contexts/ProgramContext', () => ({ useProgram: () => shared.tab.program }));
+vi.mock('../components/Toast', () => ({ useToast: () => shared.tab.toast }));
 
 import {
   DAYS, GYM, PLANNED, PROGRAM, USER, WEEK,
@@ -14,7 +16,7 @@ import {
 } from '../test/writeWorld.js';
 import { fakeReact, renderHook } from '../test/hookHarness.js';
 
-shared.react = fakeReact;
+shared.react = { ...fakeReact, createContext: () => ({ Provider: 'provider' }), useContext: () => null };
 const [MON, TUE] = DAYS;
 const LEGACY_KEY = 'swoltracker-offline-queue';
 const SAVED_ON_PHONE = 'Saved on this phone. Will sync when you have signal.';
@@ -45,6 +47,14 @@ afterEach(() => {
 
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
+/** Lets the retry timers run, answering as they send. */
+async function retries(how, seconds = 60) {
+  for (let passed = 0; passed < seconds; passed += 4) {
+    await tick(4000);
+    await answerAll(how);
+  }
+}
+
 /** Answers everything, the newest request first: the order that hurts. */
 async function answerAll(how = () => 'ok') {
   await tick();
@@ -64,21 +74,22 @@ async function openTab(day = MON) {
   vi.resetModules();
   const { db } = await import('../lib/supabase');
   Object.assign(db, server.db);
-  const { useWorkoutLogger } = await import('./useWorkoutLogger');
+  const { WorkoutLogProvider } = await import('../contexts/WorkoutLogContext');
   const { useOfflineSync } = await import('./useOfflineSync');
   const { getWriteLanes } = await import('../lib/writeLanes');
 
   const notes = [];
   const toast = Object.fromEntries(['info', 'success', 'warning', 'error'].map((kind) => [kind, (text) => notes.push(`${kind}: ${text}`)]));
-  const props = { currentUser: USER, currentWeek: WEEK, currentDay: day, gymId: GYM, workoutProgram: PROGRAM, toast, loadMark: getWriteLanes().checkpoint() };
-  const snapshot = server.snapshot();
-  const logger = renderHook((p) => useWorkoutLogger(p), props);
-  logger.result.current.setExerciseLog(snapshot.exerciseLog);
-  logger.result.current.setCompletedWorkouts(snapshot.completedWorkouts);
-  logger.result.current.setMissedWorkouts(snapshot.missedWorkouts);
+  const self = { toast, program: { currentWeek: WEEK, currentDay: day, gymId: GYM, workoutProgram: PROGRAM } };
+  const bundle = { kind: 'ready', ...server.snapshot(), loadMark: getWriteLanes().checkpoint(), logFromWeek: 1 };
+  shared.tab = self;
+  const view = renderHook(() => {
+    shared.tab = self;
+    return WorkoutLogProvider({ currentUser: USER, bundle, children: null });
+  });
   const sync = renderHook(() => useOfflineSync({ toast }));
 
-  const hook = () => logger.result.current;
+  const hook = () => view.result.current.props.value;
   const tab = {
     hook,
     notes,
@@ -86,10 +97,16 @@ async function openTab(day = MON) {
     screen: (d = day) => screenOf(hook(), d),
     log: (slot, weight) => hook().logSet(0, slot, tapData(weight)),
     finish: (fill = true) => hook().toggleWorkoutComplete(WEEK, day, fill),
-    goTo: (d) => logger.rerender({ ...props, currentDay: d }),
+    goTo: (d) => {
+      self.program = { ...self.program, currentDay: d };
+      shared.tab = self;
+      view.rerender();
+    },
+    /** What `useOfflineSync` was told last. */
+    say: () => sync.result.current,
     // A closed page drops its requests and the browser takes its locks back. Its timers die with it,
     // so a test that closes a tab does not move the clock past the send deadline.
-    close() { logger.unmount(); sync.unmount(); locks.release(id); },
+    close() { view.unmount(); sync.unmount(); locks.release(id); },
   };
   tabs.push(tab);
   await tick();
@@ -590,17 +607,17 @@ describe('round 3, finding 3: storage cleared while a write is on the way', () =
     expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
   });
 
-  it('keeps showing it while it is on the way, so a fill pressed then leaves it alone', async () => {
+  it('does not fill while it is on the way and nothing has been read since', async () => {
     const tab = await openTab();
     tab.log(0, 225);
     await tick();
     storage.clear();
 
-    expect(tab.screen().sets[0]).toBe(225);
-    tab.finish();
+    expect(await tab.finish()).toBe(false);
     await answerAll();
 
-    expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
+    expect(server.day(MON)).toMatchObject({ sets: [225, null, null], done: null });
+    expect(tab.screen().sets[0]).toBe(225);
   });
 
   it('stores what is pressed next, so a reload keeps it', async () => {
@@ -620,22 +637,6 @@ describe('round 3, finding 3: storage cleared while a write is on the way', () =
     await answerAll();
 
     expect(server.day(MON).sets[1]).toBe(230);
-  });
-
-  it('still sends a set that had not gone anywhere yet', async () => {
-    const tab = await openTab();
-    goOnline(false);
-    tab.log(0, 225);
-    await tick();
-    storage.clear();
-
-    goOnline(true);
-    await tick();
-    await answerAll();
-    tab.finish();
-    await answerAll();
-
-    expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
   });
 
   it('does the same for a write the live version had queued', async () => {
@@ -659,19 +660,360 @@ describe('round 3, finding 3: storage cleared while a write is on the way', () =
     expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
   });
 
-  it('sends it again when the reply is lost, instead of forgetting it', async () => {
+  it('reads again when the reply is lost, in case it landed after the read', async () => {
     const tab = await openTab();
     tab.log(0, 225);
     await tick();
     storage.clear();
+    await tick();
+    const sends = server.history.length;
 
     await answerAll(() => 'lostAfter');
-    await tick(60_000);
-    await answerAll();
-
-    expect(tab.screen().sets[0]).toBe(225);
+    await retries();
     tab.finish();
     await answerAll();
+
+    expect(server.history.filter((name) => name.includes('@225'))).toHaveLength(sends + 1);
     expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
+  });
+});
+
+describe('round 4: storage wiped under an open page', () => {
+  /** A queue the live version left behind, opened by this one with its first request still out. */
+  async function replaying(press) {
+    const old = await openOldTab();
+    goOnline(false);
+    press(old);
+    await tick();
+    old.close();
+    nav.onLine = true;
+    const tab = await openTab();
+    await tick();
+    return tab;
+  }
+
+  it('does not bring back a queued write the server then refuses', async () => {
+    const tab = await replaying((old) => old.log(0, 200));
+    storage.clear();
+    await answerAll(() => 'refuse');
+    tab.log(0, 225);
+    await answerAll();
+    tab.close();
+
+    await openTab();
+    await answerAll();
+
+    expect(server.day(MON).sets[0]).toBe(225);
+  });
+
+  it('does not let a tab that slept through a correction fill over it', async () => {
+    const asleep = await openTab();
+    goOnline(false);
+    asleep.log(0, 200);
+    await tick();
+    nav.onLine = true;
+    const other = await openTab();
+    await answerAll();
+    other.log(0, 200);
+    await answerAll();
+    other.log(0, 225);
+    await answerAll();
+    other.close();
+    storage.clear();
+
+    asleep.finish();
+    await answerAll();
+    await tick(2000);
+    asleep.finish();
+    await answerAll();
+
+    expect(server.day(MON).sets[0]).toBe(225);
+  });
+
+  it('resends nothing it cannot account for', async () => {
+    const tab = await openTab();
+    goOnline(false);
+    tab.log(0, 200);
+    await tick();
+    storage.clear();
+    server.device(WEEK, MON, 0, true, 225, 5);
+
+    goOnline(true);
+    await answerAll();
+
+    expect(server.day(MON).sets[0]).toBe(225);
+    expect(tab.screen().sets[0]).toBe(225);
+    expect(tab.notes.filter((note) => note.includes('may have been lost'))).toHaveLength(1);
+  });
+
+  it('says nothing about lost changes when nothing was waiting', async () => {
+    const tab = await openTab();
+    tab.log(0, 225);
+    await answerAll();
+    storage.clear();
+
+    goOnline(true);
+    await answerAll();
+
+    expect(tab.notes.filter((note) => note.includes('lost'))).toEqual([]);
+  });
+
+  it('does not fill while its own request from before the wipe is still out', async () => {
+    const tab = await openTab();
+    tab.log(0, 215);
+    await tick();
+    storage.clear();
+    await tick(2000);
+
+    expect(await tab.finish()).toBe(false);
+    await answerAll();
+
+    expect(server.day(MON).sets).toEqual([215, null, null]);
+  });
+
+  /** The tab notices the wipe and reads again while its own request is still out. */
+  async function wipedAndReadWithOneOut() {
+    const tab = await openTab();
+    tab.log(0, 215);
+    await tick();
+    storage.clear();
+    tab.sync().flush();
+    await tick(2000);
+    return tab;
+  }
+
+  it('does not trust a read made while a request from before the wipe was still out', async () => {
+    const tab = await wipedAndReadWithOneOut();
+
+    expect(await tab.finish()).toBe(false);
+    await answerAll();
+
+    expect(server.day(MON).sets).toEqual([215, null, null]);
+  });
+
+  it('reads once more when that request ends without an answer, as it may have landed', async () => {
+    const tab = await wipedAndReadWithOneOut();
+
+    await answerAll(() => 'lostAfter');
+    await retries();
+    tab.finish();
+    await answerAll();
+
+    expect(server.day(MON).sets).toEqual([215, PLANNED, PLANNED]);
+  });
+
+  it('keeps a week unread while its finished and skipped days cannot be read', async () => {
+    const tab = await openTab();
+    server.db.getDayStates = async () => null;
+    Object.assign((await import('../lib/supabase')).db, server.db);
+    storage.clear();
+    tab.sync().flush();
+    await tick();
+
+    expect(await tab.finish()).toBe(false);
+    await answerAll();
+
+    expect(server.day(MON).done).toBeNull();
+  });
+
+  it('drops a finish held in memory when the sets it counted were wiped', async () => {
+    const tab = await openTab();
+    goOnline(false);
+    tab.log(0, 200);
+    tab.log(1, 205);
+    tab.log(2, 210);
+    await tick();
+    const real = storage.setItem;
+    storage.setItem = () => { throw new Error('QuotaExceededError'); };
+    tab.finish();
+    await tick();
+    storage.setItem = real;
+    storage.clear();
+
+    goOnline(true);
+    await answerAll();
+
+    expect(server.day(MON)).toMatchObject({ sets: [null, null, null], done: null });
+  });
+
+  it('reads finished and skipped days again', async () => {
+    const tab = await openTab();
+    tab.hook().markWorkoutMissed(WEEK, MON, 'rest');
+    await answerAll();
+    server.completions.set(TUE, { type: 'partial', logged: 1 });
+    server.skips.clear();
+    storage.clear();
+
+    goOnline(true);
+    await answerAll();
+
+    expect(tab.screen().skipped).toBe(false);
+    expect(tab.screen(TUE).done).toBe('partial');
+  });
+
+  it('counts the sets on screen only once the server has been read again', async () => {
+    server.seed(MON, 0, 225);
+    const tab = await openTab();
+    server.device(WEEK, MON, 0, false, 225, 5);
+    nav.onLine = false;
+    const read = server.db.getWorkoutLogsInWeekRange;
+    server.db.getWorkoutLogsInWeekRange = async () => null;
+    Object.assign((await import('../lib/supabase')).db, server.db);
+    storage.clear();
+    await tick();
+
+    expect(await tab.finish(false)).toBe(false);
+    expect(tab.screen().sets[0]).toBe(null);
+    server.db.getWorkoutLogsInWeekRange = read;
+  });
+
+  it('keeps a write only in memory when the marker cannot be stored', async () => {
+    const real = storage.setItem;
+    storage.setItem = (key, value) => {
+      if (key === 'swoltracker-mark') throw new Error('QuotaExceededError');
+      real(key, value);
+    };
+    const tab = await openTab();
+    goOnline(false);
+    tab.log(0, 200);
+    await tick();
+
+    expect(tab.notes.at(-1)).toBe('warning: Not saved yet. Keep this page open until it syncs.');
+    expect([...storage.map.keys()].filter((key) => key.startsWith('swoltracker-outbox:'))).toEqual([]);
+    goOnline(true);
+    await answerAll();
+    expect(server.day(MON).sets[0]).toBe(200);
+  });
+
+  it('makes other tabs read again when an answer cannot be recorded', async () => {
+    const real = storage.setItem;
+    const asleep = await openTab();
+    goOnline(false);
+    asleep.log(0, 200);
+    await tick();
+    nav.onLine = true;
+    storage.setItem = (key, value) => {
+      if (key.startsWith('swoltracker-done:')) throw new Error('QuotaExceededError');
+      real(key, value);
+    };
+    const other = await openTab();
+    await answerAll();
+    other.log(0, 200);
+    await answerAll();
+    other.log(0, 225);
+    await answerAll();
+
+    asleep.finish();
+    await answerAll();
+    await tick(2000);
+    asleep.finish();
+    await answerAll();
+
+    expect(server.history.filter((name) => name === `set:${MON}:0@200`)).toHaveLength(1);
+    expect(server.day(MON).sets[0]).toBe(225);
+  });
+
+  it('keeps the corrected count of a partial finish', async () => {
+    const tab = await openTab();
+    goOnline(false);
+    tab.log(0, 200);
+    tab.log(1, 205);
+    tab.finish(false);
+    await tick();
+    goOnline(true);
+    await tick();
+    server.pending.find((r) => r.name.includes(':0@')).settle('refuse');
+    server.pending.find((r) => r.name.includes(':1@')).settle('lostAfter');
+    await tick();
+    storage.clear();
+
+    await retries();
+
+    // Sent with the true count or not at all.
+    expect(server.completions.get(MON)?.logged ?? 1).toBe(1);
+  });
+
+  it('sends each refused set of a queued finish once, whatever becomes of the finish', async () => {
+    const asked = [];
+    const tab = await replaying((old) => old.finish());
+    await answerAll((request) => {
+      asked.push(request.name);
+      return request.name.includes(':2@') || asked.filter((name) => name === request.name).length > 1 ? 'ok' : 'refuse';
+    });
+    await retries((request) => { asked.push(request.name); return 'ok'; });
+
+    expect(asked.filter((name) => name.startsWith('set:')).sort()).toEqual([0, 1, 2].map((slot) => `set:${MON}:${slot}@${PLANNED}`));
+    expect(server.day(MON)).toMatchObject({ sets: [null, null, PLANNED], done: null });
+    expect(tab.screen().sets).toEqual([null, null, PLANNED]);
+  });
+});
+
+describe('round 4: the banner counts what is really waiting', () => {
+  it('says sets only when every waiting thing is a logged set', async () => {
+    const tab = await openTab();
+    goOnline(false);
+    tab.log(0, 225);
+    await tick();
+    expect(tab.say()).toMatchObject({ pending: 1, setsOnly: true });
+
+    tab.finish();
+    await tick();
+    tab.finish();
+    await tick();
+
+    // Three sets, the finish and the edit.
+    expect(tab.say()).toMatchObject({ pending: 5, setsOnly: false });
+  });
+
+  it('does not call an un-logged set a saved one', async () => {
+    server.seed(MON, 0, 225);
+    const tab = await openTab();
+    goOnline(false);
+
+    tab.log(0, 225);
+    await tick();
+
+    expect(tab.say()).toMatchObject({ pending: 1, setsOnly: false });
+  });
+});
+
+describe('round 4: other numbers and claims', () => {
+  it('counts only what is not saved when some of what waits is', async () => {
+    const tab = await openTab();
+    goOnline(false);
+    tab.log(0, 225);
+    await tick();
+    const real = storage.setItem;
+    storage.setItem = () => { throw new Error('QuotaExceededError'); };
+    tab.log(1, 230);
+    await tick();
+    storage.setItem = real;
+
+    expect(tab.say()).toMatchObject({ pending: 2, unsaved: 1 });
+  });
+
+  it('does not say changes were lost when only the record of an answer could not be kept', async () => {
+    const asleep = await openTab();
+    goOnline(false);
+    asleep.log(0, 200);
+    await tick();
+    const other = await openTab();
+    other.log(1, 205);
+    await tick();
+    const real = storage.setItem;
+    // Full: nothing may grow.
+    storage.setItem = (key, value) => {
+      if (value.length > (storage.getItem(key)?.length ?? 0)) throw new Error('QuotaExceededError');
+      real(key, value);
+    };
+    goOnline(true);
+    await answerAll();
+    storage.setItem = real;
+    // Both look again, as a storage event would have them do.
+    await asleep.sync().flush();
+    await other.sync().flush();
+    await tick();
+
+    expect(asleep.notes.concat(other.notes).filter((note) => note.includes('lost'))).toEqual([]);
   });
 });

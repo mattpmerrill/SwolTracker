@@ -57,6 +57,7 @@ export function createServer() {
       server.onApply?.({ table, key: dayOf(p), row: p, request });
       completions.set(dayOf(p), { type: p.completion_type, logged: p.logged_sets });
     } else {
+      server.onApply?.({ table, key: dayOf(p), row: p, request });
       skips.set(dayOf(p), p.reason);
     }
   };
@@ -71,8 +72,8 @@ export function createServer() {
 
   server.from = (table) => {
     // Taken when the request is made, so a reply can be matched to the tab that asked.
-    const owner = server.owner;
-    const request = { table, kind: null, values: {}, signal: null, owner };
+    const { owner, presser } = server;
+    const request = { table, kind: null, values: {}, signal: null, owner, presser };
     const builder = {
       upsert(payload) { request.kind = 'upsert'; request.values = payload; return builder; },
       delete() { request.kind = 'delete'; return builder; },
@@ -121,7 +122,12 @@ export function createServer() {
         : { error: null }),
     },
   };
-  server.db = { ...createLogsRepo(server.transport), logError: async () => 'err' };
+  server.db = {
+    ...createLogsRepo(server.transport),
+    logError: async () => 'err',
+    getWorkoutLogsInWeekRange: async (_gym, from, to) => server.logRows(from, to ?? Infinity),
+    getDayStates: async () => server.dayStates(),
+  };
 
   /** What the server holds for a day, in the same shape as a screen. */
   server.day = (day, week = WEEK) => ({
@@ -144,6 +150,18 @@ export function createServer() {
       user_id: USER, week_number: week, day_name: day, exercise_index: 0, set_index: slot,
       completed: row.completed, actual_weight: row.weight, actual_reps: row.reps ?? 5, exercise_name: 'Bench',
     }));
+
+  /** The completion and skipped-day rows, as the tables hold them. */
+  server.dayStates = () => {
+    const row = (key) => {
+      const { week, day } = partsOf(key);
+      return { user_id: USER, week_number: week, day_name: day };
+    };
+    return {
+      completions: [...completions].map(([key, c]) => ({ ...row(key), completion_type: c.type, logged_sets: c.logged })),
+      missed: [...skips].map(([key, reason]) => ({ ...row(key), reason })),
+    };
+  };
 
   server.snapshot = (from = 1) => {
     const exerciseLog = {};

@@ -76,7 +76,7 @@ describe('useOfflineSync while online', () => {
 
     expect(send).toHaveBeenCalledTimes(2);
     expect(view.result.current.pending).toBe(0);
-    expect(toast.success).toHaveBeenCalledWith('Synced your gym sets.');
+    expect(toast.success).toHaveBeenCalledWith('Synced your changes.');
     expect(vi.getTimerCount()).toBe(0);
   });
 

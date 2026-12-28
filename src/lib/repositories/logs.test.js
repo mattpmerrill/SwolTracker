@@ -140,6 +140,22 @@ describe('logsRepo', () => {
     consoleError.mockRestore();
   });
 
+  it('getDayStates reads completions and skips, and answers null when it could not look', async () => {
+    const sb = createMockSupabase();
+    const done = { user_id: 'u1', week_number: 2, day_name: 'Monday', completion_type: 'full' };
+    const skip = { user_id: 'u2', week_number: 2, day_name: 'Tuesday' };
+    sb.respond('workout_completions', 'list', { data: [done], error: null });
+    sb.respond('missed_days', 'list', { data: [], error: null });
+    sb.respond('rpc.get_gym_skipped_days', { data: [skip], error: null });
+    const repo = createLogsRepo(sb);
+    expect(await repo.getDayStates('g1', 'u1')).toEqual({ completions: [done], missed: [{ ...skip, reason: null }] });
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.respond('workout_completions', 'list', { data: null, error: { message: 'offline' } });
+    expect(await repo.getDayStates('g1', 'u1')).toBeNull();
+    consoleError.mockRestore();
+  });
+
   it('getWorkoutLogsInWeekRange applies gte/lte week bounds', async () => {
     const sb = createMockSupabase();
     sb.respond('workout_logs', 'list', {

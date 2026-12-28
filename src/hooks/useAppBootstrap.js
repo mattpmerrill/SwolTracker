@@ -3,7 +3,7 @@ import { db } from '../lib/supabase';
 import { readProgramCycles, resolveProgramCycles } from '../lib/programCycleState';
 import {
   BOOTSTRAP_LOG_LOOKBACK_WEEKS,
-  exerciseLogFromRows,
+  dayStatesFromRows, exerciseLogFromRows,
   getBootstrapLogFromWeek,
 } from '../lib/bootstrapLogs';
 import { calculateCurrentWeek } from '../utils/date';
@@ -236,18 +236,7 @@ async function loadUserBundle(authUser) {
     // Unread, not empty: no week counts as loaded, so nothing fills over saved sets and the lazy
     // fetch tries again.
     if (logs === null) logFromWeek = Infinity;
-    completions.forEach((c) => {
-      completedWorkouts[`${c.user_id}-${c.week_number}-${c.day_name}`] = {
-        type: c.completion_type || 'full',
-        loggedSets: c.logged_sets ?? null,
-        plannedSets: c.planned_sets ?? null,
-      };
-    });
-    missedRows.forEach((m) => {
-      missedWorkouts[`${m.user_id}-${m.week_number}-${m.day_name}`] = {
-        reason: m.reason || null,
-      };
-    });
+    ({ completedWorkouts, missedWorkouts } = dayStatesFromRows({ completions, missed: missedRows }));
   }
 
   return {

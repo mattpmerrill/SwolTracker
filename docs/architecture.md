@@ -593,7 +593,8 @@ skip, undo skip) goes through that day's **write lane**, online or not
 | Module | Holds |
 | ------ | ----- |
 | `src/lib/dayLanes.js` | The rules, pure: the screen projection, what a finish adds, what a refusal takes with it, what an error means, the live version's queue format |
-| `src/lib/offlineQueue.js` | The stored operations (`swoltracker-outbox:<id>`), what was recently confirmed (`swoltracker-done:<id>`), the memory fallback |
+| `src/lib/offlineQueue.js` | The stored operations (`swoltracker-outbox:<id>`), what was recently confirmed (`swoltracker-done:<id>`), the memory fallback, the mark that shows a wipe |
+| `src/lib/safeStorage.js` | `localStorage` that never throws |
 | `src/lib/writeLanes.js` | Sending: order, deadline, one tab per lane, outcomes. `getWriteLanes()` is the page's instance |
 | `src/lib/tabLock.js` | Web Locks, or a lease in `localStorage` |
 | `src/lib/weekLoader.js` | Reading the set logs of weeks not yet held, with retries |
@@ -623,11 +624,15 @@ skip, undo skip) goes through that day's **write lane**, online or not
   cannot see what waits here, so the service worker reloads it (ADR-011).
 - **Storage refused.** The operation, and everything pressed after it that day, is kept in memory,
   retried while the page is open and reported as not saved.
+- **Storage wiped under an open page.** The tab resends nothing from memory, still records a yes for
+  what is on its way, reads set logs and finished and skipped days again (`db.getDayStates`) before a
+  fill or finish needs them, and warns once if something was waiting (ADR-011).
 - **Flushing.** On mount, on the `online` event, when the tab becomes visible, and on a timer (5, 15,
   30, then 60 seconds while online and visible). The timer is off while a sign-in is needed. Only the
   signed-in user's operations are sent.
-- **UI.** A banner counts what is held up (not what is merely on its way). "Synced your gym sets."
-  appears only when nothing in that batch was refused.
+- **UI.** A banner counts what is held up (not what is merely on its way), as sets only when all of it
+  is logged sets and as changes otherwise. "Synced your changes." appears only when nothing in that
+  batch was refused.
 
 ## Error handling
 

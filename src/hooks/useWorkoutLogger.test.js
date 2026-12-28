@@ -140,7 +140,18 @@ describe('useWorkoutLogger.logSet', () => {
 
     expect(toast.info).not.toHaveBeenCalled();
     expect(toast.warning).toHaveBeenCalledWith('Not saved yet. Keep this page open until it syncs.');
-    expect(lanes.status('u1')).toMatchObject({ waiting: 1, unsaved: true });
+    expect(lanes.status('u1')).toMatchObject({ waiting: 1, unsaved: 1 });
+  });
+
+  it('ignores a week read that began before storage was wiped', () => {
+    const { hook } = mount();
+    const older = hook().checkpoint();
+    storage.clear();
+    hook().addWeeks({ [key]: { completed: true, actualWeight: 225 } }, 2, 2, hook().checkpoint());
+
+    hook().addWeeks({}, 1, 1, older);
+
+    expect(hook().exerciseLog[key]).toMatchObject({ actualWeight: 225 });
   });
 
   it('writes nothing without a gym and tells the lifter why', async () => {

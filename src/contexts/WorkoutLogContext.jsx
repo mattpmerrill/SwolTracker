@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../components/Toast';
 import { useWorkoutLogger } from '../hooks/useWorkoutLogger';
-import { exerciseLogFromRows } from '../lib/bootstrapLogs';
+import { dayStatesFromRows, exerciseLogFromRows } from '../lib/bootstrapLogs';
 import { createWeekLoader } from '../lib/weekLoader';
 import { db } from '../lib/supabase';
 import { noteDayMissed } from '../lib/checkin';
@@ -33,6 +33,8 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     exerciseLog,
     setExerciseLog,
     addWeeks,
+    setDayStates,
+    wipes,
     checkpoint,
     completedWorkouts,
     setCompletedWorkouts,
@@ -76,18 +78,28 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
   // Hydrate from bootstrap once the ready bundle arrives / reloads.
   useEffect(() => {
     if (!bundle || bundle.kind === 'onboarding') return;
-    setExerciseLog(bundle.exerciseLog || {});
-    setCompletedWorkouts(bundle.completedWorkouts || {});
-    setMissedWorkouts(bundle.missedWorkouts || {});
+    setExerciseLog(bundle.exerciseLog || {}, bundle.loadMark);
+    setDayStates(bundle, null);
     setLogFromWeek(bundle.logFromWeek ?? 1);
-  }, [bundle, setExerciseLog, setCompletedWorkouts, setMissedWorkouts]);
+  }, [bundle, setExerciseLog, setDayStates]);
 
-  // Set logs older than the bootstrap window (or all of them, if that read failed).
+  // Set logs older than the bootstrap window (or all of them, if that read failed). Storage wiped
+  // since the first load leaves everything it brought unread, finished and skipped days too.
   useEffect(() => {
     if (!gymId) return undefined;
+    const wiped = wipes > (bundle?.loadMark?.wipes ?? 0);
+    if (wiped) setLogFromWeek(Infinity);
+    const readLogs = (fromWeek, toWeek) => db.getWorkoutLogsInWeekRange(gymId, fromWeek, toWeek);
+    const readAll = async (fromWeek, toWeek) => {
+      const mark = checkpoint();
+      const [rows, days] = await Promise.all([readLogs(fromWeek, toWeek), db.getDayStates(gymId, currentUser)]);
+      if (!days) return null;
+      if (mark.wipes === checkpoint().wipes) setDayStates(dayStatesFromRows(days), mark);
+      return rows;
+    };
     const weeks = createWeekLoader({
-      loadedFrom: bundle?.logFromWeek ?? 1,
-      read: (fromWeek, toWeek) => db.getWorkoutLogsInWeekRange(gymId, fromWeek, toWeek),
+      loadedFrom: wiped ? Infinity : bundle?.logFromWeek ?? 1,
+      read: wiped ? readAll : readLogs,
       mark: checkpoint,
       onLoaded: (rows, fromWeek, toWeek, mark) => {
         addWeeks(exerciseLogFromRows(rows), fromWeek, toWeek, mark);
@@ -101,11 +113,11 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
       weeks.dispose();
       loader.current = null;
     };
-  }, [gymId, bundle, addWeeks, checkpoint]);
+  }, [gymId, bundle, wipes, currentUser, addWeeks, setDayStates, checkpoint]);
 
   useEffect(() => {
     if (Number.isFinite(currentWeek)) loader.current?.ensure(currentWeek);
-  }, [gymId, bundle, currentWeek]);
+  }, [gymId, bundle, wipes, currentWeek]);
 
   const value = useMemo(() => ({
     exerciseLog,
