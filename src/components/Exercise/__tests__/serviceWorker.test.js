@@ -13,7 +13,11 @@ function worker(network, stores = new Map()) {
     const store = stores.get(name);
     return {
       match: async (request) => store.get(urlOf(request))?.clone(),
-      put: async (request, response) => void store.set(urlOf(request), response),
+      // As in a browser, putting an entry again moves it to the end of keys().
+      put: async (request, response) => {
+        store.delete(urlOf(request));
+        store.set(urlOf(request), response);
+      },
       keys: async () => [...store.keys()].map((url) => ({ url })),
       delete: async (request) => store.delete(urlOf(request)),
     };
@@ -217,5 +221,114 @@ describe('service worker update', () => {
     const net = host(files);
     const sw = worker((request) => (request.url.includes('/assets/') ? new Promise(() => {}) : net.fetch(request)));
     expect(await (await sw.get('/workout', 'navigate')).text()).toContain('index-new.js');
+  });
+});
+
+// The review's reproduction: the old app page was kept under each route opened, and offline it was
+// chosen over the new one even with its script gone, which left an empty page.
+describe('service worker offline shell', () => {
+  const answer = (body, type) => new Response(body, { headers: { 'content-type': type } });
+  const html = (build) =>
+    `<!doctype html><script type="module" crossorigin src="/assets/index-${build}.js"></script><link rel="modulepreload" href="/assets/react-${build}.js"><link rel="stylesheet" href="/assets/index-${build}.css">`;
+  const parts = (build) => [`/assets/index-${build}.js`, `/assets/react-${build}.js`, `/assets/index-${build}.css`];
+  const offline = async () => { throw new TypeError('Failed to fetch'); };
+  /** A cache holding app pages, in the order given, and the files of some builds. */
+  function saved(pages, builds, name = 'swol-shell-v2') {
+    return new Map([[name, new Map([
+      ...pages.map(([path, build]) => [ORIGIN + path, answer(html(build), 'text/html')]),
+      ...builds.flatMap(parts).map((path) => [ORIGIN + path, answer(path, 'text/javascript')]),
+    ])]]);
+  }
+  const open = async (sw, path = '/workout') => (await sw.get(path, 'navigate')).text();
+  const evict = (stores, path) => stores.get('swol-shell-v2').delete(ORIGIN + path);
+  const pagesIn = (stores) => [...stores.get('swol-shell-v2').keys()]
+    .map((url) => url.slice(ORIGIN.length)).filter((path) => !path.startsWith('/assets/'));
+  const online = (build) => async ({ url }) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('.js')) return answer(path, 'text/javascript');
+    if (path.endsWith('.css')) return answer('body{}', 'text/css');
+    return answer(html(build), 'text/html');
+  };
+
+  it('opens the new page after an update when the old page under the route has lost its script', async () => {
+    const stores = saved([['/index.html', 'old'], ['/workout', 'old']], ['old']);
+    const sw = worker(online('new'), stores);
+    await sw.install();
+    await sw.activate();
+    evict(stores, '/assets/index-old.js');
+    expect(await open(worker(offline, stores))).toContain('index-new.js');
+  });
+
+  it.each(['index-old.js', 'index-old.css', 'react-old.js'])('passes over a saved page whose %s is gone', async (gone) => {
+    const stores = saved([['/index.html', 'new'], ['/workout', 'old']], ['old', 'new']);
+    evict(stores, `/assets/${gone}`);
+    expect(await open(worker(offline, stores))).toContain('index-new.js');
+  });
+
+  it('opens the older complete page when the newest one\'s files were not all saved', async () => {
+    const stores = saved([['/workout', 'old'], ['/index.html', 'new']], ['old', 'new']);
+    evict(stores, '/assets/index-new.js');
+    expect(await open(worker(offline, stores), '/progress')).toContain('index-old.js');
+  });
+
+  it('takes the newest of the older pages', async () => {
+    const stores = saved([['/maxes', 'older'], ['/workout', 'old'], ['/index.html', 'new']], ['older', 'old']);
+    expect(await open(worker(offline, stores), '/maxes')).toContain('index-old.js');
+  });
+
+  it.each([
+    ['nothing is saved', new Map()],
+    ['no saved page has its files', saved([['/index.html', 'old'], ['/workout', 'old']], [])],
+  ])('says it is offline, and how to try again, when %s', async (_, stores) => {
+    const response = await worker(offline, stores).get('/workout', 'navigate');
+    expect(response.status).toBe(503);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    const body = await response.text();
+    expect(body).toContain('SwolTracker is offline');
+    expect(body).toContain('<a href=""');
+  });
+
+  it('keeps one app page when it activates, and removes the copies under routes', async () => {
+    const stores = saved([['/index.html', 'new'], ['/workout', 'old'], ['/', 'old']], ['old', 'new']);
+    await worker(offline, stores).activate();
+    expect(pagesIn(stores)).toEqual(['/index.html']);
+  });
+
+  it('keeps the older complete page when the newest one cannot start yet', async () => {
+    const stores = saved([['/maxes', 'older'], ['/workout', 'old'], ['/index.html', 'new']], ['older', 'old']);
+    await worker(offline, stores).activate();
+    expect(pagesIn(stores)).toEqual(['/workout', '/index.html']);
+    expect(await open(worker(offline, stores))).toContain('index-old.js');
+  });
+
+  it('removes nothing when no saved page can start', async () => {
+    const stores = saved([['/workout', 'old'], ['/index.html', 'new']], []);
+    await worker(offline, stores).activate();
+    expect(pagesIn(stores)).toEqual(['/workout', '/index.html']);
+  });
+
+  it('saves a visited route as the one app page', async () => {
+    const stores = saved([['/index.html', 'old']], ['old']);
+    const sw = worker(online('new'), stores);
+    await open(sw, '/progress');
+    await sw.settled();
+    expect(pagesIn(stores)).toEqual(['/index.html']);
+    expect(await open(worker(offline, stores))).toContain('index-new.js');
+  });
+
+  it('does not save a page that is not the app, such as a network sign-in page', async () => {
+    const stores = saved([['/index.html', 'old']], ['old']);
+    const portal = async () => answer('<!doctype html><a href="/login">Sign in to Wi-Fi</a>', 'text/html');
+    const sw = worker(portal, stores);
+    await open(sw);
+    await sw.settled();
+    await expect(sw.install()).rejects.toThrow();
+    expect(await open(worker(offline, stores))).toContain('index-old.js');
+  });
+
+  it('still answers a navigation to a saved file that is not a page with that file', async () => {
+    const stores = saved([['/index.html', 'old']], ['old']);
+    stores.get('swol-shell-v2').set(`${ORIGIN}/licenses/a.txt`, answer('licence', 'text/plain'));
+    expect(await open(worker(offline, stores), '/licenses/a.txt')).toBe('licence');
   });
 });
