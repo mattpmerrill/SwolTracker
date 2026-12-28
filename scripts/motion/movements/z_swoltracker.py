@@ -61,7 +61,7 @@ def double_rope(g):
         return np.pi + 4 * np.pi * t + FAST * np.sin(2 * np.pi * t)
     def pt(i, j):
         a, b = g.grip('L', i), g.grip('R', i); th = turn(i / n); s = np.sin(np.pi * j / N) ** .55; out = (b - a) / np.linalg.norm(b - a)
-        m = a + (b - a) * j / N + out * -0.3 * np.sign(np.sin(2 * np.pi * j / N)) * abs(np.sin(2 * np.pi * j / N)) ** 0.4; R = .5 * (a[1] + b[1]) - .012
+        m = a + (b - a) * j / N + out * -0.42 * np.sign(np.sin(2 * np.pi * j / N)) * abs(np.sin(2 * np.pi * j / N)) ** 0.4; R = .5 * (a[1] + b[1]) - .012
         # the two sides leave the hands outwards, so the rope clears the forearms on its way round
         return m + V(0, -np.cos(th) * (R if np.cos(th) > 0 else R * 1.03), -np.sin(th) * R) * s
     # thicker and lighter than the library's skipping rope, which all but disappears on the app's dark tiles

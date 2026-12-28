@@ -115,9 +115,11 @@ const UNSHOWN_VIEWS = {
 const dropped = (id, mode) => Boolean(SPIKY_VIEWS[id]?.includes(mode) || UNSHOWN_VIEWS[id]?.includes(mode));
 
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
-const catalog = json(join(SOURCE, 'data/catalog.json')).filter(
-  (entry) => inScope(entry) && !LEAST_LIKELY.has(entry.id) && !WRONG.has(entry.id),
-);
+// Names that promise more than the figure shows. The library has a separate sled pull.
+const RENAMED = { 'sled-push-pull': 'Sled Push' };
+const catalog = json(join(SOURCE, 'data/catalog.json'))
+  .filter((entry) => inScope(entry) && !LEAST_LIKELY.has(entry.id) && !WRONG.has(entry.id))
+  .map((entry) => ({ ...entry, name: RENAMED[entry.id] ?? entry.name }));
 
 // SwolTracker's own movements have to be in the source first (scripts/motion/movements/README.md);
 // building without them would delete their files.

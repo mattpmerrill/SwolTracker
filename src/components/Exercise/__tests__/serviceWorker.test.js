@@ -65,6 +65,21 @@ describe('service worker and motion files', () => {
     expect([...sw.stores.get('swol-motion-v1').keys()]).toEqual([`${ORIGIN}/motion/clips/a-male.swm`]);
   });
 
+  it('offline after an update, answers with the newest copy saved under an older version', async () => {
+    let answer = 'one';
+    const sw = worker(async () => {
+      if (!answer) throw new TypeError('Failed to fetch');
+      return new Response(answer, { headers: { 'content-type': 'application/octet-stream' } });
+    });
+    await sw.get('/motion/clips/a-male.swm?v=1');
+    answer = 'two';
+    // Online, a new version is always fetched.
+    expect(await (await sw.get('/motion/clips/a-male.swm?v=2')).text()).toBe('two');
+    answer = null;
+    expect(await (await sw.get('/motion/clips/a-male.swm?v=3')).text()).toBe('two');
+    await expect(sw.get('/motion/clips/b-male.swm?v=3')).rejects.toThrow('Failed to fetch');
+  });
+
   it('never keeps the app page given for a missing motion file', async () => {
     const sw = worker(async () => page());
     await sw.get('/motion/clips/gone.swm');
