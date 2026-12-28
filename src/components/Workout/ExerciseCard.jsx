@@ -10,6 +10,7 @@ import { getRestSeconds } from '../../utils/restCue';
 import { getItem, setItem } from '../../utils/storage';
 import { coachingLine, nextSetLabel, prescriptionLine, splitMuscles } from '../../utils/exerciseView';
 import ExerciseFigure from '../Exercise/ExerciseFigure';
+import ExerciseThumb from '../Exercise/ExerciseThumb';
 import { figureCaption } from '../Exercise/shownAs';
 import { findMotion } from '../../lib/exerciseMotion';
 import Button from '../ui/Button';
@@ -186,11 +187,7 @@ export default function ExerciseCard({
             aria-expanded={false}
             className={`w-full min-h-[76px] py-2 flex items-center gap-3.5 text-left ${FOCUS_RING}`}
           >
-            {hasFigure && (
-              <span className="w-[60px] h-[60px] shrink-0 overflow-hidden rounded-thumb bg-raise">
-                <ExerciseFigure name={exercise.name} body={body} className="w-full h-full" />
-              </span>
-            )}
+            {hasFigure && <ExerciseThumb name={exercise.name} body={body} className="w-[60px] h-[60px]" />}
             <span className="min-w-0 flex-1">
               <span className={`block text-base font-semibold leading-snug break-words ${isSkipped ? 'text-ash' : 'text-chalk'}`}>{exercise.name}</span>
               <span className="block text-sm text-ash type-figure break-words">{prescription}</span>
@@ -272,9 +269,7 @@ export default function ExerciseCard({
         <div className="-mx-5 px-5 py-3 border-b border-line">
           <div className="flex items-center gap-3">
             {findMotion(swapState.alternative.name) && (
-              <span className="w-24 h-24 shrink-0 overflow-hidden rounded-thumb bg-raise">
-                <ExerciseFigure name={swapState.alternative.name} body={body} className="w-full h-full" />
-              </span>
+              <ExerciseThumb name={swapState.alternative.name} body={body} className="w-24 h-24" />
             )}
             <div className="min-w-0">
               <p className="text-base font-semibold text-chalk break-words">Swap with: {swapState.alternative.name}</p>

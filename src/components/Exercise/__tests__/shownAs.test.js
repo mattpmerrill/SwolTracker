@@ -9,6 +9,11 @@ it('labels the card when the figure is another version of the exercise', () => {
   expect(figureCaption('Skull Crushers')).toBe('Shown: EZ Bar Skullcrusher');
 });
 
+it('does not promise a pull for the sled, whose figure only pushes', () => {
+  expect(figureCaption('Sled Push')).toBeNull();
+  expect(figureCaption('Weight Sled Push')).toBe('Shown: Sled Push');
+});
+
 it('says nothing when the names agree, or there is no figure', () => {
   expect(figureCaption('Barbell Bench Press')).toBeNull();
   expect(figureCaption('BB Bench Press (heavy)')).toBeNull();

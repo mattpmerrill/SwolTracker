@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import { describePreviewWeeks, describeScrollEdges, describeWeekForPreview, scrollLeftByPage, scrollLeftToReveal, STRIP_FADE_PX } from '../../../lib/programBuilderFlow';
 import { isRedoing } from '../../../lib/programBuilderState';
-import ExerciseFigure from '../../Exercise/ExerciseFigure';
+import ExerciseThumb from '../../Exercise/ExerciseThumb';
 import { findMotion } from '../../../lib/exerciseMotion';
 import { FOCUS_RING, PRIMARY_BUTTON, QUIET_BUTTON, SCREEN_HEADING, SECONDARY_BUTTON } from './styles';
 
@@ -80,9 +80,7 @@ function Day({ day, body }) {
           // Names repeat in a day (two sets of the same lift as separate rows), so the position is part of the key.
           <li key={`${exercise.name}-${index}`} className="flex gap-3 py-3 border-b border-line min-w-0">
             {hasFigures && (
-              <span aria-hidden="true" className="w-12 h-12 shrink-0 rounded-thumb bg-raise overflow-hidden">
-                <ExerciseFigure name={exercise.name} body={body} className="w-full h-full" />
-              </span>
+              <ExerciseThumb name={exercise.name} body={body} className="w-12 h-12" />
             )}
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-3 min-w-0">

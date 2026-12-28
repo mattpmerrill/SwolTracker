@@ -28,6 +28,8 @@ export const MOTION_ALIASES = {
   'ez-bar-skullcrusher': ['skull crusher', 'skullcrusher'],
   'dumbbell-incline-bench-press': ['incline dumbbell press', 'incline dumbbell bench press'],
   'dumbbell-bench-press': ['dumbbell bench', 'flat dumbbell bench press'],
+  'floor-press': ['dumbbell floor press'],
+  'barbell-push-press': ['push press'],
   'dumbbell-single-arm-row': ['dumbbell row', 'one arm dumbbell row', 'single arm dumbbell row'],
   'dumbbell-row-bilateral': ['bent over dumbbell row'],
   'dumbbell-seated-overhead-press': ['dumbbell shoulder press', 'seated dumbbell shoulder press'],
@@ -48,9 +50,16 @@ export const MOTION_ALIASES = {
   'dumbbell-alternating-forward-lunge': ['dumbbell lunge'],
   'dumbbell-walking-lunges': ['dumbbell walking lunge'],
   'dumbbell-farmer-carry': ['farmer carry', 'farmers carry', 'farmers walk'],
+  'dumbbell-suitcase-carry': ['suitcase carry'],
+  'arnold-press': ['dumbbell arnold press'],
+  'seated-dumbbell-arnold-press': ['seated arnold press'],
+  'dumbbell-romanian-deadlift': ['dumbbell rdl'],
+  'heel-elevated-goblet-squat': ['goblet squat heel elevated'],
+  'banded-lateral-walk': ['lateral band walk'],
+  'sled-push-pull': ['sled push', 'weight sled push'],
   'single-legged-romanian-deadlifts': ['single leg romanian deadlift'],
   'bodyweight-reverse-lunge': ['reverse lunge'],
-  'bodyweight-step-up': ['step up'],
+  'bodyweight-step-up': ['step up', 'box step up'],
   'bodyweight-russian-twist': ['russian twist'],
   'machine-seated-cable-row': ['seated cable row', 'cable row', 'seated row'],
   'cable-low-single-arm-lateral-raise': ['cable lateral raise'],
@@ -72,7 +81,7 @@ export const MOTION_ALIASES = {
   supermans: ['superman hold'],
   'stability-ball-leg-curl': ['yoga ball hamstring curl'],
   'wall-ball': ['wall ball throw', 'wall ball shot'],
-  'assault-bike': ['assault bike finisher', 'assault bike emom', 'assault bike easy ride'],
+  'assault-bike': ['assault bike finisher', 'assault bike emom', 'assault bike easy ride', 'assault bike intervals'],
   'steady-state-rowing-machine': ['rower', 'rowing machine', 'rower finisher', 'rower easy', 'light rowing'],
   'rowing-intervals': ['rower intervals', 'rowing emom'],
   'rowing-sprint': ['rower sprint'],
@@ -100,6 +109,7 @@ export const ONE_SIDED = new Set(`
   barbell-split-squat dumbbell-goblet-split-squat split-squat-isometric-hold front-foot-elevated-split-squat barbell-bulgarian-split-squat bulgarian-split-squat dumbbell-bulgarian-split-squat dumbbell-goblet-bulgarian-split-squat kettlebell-assisted-bulgarian-split-squat smith-machine-bulgarian-split-squat
   bodyweight-step-up dumbbell-step-up-low dumbbell-step-up-high step-up-with-knee-drive barbell-step-up-knee-drive barbell-front-rack-step-up-knee-drive single-leg-step-down pistol-squat assisted-pistol-squat single-leg-barbell-squat-low-box
   machine-45-degree-single-leg-press single-leg-press cable-single-leg-laying-leg-curl single-legged-romanian-deadlifts single-leg-dumbbell-romanian-deadlift single-leg-dumbbell-romanian-deadlift-deficit single-leg-glute-bridge single-leg-slider-leg-curl single-leg-standing-calf-raise dumbbell-single-leg-calf-raise single-leg-hop single-leg-bound skater-bound banded-clamshell cable-kickback glute-kickback-machine fire-hydrants
+  jumping-lunges banded-lateral-walk
   dumbbell-suitcase-carry kettlebell-suitcase-carry roman-chair-45-degree-side-bend dumbbell-side-bend cable-side-bend
   dumbbell-single-arm-chest-press lever-incline-single-arm-chest-press single-arm-cable-fly cable-standing-single-arm-chest-press single-arm-dumbbell-overhead-press dumbbell-single-arm-neutral-overhead-press standing-alternating-dumbbell-overhead-press single-arm-kettlebell-military-press-to-side single-arm-landmine-press
   band-single-arm-lateral-raise cable-low-single-arm-lateral-raise leaning-single-arm-dumbbell-lateral-raise lying-single-arm-lateral-raise dumbbell-lying-single-arm-rear-lateral-raise single-arm-incline-lateral-raise dumbbell-single-arm-upright-row
