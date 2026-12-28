@@ -11,12 +11,21 @@ and the screen is derived from it ([ADR-011](decisions/ADR-011-write-lanes.md)).
   not see each other's waiting writes; after a failed read of set logs the day still looks empty (fill
   the rest is held back until the read works, but a single tap still writes over what is saved).
 
+**Missing exercise figures (2026-12-27, merged as PR #37).** 537 movements now. Ten of our own were
+added and the burpee reworked (`scripts/motion/movements/`, ADR-010), and more names are matched. Mobility,
+face, walk, stretch and combined lines stay without a figure on purpose, and their list tile shows a muted
+app mark instead of an empty square. Not checked on a real phone.
+
 **Colour, finish and Chad (2026-12-27).** From the first use of the live redesign (ADR-009, amended).
 - Finished sets, days, weeks and rising lifts are green, with the same marks in the day strip and the
   program overview (`ui/DayMark`).
 - A workout finished in full gets confetti and a green result with the week's count. A partial one gets
   neither, and a completion that could not be saved or queued is not cheered.
 - Chad has a mark and a colour of his own, says he is an AI coach, and opens from the header on every tab.
+
+**Blank page offline and stray taps (2026-12-27, branch `fix/blank-page`).** Offline, the worker opens
+only an app page whose files it has, and carries saved lazy parts over to a new build. The entries below a
+session drop only a real double tap. Not checked on a real phone, an installed app or a Vercel preview.
 
 **Program notes are private (2026-12-27).** `workout_programs.ai_notes` (what the owner asked for, why a
 lift was swapped) could be read by a group member through the API or their own agent. Migration 054 takes
@@ -31,7 +40,7 @@ Exercise library: ADR-010.
   rest bar never covers the next set, and a past day shows as part done or not logged.
 - **Exercise figures.** 526 movements, self-hosted in `public/motion/`, with a live 3D form view. A name
   with no true match shows no figure. Mistake views are offered only for the 59 movements someone
-  watched (`reviewedMistakes.js`); Burpees has no figure because its still was unreadable.
+  watched (`reviewedMistakes.js`).
 - **Groups see less.** Migration 050: a buddy sees a name, a picture and whether you trained. Before it,
   the whole profile row (e-mail, age, body weight) and some logged sets were readable.
 - **Group links and skip reasons.** Migration 051: a group link is only written by the invite functions

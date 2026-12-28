@@ -32,15 +32,36 @@ describe('findMotion', () => {
     ['Hollow Hold', 'hollow-body-hold'],
     ['Thrusters', 'barbell-thruster'],
     ['Assault Bike Finisher', 'assault-bike'],
+    ['Dumbbell Floor Press', 'floor-press'],
+    ['Push Press', 'barbell-push-press'],
+    ['Push press', 'barbell-push-press'],
+    ['Kettlebell High Pulls', 'kettlebell-high-pull'],
+    ['KB High Pull', 'kettlebell-high-pull'],
+    ['Burpees', 'burpee'],
+    ['Banded Lateral Walk', 'banded-lateral-walk'],
+    ['Lateral Band Walks', 'banded-lateral-walk'],
+    ['Double-Unders', 'double-unders'],
+    ['Glute Bridge Hold', 'glute-bridge-hold'],
+    ['Banded Tricep Pushdown', 'banded-tricep-pushdown'],
+    ['Jumping Lunges', 'jumping-lunges'],
+    ['Jumping Lunges (each leg)', 'jumping-lunges'],
+    ['Goblet Squat (Heel Elevated)', 'heel-elevated-goblet-squat'],
+    ['Seated DB Arnold Press', 'seated-dumbbell-arnold-press'],
+    ['Dumbbell Arnold Press', 'arnold-press'],
+    ['Dumbbell Romanian Deadlift', 'dumbbell-romanian-deadlift'],
+    ['DB RDL', 'dumbbell-romanian-deadlift'],
+    ['Sled Push', 'sled-push-pull'],
+    ['Weight Sled Push', 'sled-push-pull'],
+    ['Suitcase Carry', 'dumbbell-suitcase-carry'],
+    ['Box Step-Up', 'bodyweight-step-up'],
+    ['Assault Bike Intervals', 'assault-bike'],
   ])('%s is %s', (name, id) => {
     expect(findMotion(name)).toEqual({ id });
   });
 
   it.each([
     'Face Yoga',
-    'Burpees', // left out: no readable picture
     'Dumbbell Snatches', // left out: no frame reads as a snatch
-    'Glute Bridge Hold', // the library only has the repeated bridge
     'Post-Workout Stretch',
     'Mobility Primer (5-10 min)',
     'Jaw Release',
@@ -51,15 +72,18 @@ describe('findMotion', () => {
     'Rower or Incline Walk (Zone 2)',
     'Plank + Hollow Body',
     'Chin + Jawline',
-    'Goblet Squat (Heel Elevated)',
-    'Push Press',
-    'Dumbbell Romanian Deadlift',
+    'Barbell Complex (Squat + Press)', // two lifts in a row, and a thruster is not that
+    'Barbell Complex (Clean + Press)',
+    'DB Push Press + Row',
+    'Single-Arm Kettlebell High Pull', // ours is two-handed
+    'Banded Tricep Extension', // pushdown or overhead: the name does not say
+    'Two-DB Heel-Elevated Squat', // where the dumbbells are held is not said
+    'Box Jump Overs',
     'Ring Dips',
     'Trap Bar Romanian Deadlift',
     'Squat to Reach',
     'Burpee Pull-Ups',
     'Jumping Pull-Ups',
-    'Double-Unders',
     '',
     undefined,
   ])('%s matches nothing', (name) => {

@@ -13,7 +13,11 @@ function worker(network, stores = new Map()) {
     const store = stores.get(name);
     return {
       match: async (request) => store.get(urlOf(request))?.clone(),
-      put: async (request, response) => void store.set(urlOf(request), response),
+      // As in a browser, putting an entry again moves it to the end of keys().
+      put: async (request, response) => {
+        store.delete(urlOf(request));
+        store.set(urlOf(request), response);
+      },
       keys: async () => [...store.keys()].map((url) => ({ url })),
       delete: async (request) => store.delete(urlOf(request)),
     };
@@ -63,6 +67,21 @@ describe('service worker and motion files', () => {
     await sw.get('/motion/clips/a-male.swm');
     expect(calls).toBe(1);
     expect([...sw.stores.get('swol-motion-v1').keys()]).toEqual([`${ORIGIN}/motion/clips/a-male.swm`]);
+  });
+
+  it('offline after an update, answers with the newest copy saved under an older version', async () => {
+    let answer = 'one';
+    const sw = worker(async () => {
+      if (!answer) throw new TypeError('Failed to fetch');
+      return new Response(answer, { headers: { 'content-type': 'application/octet-stream' } });
+    });
+    await sw.get('/motion/clips/a-male.swm?v=1');
+    answer = 'two';
+    // Online, a new version is always fetched.
+    expect(await (await sw.get('/motion/clips/a-male.swm?v=2')).text()).toBe('two');
+    answer = null;
+    expect(await (await sw.get('/motion/clips/a-male.swm?v=3')).text()).toBe('two');
+    await expect(sw.get('/motion/clips/b-male.swm?v=3')).rejects.toThrow('Failed to fetch');
   });
 
   it('never keeps the app page given for a missing motion file', async () => {
@@ -217,5 +236,210 @@ describe('service worker update', () => {
     const net = host(files);
     const sw = worker((request) => (request.url.includes('/assets/') ? new Promise(() => {}) : net.fetch(request)));
     expect(await (await sw.get('/workout', 'navigate')).text()).toContain('index-new.js');
+  });
+});
+
+// The review's reproduction: the old app page was kept under each route opened, and offline it was
+// chosen over the new one even with its script gone, which left an empty page.
+describe('service worker offline shell', () => {
+  const answer = (body, type) => new Response(body, { headers: { 'content-type': type } });
+  const html = (build) =>
+    `<!doctype html><script type="module" crossorigin src="/assets/index-${build}.js"></script><link rel="modulepreload" href="/assets/react-${build}.js"><link rel="stylesheet" href="/assets/index-${build}.css">`;
+  const parts = (build) => [`/assets/index-${build}.js`, `/assets/react-${build}.js`, `/assets/index-${build}.css`];
+  const offline = async () => { throw new TypeError('Failed to fetch'); };
+  /** A cache holding app pages, in the order given, and the files of some builds. */
+  function saved(pages, builds, name = 'swol-shell-v2') {
+    return new Map([[name, new Map([
+      ...pages.map(([path, build]) => [ORIGIN + path, answer(html(build), 'text/html')]),
+      ...builds.flatMap(parts).map((path) => [ORIGIN + path, answer(path, 'text/javascript')]),
+    ])]]);
+  }
+  const open = async (sw, path = '/workout') => (await sw.get(path, 'navigate')).text();
+  const evict = (stores, path) => stores.get('swol-shell-v2').delete(ORIGIN + path);
+  const pagesIn = (stores) => [...stores.get('swol-shell-v2').keys()]
+    .map((url) => url.slice(ORIGIN.length)).filter((path) => !path.startsWith('/assets/'));
+  const online = (build) => async ({ url }) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('.js')) return answer(path, 'text/javascript');
+    if (path.endsWith('.css')) return answer('body{}', 'text/css');
+    return answer(html(build), 'text/html');
+  };
+
+  it('opens the new page after an update when the old page under the route has lost its script', async () => {
+    const stores = saved([['/index.html', 'old'], ['/workout', 'old']], ['old']);
+    const sw = worker(online('new'), stores);
+    await sw.install();
+    await sw.activate();
+    evict(stores, '/assets/index-old.js');
+    expect(await open(worker(offline, stores))).toContain('index-new.js');
+  });
+
+  it.each(['index-old.js', 'index-old.css', 'react-old.js'])('passes over a saved page whose %s is gone', async (gone) => {
+    const stores = saved([['/index.html', 'new'], ['/workout', 'old']], ['old', 'new']);
+    evict(stores, `/assets/${gone}`);
+    expect(await open(worker(offline, stores))).toContain('index-new.js');
+  });
+
+  it('opens the older complete page when the newest one\'s files were not all saved', async () => {
+    const stores = saved([['/workout', 'old'], ['/index.html', 'new']], ['old', 'new']);
+    evict(stores, '/assets/index-new.js');
+    expect(await open(worker(offline, stores), '/progress')).toContain('index-old.js');
+  });
+
+  it('takes the newest of the older pages', async () => {
+    const stores = saved([['/maxes', 'older'], ['/workout', 'old'], ['/index.html', 'new']], ['older', 'old']);
+    expect(await open(worker(offline, stores), '/maxes')).toContain('index-old.js');
+  });
+
+  it.each([
+    ['nothing is saved', new Map()],
+    ['no saved page has its files', saved([['/index.html', 'old'], ['/workout', 'old']], [])],
+  ])('says it is offline, and how to try again, when %s', async (_, stores) => {
+    const response = await worker(offline, stores).get('/workout', 'navigate');
+    expect(response.status).toBe(503);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    const body = await response.text();
+    expect(body).toContain('SwolTracker is offline');
+    expect(body).toContain('<a href=""');
+  });
+
+  it('keeps one app page when it activates, and removes the copies under routes', async () => {
+    const stores = saved([['/index.html', 'new'], ['/workout', 'old'], ['/', 'old']], ['old', 'new']);
+    await worker(offline, stores).activate();
+    expect(pagesIn(stores)).toEqual(['/index.html']);
+  });
+
+  it('keeps the older complete page when the newest one cannot start yet', async () => {
+    const stores = saved([['/maxes', 'older'], ['/workout', 'old'], ['/index.html', 'new']], ['older', 'old']);
+    await worker(offline, stores).activate();
+    expect(pagesIn(stores)).toEqual(['/workout', '/index.html']);
+    expect(await open(worker(offline, stores))).toContain('index-old.js');
+  });
+
+  it('removes nothing when no saved page can start', async () => {
+    const stores = saved([['/workout', 'old'], ['/index.html', 'new']], []);
+    await worker(offline, stores).activate();
+    expect(pagesIn(stores)).toEqual(['/workout', '/index.html']);
+  });
+
+  it('saves a visited route as the one app page', async () => {
+    const stores = saved([['/index.html', 'old']], ['old']);
+    const sw = worker(online('new'), stores);
+    await open(sw, '/progress');
+    await sw.settled();
+    expect(pagesIn(stores)).toEqual(['/index.html']);
+    expect(await open(worker(offline, stores))).toContain('index-new.js');
+  });
+
+  it('does not save a page that is not the app, such as a network sign-in page', async () => {
+    const stores = saved([['/index.html', 'old']], ['old']);
+    const portal = async () => answer('<!doctype html><a href="/login">Sign in to Wi-Fi</a>', 'text/html');
+    const sw = worker(portal, stores);
+    await open(sw);
+    await sw.settled();
+    await expect(sw.install()).rejects.toThrow();
+    expect(await open(worker(offline, stores))).toContain('index-old.js');
+  });
+
+  it('still answers a navigation to a saved file that is not a page with that file', async () => {
+    const stores = saved([['/index.html', 'old']], ['old']);
+    stores.get('swol-shell-v2').set(`${ORIGIN}/licenses/a.txt`, answer('licence', 'text/plain'));
+    expect(await open(worker(offline, stores), '/licenses/a.txt')).toBe('licence');
+  });
+});
+
+// Parts loaded on first use get a new name in every build, so the copy a device had saved is no use
+// to the next one: the first offline start after an update could not open them.
+describe('service worker and lazily loaded parts', () => {
+  const answer = (body, type) => new Response(body, { headers: { 'content-type': type } });
+  const A = 'aaaaaaaa';
+  const B = 'Bb-b_bbb';
+  /** One build: an entry that loads two parts on first use, one of which needs a shared file. */
+  const build = (hash) => ({
+    '/index.html': answer(
+      `<!doctype html><script type="module" src="/assets/index-${hash}.js"></script><link rel="modulepreload" href="/assets/react-${hash}.js">`,
+      'text/html',
+    ),
+    [`/assets/index-${hash}.js`]: answer(
+      `import{a}from"./react-${hash}.js";const d=()=>import("./ExerciseDemoSheet-${hash}.js"),c=()=>import("./ChadPanel-${hash}.js");`,
+      'text/javascript',
+    ),
+    [`/assets/react-${hash}.js`]: answer('export const a=1', 'text/javascript'),
+    [`/assets/ExerciseDemoSheet-${hash}.js`]: answer(
+      `import{s}from"./Sheet-${hash}.js";import"./react-${hash}.js";const n=()=>import("./Never-${hash}.js");`,
+      'text/javascript',
+    ),
+    [`/assets/Sheet-${hash}.js`]: answer('export const s=1', 'text/javascript'),
+    [`/assets/ChadPanel-${hash}.js`]: answer('chad', 'text/javascript'),
+    [`/assets/Never-${hash}.js`]: answer('never', 'text/javascript'),
+  });
+  /** A host serving one build, which remembers what was asked for. */
+  function host(files) {
+    const state = { files, online: true, asked: [] };
+    state.fetch = async ({ url }) => {
+      const path = new URL(url).pathname;
+      if (!state.online) throw new TypeError('Failed to fetch');
+      state.asked.push(path);
+      if (state.files[path] instanceof Error) throw state.files[path];
+      return (state.files[path] ?? state.files['/index.html']).clone();
+    };
+    return state;
+  }
+  /** A device on build A that had opened the figure viewer, and nothing else loaded on first use. */
+  async function used(cacheName = 'swol-shell-v2') {
+    const files = build(A);
+    const stores = new Map([[cacheName, new Map(Object.entries(files)
+      .filter(([path]) => !/ChadPanel|Never/.test(path))
+      .map(([path, response]) => [ORIGIN + path, response.clone()]))]]);
+    return { stores };
+  }
+  const has = (stores, path) => !!stores.get('swol-shell-v2')?.has(ORIGIN + path);
+  const later = (stores) => [...stores.get('swol-shell-v2').keys()].filter((url) => url.includes(B)).map((url) => url.slice(ORIGIN.length)).sort();
+  const wanted = [`/assets/ExerciseDemoSheet-${B}.js`, `/assets/Sheet-${B}.js`, `/assets/index-${B}.js`, `/assets/react-${B}.js`];
+
+  it.each(['swol-shell-v2', 'swol-shell-v1'])('saves the new name of a part saved in %s when a new worker installs', async (name) => {
+    const { stores } = await used(name);
+    const net = host(build(B));
+    const sw = worker(net.fetch, stores);
+    await sw.install();
+    await sw.activate();
+    expect(later(stores)).toEqual(wanted);
+    expect(net.asked.filter((path) => /ChadPanel|Never/.test(path))).toEqual([]);
+    net.online = false;
+    expect(await (await sw.get(`/assets/ExerciseDemoSheet-${B}.js`)).text()).toContain(`Sheet-${B}.js`);
+    expect(await (await sw.get(`/assets/Sheet-${B}.js`)).text()).toBe('export const s=1');
+  });
+
+  // Most deploys leave sw.js as it was, so no worker installs: the visit is what brings the new build.
+  it('does the same when a visit brings a new build to the worker already in charge', async () => {
+    const { stores } = await used();
+    const net = host(build(B));
+    const sw = worker(net.fetch, stores);
+    await sw.get('/workout', 'navigate');
+    await sw.settled();
+    expect(later(stores)).toEqual(wanted);
+    expect(net.asked.filter((path) => /ChadPanel|Never/.test(path))).toEqual([]);
+  });
+
+  it.each([
+    ['is answered with the app page', undefined],
+    ['cannot be fetched', new TypeError('Failed to fetch')],
+  ])('still installs when a saved part\'s new file %s', async (_, broken) => {
+    const { stores } = await used();
+    const files = build(B);
+    if (broken) files[`/assets/ExerciseDemoSheet-${B}.js`] = broken;
+    else delete files[`/assets/ExerciseDemoSheet-${B}.js`];
+    const sw = worker(host(files).fetch, stores);
+    await sw.install();
+    expect(has(stores, '/index.html')).toBe(true);
+    expect(has(stores, `/assets/ExerciseDemoSheet-${B}.js`)).toBe(false);
+    expect(await stores.get('swol-shell-v2').get(`${ORIGIN}/index.html`).clone().text()).toContain(`index-${B}.js`);
+  });
+
+  it('downloads no part on a device that has saved none', async () => {
+    const net = host(build(B));
+    const sw = worker(net.fetch);
+    await sw.install();
+    expect(net.asked.sort()).toEqual(['/index.html', `/assets/index-${B}.js`, `/assets/react-${B}.js`].sort());
   });
 });
