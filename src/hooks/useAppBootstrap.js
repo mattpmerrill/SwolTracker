@@ -107,9 +107,6 @@ export function useAppBootstrap(authUser) {
 
 async function loadUserBundle(authUser) {
   const userId = authUser.id;
-  // Writes the server confirms from here on are laid over what is read below (see useWorkoutLogger).
-  const loadMark = getWriteLanes().checkpoint();
-
   // A failed read is not a new user: it throws, which the caller turns into the retry screen.
   const { profile, error: profileError } = await db.readProfile(userId);
   if (profileError) throw new Error('Could not read the profile', { cause: profileError });
@@ -197,6 +194,10 @@ async function loadUserBundle(authUser) {
   const { programStartDate, currentWeek } = resolveProgramStart(profile.program_start_date);
 
   const gymId = gyms[0]?.id ?? null;
+
+  // Writes the server confirms from here on are laid over what is read below (see useWorkoutLogger).
+  // Taken as those reads begin: any earlier, and an older write could be laid over newer data.
+  const loadMark = getWriteLanes().checkpoint();
 
   // Wave 2 — gym-scoped reads (need gymId + currentWeek).
   let equipment = null;

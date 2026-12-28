@@ -42,6 +42,45 @@ describe('createWriteLanes', () => {
     await expect(pressed).resolves.toMatchObject({ status: 'saved' });
   });
 
+  it.each([1, 2])('never leaves a finish counting a refused set, however far it got (%i removals)', async (removals) => {
+    const refusal = Object.assign(new Error('denied'), { code: '42501', status: 403 });
+    const send = vi.fn(async (op) => { if (op.kind === 'set') throw refusal; return { id: 1 }; });
+    let left = removals;
+    const { removeItem } = storage;
+    // The page is killed after this many queue entries have been taken off.
+    storage.removeItem = (key) => {
+      if (key.startsWith('swoltracker-outbox:')) {
+        if (left <= 0) throw new Error('killed');
+        left -= 1;
+      }
+      removeItem(key);
+    };
+    lanesFor('a', send).press([set(0), { kind: 'finish', userId: 'u1', gymId: 'g1', week: 2, day: 'Monday', completionType: 'full', slots: { '0:0': true } }]);
+    await tick();
+    storage.removeItem = removeItem;
+    locks.release('a');
+    send.mockClear();
+
+    const reopened = lanesFor('b', send);
+    await reopened.flush();
+
+    expect(send.mock.calls.map(([op]) => op.kind)).not.toContain('finish');
+  });
+
+  it('records each set as its reply arrives, not when the slowest of the batch does', async () => {
+    const replies = [];
+    const lanes = lanesFor('a', () => new Promise((resolve) => { replies.push(resolve); }));
+    const before = lanes.checkpoint();
+    lanes.press([set(0), set(1)]);
+    await tick();
+
+    replies[0]({ id: 1 });
+    await tick();
+
+    expect(lanes.checkpoint().size).toBe(before.size + 1);
+    expect(lanes.status('u1').total).toBe(1);
+  });
+
   it('gives up on a send with no answer, keeps the write and sends it again', async () => {
     const signals = [];
     const send = vi.fn((_op, { signal }) => { signals.push(signal); return new Promise(() => {}); });
@@ -223,17 +262,19 @@ describe('createWriteLanes', () => {
     expect(seen).toHaveBeenCalledWith({ type: 'change' });
   });
 
-  it('does not put back a write another tab has finished with when its own reply comes late', async () => {
+  it('keeps another tab\'s record of an answer when its own reply comes late', async () => {
     let answer;
     const lanes = lanesFor('a', () => new Promise((resolve) => { answer = resolve; }));
     lanes.press([set(0)]);
     await tick();
     const [key] = [...storage.map.keys()].filter((k) => k.startsWith('swoltracker-outbox:'));
+    const op = JSON.parse(storage.getItem(key));
+    storage.setItem(key.replace('outbox', 'done'), JSON.stringify({ op, seq: 7 }));
     storage.removeItem(key);
 
     answer({ id: 1 });
     await tick();
 
-    expect([...storage.map.keys()].filter((k) => k.startsWith('swoltracker-done:'))).toEqual([]);
+    expect(JSON.parse(storage.getItem(key.replace('outbox', 'done'))).seq).toBe(7);
   });
 });

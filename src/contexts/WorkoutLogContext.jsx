@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../components/Toast';
 import { useWorkoutLogger } from '../hooks/useWorkoutLogger';
-import { createWeekLoader, mergeWeeks } from '../lib/weekLoader';
+import { exerciseLogFromRows } from '../lib/bootstrapLogs';
+import { createWeekLoader } from '../lib/weekLoader';
 import { db } from '../lib/supabase';
 import { noteDayMissed } from '../lib/checkin';
 import { CHECKIN_SHELVED } from '../../shared/checkin-contract';
@@ -31,6 +32,8 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
   const {
     exerciseLog,
     setExerciseLog,
+    addWeeks,
+    checkpoint,
     completedWorkouts,
     setCompletedWorkouts,
     missedWorkouts,
@@ -85,8 +88,9 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     const weeks = createWeekLoader({
       loadedFrom: bundle?.logFromWeek ?? 1,
       read: (fromWeek, toWeek) => db.getWorkoutLogsInWeekRange(gymId, fromWeek, toWeek),
-      onLoaded: (rows, fromWeek) => {
-        setExerciseLog((prev) => mergeWeeks(prev, rows));
+      mark: checkpoint,
+      onLoaded: (rows, fromWeek, toWeek, mark) => {
+        addWeeks(exerciseLogFromRows(rows), fromWeek, toWeek, mark);
         setLogFromWeek(fromWeek);
       },
     });
@@ -97,7 +101,7 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
       weeks.dispose();
       loader.current = null;
     };
-  }, [gymId, bundle, setExerciseLog]);
+  }, [gymId, bundle, addWeeks, checkpoint]);
 
   useEffect(() => {
     if (Number.isFinite(currentWeek)) loader.current?.ensure(currentWeek);

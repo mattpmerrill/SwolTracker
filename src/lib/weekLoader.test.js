@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWeekLoader, mergeWeeks } from './weekLoader';
+import { createWeekLoader } from './weekLoader';
 
 let reads;
 let loaded;
+let marks;
+const row = (week_number) => ({ week_number });
 beforeEach(() => {
   vi.useFakeTimers();
   reads = [];
   loaded = [];
+  marks = 0;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -14,7 +17,8 @@ const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 const loaderFrom = (loadedFrom) => createWeekLoader({
   loadedFrom,
   read: (from, to) => new Promise((resolve, reject) => { reads.push({ from, to, resolve, reject }); }),
-  onLoaded: (rows, from) => loaded.push([rows, from]),
+  mark: () => (marks += 1),
+  onLoaded: (...args) => loaded.push(args),
 });
 
 describe('createWeekLoader', () => {
@@ -27,25 +31,31 @@ describe('createWeekLoader', () => {
     await tick();
 
     expect(reads.map(({ from, to }) => [from, to])).toEqual([[7, 9]]);
-    reads[0].resolve(['row']);
+    reads[0].resolve([row(7)]);
     await tick();
-    expect(loaded).toEqual([[['row'], 7]]);
+    expect(loaded).toEqual([[[row(7)], 7, 9, 1]]);
     expect(loader.ensure(7)).toBe(true);
   });
 
-  it('starts a second read for an earlier week and keeps the first', async () => {
-    const loader = loaderFrom(10);
-    loader.ensure(8);
-    loader.ensure(5);
-    await tick();
+  it.each([['the earlier week\'s read lands first', [1, 0]], ['it lands last', [0, 1]]])(
+    'hands each week over once, with the mark of the read that brought it, when %s',
+    async (_label, order) => {
+      const loader = loaderFrom(10);
+      loader.ensure(8);
+      loader.ensure(5);
+      await tick();
+      const answers = [[row(8), row(9)], [row(5), row(8), row(9)]];
 
-    reads[1].resolve(['older']);
-    reads[0].resolve(['newer']);
-    await tick();
+      for (const i of order) {
+        reads[i].resolve(answers[i]);
+        await tick();
+      }
 
-    expect(reads).toHaveLength(2);
-    expect(loaded).toEqual([[['older'], 5]]);
-  });
+      expect(loaded).toEqual(order[0] === 1
+        ? [[answers[1], 5, 9, 2]]
+        : [[answers[0], 8, 9, 1], [[row(5)], 5, 7, 2]]);
+    },
+  );
 
   it.each([
     ['answers null', (read) => read.resolve(null)],
@@ -82,10 +92,10 @@ describe('createWeekLoader', () => {
     loader.ensure(2);
     await tick(20_000);
 
-    reads[0].resolve(['late']);
+    reads[0].resolve([row(2)]);
     await tick();
 
-    expect(loaded).toEqual([[['late'], 2]]);
+    expect(loaded).toEqual([[[row(2)], 2, Infinity, 1]]);
   });
 
   it('backs off, and reads again at once when the signal returns', async () => {
@@ -125,16 +135,5 @@ describe('createWeekLoader', () => {
     const loader = loaderFrom(2);
     expect(loader.check(2, Infinity)).toBe('loading');
     expect(loader.check(2, 2)).toBe(true);
-  });
-});
-
-describe('mergeWeeks', () => {
-  it('puts older rows under what is already held', () => {
-    const rows = [0, 1].map((set) => ({ user_id: 'u', week_number: 1, day_name: 'Monday', exercise_index: 0, set_index: set, completed: true, actual_weight: 100 }));
-
-    const merged = mergeWeeks({ 'u-1-Monday-0-0': { actualWeight: 200 } }, rows);
-
-    expect(merged['u-1-Monday-0-0'].actualWeight).toBe(200);
-    expect(merged['u-1-Monday-0-1'].actualWeight).toBe(100);
   });
 });

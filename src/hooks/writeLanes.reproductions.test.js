@@ -460,3 +460,218 @@ describe('a press means what the screen showed, even before it has heard of anot
     expect(server.day(MON).sets[0]).toBe(225);
   });
 });
+
+/** A tab of the live version on the same storage: its real code, kept in src/test/liveVersion. */
+async function openOldTab(day = MON) {
+  vi.stubGlobal('navigator', { get onLine() { return nav.onLine; } });
+  vi.resetModules();
+  const { db } = await import('../lib/supabase');
+  Object.assign(db, server.db);
+  const { useWorkoutLogger } = await import('../test/liveVersion/useWorkoutLogger.js');
+  const { useOfflineSync } = await import('../test/liveVersion/useOfflineSync.js');
+  const toast = { info() {}, success() {}, warning() {}, error() {} };
+  const snapshot = server.snapshot();
+  const logger = renderHook((p) => useWorkoutLogger(p), { currentUser: USER, currentWeek: WEEK, currentDay: day, gymId: GYM, workoutProgram: PROGRAM, toast });
+  logger.result.current.setExerciseLog(snapshot.exerciseLog);
+  logger.result.current.setCompletedWorkouts(snapshot.completedWorkouts);
+  const sync = renderHook(() => useOfflineSync({ toast }));
+  const hook = () => logger.result.current;
+  const tab = {
+    log: (slot, weight) => hook().logSet(0, slot, tapData(weight)),
+    finish: (fill = true) => hook().toggleWorkoutComplete(WEEK, day, fill),
+    close() { logger.unmount(); sync.unmount(); },
+  };
+  tabs.push(tab);
+  await tick();
+  return tab;
+}
+
+const liveQueue = () => JSON.parse(storage.map.get(LEGACY_KEY) || '[]');
+
+describe('round 3, finding 1: a tab of the live version is still open', () => {
+  it('keeps the correction made there after a new tab has seen its queue and closed', async () => {
+    const old = await openOldTab();
+    goOnline(false);
+    old.log(0, 200);
+    const fresh = await openTab();
+    expect(fresh.screen().sets[0]).toBe(200);
+    fresh.close();
+
+    goOnline(true);
+    await answerAll();
+    old.log(0, 200);
+    await answerAll();
+    old.log(0, 225);
+    await answerAll();
+
+    const reopened = await openTab();
+    await answerAll();
+    expect(server.day(MON).sets[0]).toBe(225);
+    expect(reopened.screen().sets[0]).toBe(225);
+  });
+
+  it('keeps a set that both sent and the live version settled first', async () => {
+    const old = await openOldTab();
+    goOnline(false);
+    old.log(0, 205);
+    const tab = await openTab();
+    goOnline(true);
+    await tick();
+    const sends = server.pending.filter((r) => r.name === 'set:Monday:0@205');
+    expect(sends).toHaveLength(2);
+
+    // The older tab's reply lands first, and it takes the entry off.
+    sends[0].settle('ok');
+    await tick();
+    expect(liveQueue()).toEqual([]);
+    await answerAll();
+
+    expect(tab.screen().sets[0]).toBe(205);
+    tab.finish();
+    await answerAll();
+    expect(server.day(MON).sets).toEqual([205, PLANNED, PLANNED]);
+  });
+
+  it('does not erase an Edit queued there while the new tab is sending the finish', async () => {
+    const old = await openOldTab();
+    goOnline(false);
+    old.finish();
+    nav.onLine = true;
+    await openTab();
+    old.finish();
+
+    await answerAll();
+
+    expect(server.day(MON).done).toBeNull();
+    expect(liveQueue()).toEqual([]);
+  });
+
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])('loses nothing when killed after %i writes while taking the queue over', async (writes) => {
+    const old = await openOldTab();
+    goOnline(false);
+    old.log(0, 205);
+    old.log(1, 210);
+    old.finish();
+    old.close();
+    const { setItem, removeItem } = storage;
+    let left = writes;
+    const dying = (write) => (...args) => {
+      if (left <= 0) throw new Error('killed');
+      left -= 1;
+      write(...args);
+    };
+    storage.setItem = dying(setItem);
+    storage.removeItem = dying(removeItem);
+    const killed = await openTab();
+    killed.close();
+    Object.assign(storage, { setItem, removeItem });
+    server.pending.splice(0);
+
+    goOnline(true);
+    await openTab();
+    await answerAll();
+
+    expect(server.day(MON)).toMatchObject({ sets: [205, 210, PLANNED], done: 'full' });
+  });
+});
+
+describe('round 3, finding 3: storage cleared while a write is on the way', () => {
+  it('still counts the answer, and fill leaves the set alone', async () => {
+    const tab = await openTab();
+    tab.log(0, 225);
+    await tick();
+    storage.clear();
+
+    await answerAll();
+
+    expect(tab.screen().sets[0]).toBe(225);
+    tab.finish();
+    await answerAll();
+    expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
+  });
+
+  it('keeps showing it while it is on the way, so a fill pressed then leaves it alone', async () => {
+    const tab = await openTab();
+    tab.log(0, 225);
+    await tick();
+    storage.clear();
+
+    expect(tab.screen().sets[0]).toBe(225);
+    tab.finish();
+    await answerAll();
+
+    expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
+  });
+
+  it('stores what is pressed next, so a reload keeps it', async () => {
+    const tab = await openTab();
+    goOnline(false);
+    nav.onLine = true;
+    tab.log(0, 225);
+    await tick();
+    storage.clear();
+    goOnline(false);
+    tab.log(1, 230);
+    tab.close();
+    server.pending.splice(0);
+
+    goOnline(true);
+    await openTab();
+    await answerAll();
+
+    expect(server.day(MON).sets[1]).toBe(230);
+  });
+
+  it('still sends a set that had not gone anywhere yet', async () => {
+    const tab = await openTab();
+    goOnline(false);
+    tab.log(0, 225);
+    await tick();
+    storage.clear();
+
+    goOnline(true);
+    await tick();
+    await answerAll();
+    tab.finish();
+    await answerAll();
+
+    expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
+  });
+
+  it('does the same for a write the live version had queued', async () => {
+    const old = await openOldTab();
+    goOnline(false);
+    old.log(0, 225);
+    await tick();
+    old.close();
+    nav.onLine = true;
+    const tab = await openTab();
+    expect(tab.screen().sets[0]).toBe(225);
+    storage.clear();
+
+    await answerAll(() => 'lostAfter');
+    expect(tab.screen().sets[0]).toBe(225);
+    await tick(60_000);
+    await answerAll();
+    tab.finish();
+    await answerAll();
+
+    expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
+  });
+
+  it('sends it again when the reply is lost, instead of forgetting it', async () => {
+    const tab = await openTab();
+    tab.log(0, 225);
+    await tick();
+    storage.clear();
+
+    await answerAll(() => 'lostAfter');
+    await tick(60_000);
+    await answerAll();
+
+    expect(tab.screen().sets[0]).toBe(225);
+    tab.finish();
+    await answerAll();
+    expect(server.day(MON).sets).toEqual([225, PLANNED, PLANNED]);
+  });
+});

@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { db } from '../lib/supabase';
 import { ErrorCategory, reportWriteFailure } from '../lib/errorService';
 import { describeWriteFailure } from '../lib/writeErrors';
-import { getExerciseLogKey } from '../utils/workout';
+import { buildMissingWorkoutSetLogs, getExerciseLogKey } from '../utils/workout';
 import { OP, describeRefusal, planFinish } from '../lib/dayLanes';
 import { getWriteLanes } from '../lib/writeLanes';
 
@@ -15,13 +15,19 @@ const KEPT = new Set(['saved', 'queued']);
  * Every press goes into the day's write lane (ADR-011). What is returned is the server's data
  * (`setExerciseLog` and friends hold it) with the lane's writes on top, so the screen follows each
  * write's outcome without being told: a confirmed one stays, a refused one goes. `loadMark` is
- * `lanes.checkpoint()` from when that data began to be read.
+ * `lanes.checkpoint()` from when that data began to be read; weeks read later are handed to
+ * `addWeeks` with their own.
  */
 export function useWorkoutLogger({
   currentUser, currentWeek, currentDay, workoutProgram, gymId, toast,
   loadMark = null, ensureWeekLoaded = null, lanes = getWriteLanes(),
 }) {
-  const [serverLog, setExerciseLog] = useState({});
+  // The set logs and, for weeks read after the first load, when each read began.
+  const [{ log: serverLog, reads }, setServer] = useState({ log: {}, reads: [] });
+  const setExerciseLog = useCallback((log) => setServer({ log, reads: [] }), []);
+  const addWeeks = useCallback((log, from, to, mark) => setServer((held) => ({
+    log: { ...held.log, ...log }, reads: [...held.reads, { from, to, mark }],
+  })), []);
   const [serverCompletions, setCompletedWorkouts] = useState({});
   /** Map of `${userId}-${week}-${day}` → { reason: string|null } */
   const [serverMissed, setMissedWorkouts] = useState({});
@@ -33,8 +39,8 @@ export function useWorkoutLogger({
   // Read from storage each time, so a press sees what another tab has queued.
   const readView = useCallback(() => lanes.view(
     { exerciseLog: serverLog, completedWorkouts: serverCompletions, missedWorkouts: serverMissed },
-    { userId: currentUser, gymId, since },
-  ), [lanes, serverLog, serverCompletions, serverMissed, currentUser, gymId, since]);
+    { userId: currentUser, gymId, since, reads },
+  ), [lanes, serverLog, serverCompletions, serverMissed, currentUser, gymId, since, reads]);
   // `revision` moves when the lanes do, which React cannot see.
   const view = useMemo(() => ({ ...readView(), revision }), [readView, revision]);
   const { exerciseLog, completedWorkouts, missedWorkouts } = view;
@@ -213,12 +219,13 @@ export function useWorkoutLogger({
     const target = { userId: currentUser, gymId, week, day };
     const fill = fillMissing !== false;
     // A finish from a week whose sets have not been read would write the plan over what is saved
-    // there, or record a part workout with the wrong count.
+    // there, or record a part workout with the wrong count. With every planned set ticked here there
+    // is nothing to fill or guess, so that finish goes ahead.
     const loaded = wasComplete || !ensureWeekLoaded ? true : ensureWeekLoaded(week);
-    if (loaded !== true) {
+    if (loaded !== true && buildMissingWorkoutSetLogs(workoutProgram[week]?.[day], current.exerciseLog, currentUser, week, day).length) {
       toast?.info?.(loaded === 'failed'
-        ? 'Could not load that week yet. Trying again now.'
-        : 'Still loading that week. Try again in a moment.');
+        ? 'Could not load your saved sets. Tick every set yourself to finish now, or finish when you have signal.'
+        : 'Still loading your saved sets. Tick every set yourself to finish now, or try again in a moment.');
       return false;
     }
     const ops = wasComplete
@@ -273,6 +280,8 @@ export function useWorkoutLogger({
   return {
     exerciseLog,
     setExerciseLog,
+    addWeeks,
+    checkpoint: lanes.checkpoint,
     completedWorkouts,
     setCompletedWorkouts,
     missedWorkouts,

@@ -14,5 +14,6 @@
     "shared/**/*.ts",
     "src/**/*.css"
   ],
-  "ignoreDependencies": ["zod-to-json-schema"]
+  "ignoreDependencies": ["zod-to-json-schema"],
+  "ignore": ["src/test/liveVersion/**"]
 }

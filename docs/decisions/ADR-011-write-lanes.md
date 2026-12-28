@@ -1,6 +1,7 @@
 # ADR-011: One ordered write lane per day, and a screen derived from it
 
-Status: accepted, 2026-12-27.
+Status: accepted, 2026-12-27. Amended 2026-12-28 (the old version's queue, week reads, storage
+wipes, finishing an unread week).
 
 ## Context
 
@@ -31,14 +32,21 @@ screen and "fill the rest" then wrote over it, and an unstorable write disappear
 - **One sender per lane.** Web Locks (`ifAvailable`, so no request waits), or a lease in
   `localStorage` where the browser has none. A lease is taken over after its holder has not renewed
   it for 30 s of the watcher's monotonic time; a holder that finds it taken stops.
+- **Every read of server data has its own checkpoint**, taken as that read begins, and is overlaid
+  only with what was confirmed after it: the first load, and each later week read for the weeks it
+  brought, in whatever order they land.
+- **A yes counts even if storage no longer has the write** (cleared, or settled by another tab). A
+  write on its way is also held in memory, so a cleared store still shows it and, if no answer came,
+  gets it back.
 - **A held lane is said to be held.** A tab that finds a lane busy looks again every second and,
   after five, shows the banner and says the set is not sent. It sends once the lane is free. A Web
   Lock is **not** stolen from a hung tab: nothing proves its request is no longer on the way, and two
   senders is how writes get reordered.
-- **No finish from an unread week.** Set logs that are older than the bootstrap window, or whose
+- **An unread week is not guessed.** Set logs that are older than the bootstrap window, or whose
   read failed, are fetched by `src/lib/weekLoader.js`, which never discards a read in flight. Until
-  they arrive a day cannot be finished, and a tap records that what it replaced is unknown, so a
-  refusal drops the finish behind it instead of recounting it.
+  they arrive a day is finished only if every planned set is ticked here (nothing to fill, and the
+  count is the lifter's own presses). A tap records that what it replaced is unknown, so a refusal
+  drops the finish behind it instead of recounting it.
 - **Every send has a 20 s deadline** and an `AbortSignal`. Every write is an upsert or a delete by
   key, so an unknown outcome is sent again. 'No reply', an expired session, HTTP 408, 429 and 5xx
   keep the operation; any other error drops it.
@@ -47,8 +55,28 @@ screen and "fill the rest" then wrote over it, and an unstorable write disappear
   day, and is never called saved. The flags rewritten later (held up, what a set replaced, what a
   finish counted) are stored as one digit each, so a full store still takes the rewrite.
 
-The live version's queue (`swoltracker-offline-queue`) is converted the first time it is read. If
-the new form does not fit in storage, the old entry stays until all of it has been sent.
+## Two versions at once
+
+A tab opened before a deploy keeps running the old code until it is reloaded, on the same storage.
+
+- **Its queue stays where it is** (`swoltracker-offline-queue`) and is never copied. Operations are
+  derived from it, with ids taken from each entry, so there is nothing to lose if a page is killed
+  half way. An entry comes off only when the server has answered it: that one entry, re-reading the
+  array just before writing it. One that has disappeared was dealt with by the old tab. Its entries
+  are sent before anything pressed in this version.
+- **A newer entry there beats an older press waiting here** for the same set, day or skip.
+- **What is left.** Reading and writing that array is not atomic between two tabs, the same
+  few-microsecond window the old version has between two of its own tabs. Both versions may send the
+  same old entry, as two old tabs would.
+- **Not solved: the old tab cannot see what waits here.** If a set (or a day) is waiting in this
+  version, and the lifter then saves a newer value for it directly from the old tab, this version
+  later sends the older one over it. The old version alone keeps the newer value here, because its
+  tabs share one queue, so this case is **worse than before**. It needs both versions open on one
+  phone, the same thing logged in both, and this one unable to send at that moment. Two fixes were
+  tried and dropped. Copying waiting sets into the old queue gives each write two senders, which
+  reorders them. Moving them there only as a page closes took 228 such cases to 221 in 10,000 walks
+  and added 16 failures where there had been none. Closing it properly needs the server to order writes (a
+  migration), or old tabs to be reloaded on deploy.
 
 ## Consequences
 
@@ -61,7 +89,6 @@ the new form does not fit in storage, the old entry stays until all of it has be
   version returns and sends them. Do not roll back and forward again while lifters have writes
   waiting.
 - Offline, two taps on one set are two requests, not one.
-- A tab still running the old version does not take part until it is reloaded.
 
 ## Outside the guarantee
 
@@ -78,6 +105,19 @@ These need the server to take part (a version column or a sequence per row, so a
 - Two tabs that press in the same instant may get the same number; which went first is then
   arbitrary.
 
-`src/hooks/writeLanes.walk.test.js` checks the rules with seeded random walks (clock changes, hung
-tabs and failed reads included) and can switch the first, third and fourth of these on
-(`WALK_WORLD`).
+`src/hooks/writeLanes.walk.test.js` checks the rules with seeded random walks: clock changes, hung
+tabs, failed and overlapping week reads, a second device, a running tab of the old version (its real
+code, in `src/test/liveVersion/`), storage cleared, and a page killed between two storage writes. It
+can switch the first, third and fourth of the above on (`WALK_WORLD`).
+
+### Conflicts the walk allows or only counts
+
+- A newer press made after a request had left may be overwritten by it: nothing can recall it. The
+  same for a finish that left before Edit was pressed.
+- A write that arrived but got no reply may stand over an older view for now; the row must end with
+  it or something newer.
+- A press that could not be stored (and said so) is lost on reload.
+- Counted apart, not failing, as `old:*`: what the old tab's own code writes (it writes directly over
+  anything, queues an older press over a newer one after a late failure, and drops a write answered
+  with an expired session or a full phone); the case above (`old:newer-replaced`); and a write put
+  back after a storage wipe over one the old tab made since (`old:resent-after-wipe`).

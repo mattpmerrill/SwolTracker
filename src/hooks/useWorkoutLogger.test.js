@@ -258,6 +258,6 @@ describe('useWorkoutLogger.toggleWorkoutComplete', () => {
 
     expect(done(hook)).toBeUndefined();
     expect(waiting()).toBe(0);
-    expect(toast.info).toHaveBeenCalledWith('Still loading that week. Try again in a moment.');
+    expect(toast.info).toHaveBeenCalledWith('Still loading your saved sets. Tick every set yourself to finish now, or try again in a moment.');
   });
 });

@@ -4,7 +4,7 @@
  * has a deadline, so a stalled day holds up nothing else. A day another tab has held for more than a
  * moment is said to be unsent, and is sent here once that tab lets go.
  */
-import { headBatch, isBrowserOnline, laneOf, project, rebase, sendFailure, writeKey } from './dayLanes';
+import { headBatch, isBrowserOnline, laneOf, notYetRead, project, rebase, sendFailure, writeKey } from './dayLanes';
 import { DONE_PREFIX, LEGACY_KEY, OUTBOX_PREFIX, createOfflineQueue } from './offlineQueue';
 import { executeQueuedWrite } from './offlineWrites';
 import { createTabLock } from './tabLock';
@@ -139,7 +139,9 @@ export function createWriteLanes({
     const after = ops.slice(ops.findIndex((other) => other.id === op.id) + 1);
     const { updates, drops } = rebase(op, after);
     updates.forEach(queue.update);
-    drops.forEach(queue.remove);
+    // The refused write leaves last: a page killed part way through sends it again and ends up here
+    // again, and never with a finish that still counts it.
+    drops.forEach((gone) => queue.remove(gone, op));
     queue.remove(op);
     queue.mark({ failed: true });
     emit({ type: 'refused', op, dropped: drops, error, waited: Boolean(op.deferred) });
@@ -152,6 +154,21 @@ export function createWriteLanes({
     if (deferred && !failed) emit({ type: 'synced' });
   }
 
+  /**
+   * The server said yes to this tab, whatever has happened to the stored copy since: cleared, or
+   * settled by a tab of the live version. Only another tab's record of the same answer stands, so
+   * that a late reply is not put after newer ones.
+   */
+  function accept(op) {
+    if (queue.isConfirmed(op.id)) return;
+    // The session works, so no day is waiting on a sign-in any more.
+    authBlocked.clear();
+    if (op.live) queue.mark({ deferred: true });
+    queue.confirm(op);
+    answerFor(op, 'saved');
+    emit({ type: 'confirmed', op });
+  }
+
   async function sendLane(lane, stillMine) {
     for (;;) {
       const ops = laneOps(lane);
@@ -161,21 +178,20 @@ export function createWriteLanes({
         return;
       }
       if (!stillMine()) return;
-      const results = await Promise.all(headBatch(ops).map(attempt));
+      const batch = headBatch(ops);
+      queue.hold(batch);
+      // Each yes is recorded as it arrives: until then the write looks unsent, and a read that
+      // begins meanwhile would have it laid over what it returns.
+      const results = await Promise.all(batch.map(async (op) => {
+        const result = await attempt(op);
+        if (!result.error) accept(op);
+        return result;
+      }));
       // Lost to another tab while waiting (a lease only): what it has not answered is its to handle.
       const kept = stillMine();
       let blocked = null;
       for (const { op, error } of results) {
-        if (!queue.has(op)) continue;
-        if (!error) {
-          // The session works, so no day is waiting on a sign-in any more.
-          authBlocked.clear();
-          queue.confirm(op);
-          answerFor(op, 'saved');
-          emit({ type: 'confirmed', op });
-          continue;
-        }
-        if (!kept) continue;
+        if (!error || !kept || !queue.has(op)) continue;
         const failure = sendFailure(error, isOnline());
         if (failure === 'refused') refuse(op, error);
         else blocked = { reason: failure === 'auth' ? 'auth' : isOnline() ? 'network' : 'offline', error };
@@ -260,9 +276,9 @@ export function createWriteLanes({
       await Promise.all([...new Set(queue.pending().filter((op) => mine(op)).map(laneOf))].map(drain));
     },
 
-    /** `base` (server data) with what was confirmed after checkpoint `since` and what is waiting. */
-    view(base, { userId, gymId, since }) {
-      const ops = [...queue.confirmed(since), ...queue.pending()];
+    /** `base` (server data) with what its reads missed (see `notYetRead`) and what is waiting. */
+    view(base, { userId, gymId, since, reads }) {
+      const ops = [...notYetRead(queue.confirmed(), since, reads), ...queue.pending()];
       return project(base, ops.filter((op) => op.userId === userId && op.gymId === gymId));
     },
 

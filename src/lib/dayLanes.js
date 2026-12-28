@@ -180,24 +180,25 @@ export function describeRefusal(op, { dropped = [], waited = false } = {}) {
 
 const LEGACY_DAY = ['userId', 'gymId', 'week', 'day'];
 
+const legacyId = (entry) => `legacy:${entry?.key}:${entry?.token ?? entry?.createdAt}`;
+
 /**
  * The queue the live version keeps (`[{ type, payload, key, createdAt, token }]`, one entry per
- * key) as lane operations. Ids are derived from the entry, so reading it twice adds nothing twice.
+ * key) as lane operations, read in place: it stays where the live version keeps it, so a tab of that
+ * version still open goes on working with it. Ids come from the entry, so the same entry is the same
+ * operation each time it is read, and an entry that tab has sent or replaced is simply gone.
+ * Everything here goes before anything pressed in this version: `order` is below zero.
  */
 export function fromLegacyQueue(entries) {
   const ops = [];
-  let order = 0;
   // Each day's sets queued so far: a finish behind them counted them as done.
   const queuedSets = new Map();
   for (const entry of Array.isArray(entries) ? entries : []) {
     const payload = entry?.payload;
     if (!payload || LEGACY_DAY.some((field) => payload[field] == null)) continue;
-    const id = `legacy:${entry.key}:${entry.token ?? entry.createdAt}`;
+    const live = legacyId(entry);
     const at = Object.fromEntries(LEGACY_DAY.map((field) => [field, payload[field]]));
-    const add = (op, suffix = '') => {
-      order = Math.max(order + 0.001, Number(entry.createdAt) || 0);
-      ops.push({ v: 2, ...at, ...op, id: `${id}${suffix}`, order, deferred: true });
-    };
+    const add = (op, suffix = '') => ops.push({ v: 2, ...at, ...op, id: `${live}${suffix}`, live, deferred: true });
     const set = ({ exerciseIndex, setIndex, exerciseName }, data, extra) => ({
       kind: OP.SET, exerciseIndex, setIndex, exerciseName, entry: data, was: !data?.completed, ...extra,
     });
@@ -210,20 +211,73 @@ export function fromLegacyQueue(entries) {
       const slots = { ...queuedSets.get(lane) };
       for (const missing of payload.missingSetLogs ?? []) {
         slots[slotOf(missing)] = true;
-        add(set(missing, missing.logData, { was: false, fill: true, group: id }), `/${slotOf(missing)}`);
+        add(set(missing, missing.logData, { was: false, fill: true, group: live }), `/${slotOf(missing)}`);
       }
-      if (payload.clearMissed) add({ kind: OP.UNSKIP, group: id }, '/unskip');
+      if (payload.clearMissed) add({ kind: OP.UNSKIP, group: live }, '/unskip');
       add({
         kind: OP.FINISH,
         completionType: payload.completionType ?? 'full',
         loggedSets: payload.loggedSets ?? null,
         plannedSets: payload.plannedSets ?? null,
         slots,
-        group: id,
+        group: live,
       });
     } else if (entry.type === 'unmarkComplete') add({ kind: OP.REOPEN });
     else if (entry.type === 'logMissed') add({ kind: OP.SKIP, reason: payload.reason ?? null });
     else if (entry.type === 'clearMissed') add({ kind: OP.UNSKIP });
   }
-  return ops;
+  return ops.map((op, i) => ({ ...op, order: i - ops.length }));
+}
+
+const LEGACY_KIND = { [OP.FINISH]: 'complete', [OP.REOPEN]: 'complete', [OP.SKIP]: 'missed', [OP.UNSKIP]: 'missed' };
+
+/** The key the live version's queue holds a write of the same thing under. */
+export function legacyKey(op) {
+  const at = `${op.userId}:${op.gymId}:${op.week}:${op.day}`;
+  return op.kind === OP.SET ? `logSet:${at}:${slotOf(op)}` : `${LEGACY_KIND[op.kind]}:${at}`;
+}
+
+/**
+ * What a queued finish had filled, each as the live version keeps a set, for when the finish itself
+ * goes. `filled` tells them from a set that version queued on its own.
+ */
+function filledSets(entry, entries) {
+  const { userId, gymId, week, day, missingSetLogs = [] } = entry.payload;
+  return missingSetLogs
+    .map(({ exerciseIndex, setIndex, exerciseName, logData }) => {
+      const set = { userId, gymId, week, day, exerciseIndex, setIndex, exerciseName, entry: logData };
+      return { ...entry, type: 'logSet', key: legacyKey({ ...set, kind: OP.SET }), filled: true, payload: set };
+    })
+    // A set queued since under the same key is the newer word on it.
+    .filter((set) => !entries.some((other) => other.key === set.key));
+}
+
+/**
+ * That queue with one operation taken off it: exactly the entry it came from, or, for a set or skip
+ * that a queued finish carries, just that part of the entry. With `keep`, a queued finish stays and
+ * takes its corrected count. With `whole`, a finish takes its filled sets with it; `without` is the
+ * one of them that was refused.
+ */
+export function settleLegacy(entries, op, { keep = false, whole = false, without } = {}) {
+  return entries.flatMap((entry) => {
+    if (legacyId(entry) !== op.live) return [entry];
+    const change = (payload) => [{ ...entry, payload: { ...entry.payload, ...payload } }];
+    if (keep) return change({ completionType: op.completionType, loggedSets: op.loggedSets });
+    if (op.fill) return change({ missingSetLogs: entry.payload.missingSetLogs.filter((set) => slotOf(set) !== slotOf(op)) });
+    if (op.kind === OP.UNSKIP && op.group) return change({ clearMissed: false });
+    if (op.kind !== OP.FINISH || whole) return [];
+    return filledSets(entry, entries).filter((set) => !without || set.key !== legacyKey(without));
+  });
+}
+
+/**
+ * Which confirmed writes the server data on screen does not have yet. `since` is what had been
+ * confirmed when the first load began. Set logs of older weeks are read later, and each such read
+ * (`reads`: `{ from, to, mark }`) has its own.
+ */
+export function notYetRead(confirmed, since, reads = []) {
+  return confirmed.filter((op) => {
+    const later = op.kind === OP.SET && reads.find(({ from, to }) => op.week >= from && op.week <= to);
+    return !(later ? later.mark : since)?.has(op.id);
+  });
 }

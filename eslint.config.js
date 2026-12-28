@@ -11,6 +11,8 @@ export default defineConfig([
     'vendor',
     'node_modules',
     '.brv',
+    // Verbatim copies of the live version's files, run by the walk test.
+    'src/test/liveVersion',
   ]),
   {
     files: ['src/**/*.{js,jsx}', 'api/**/*.js'],

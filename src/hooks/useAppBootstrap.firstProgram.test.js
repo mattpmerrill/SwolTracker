@@ -6,6 +6,9 @@ vi.mock('react', async () => (await import('../test/hookHarness.js')).fakeReact)
 const db = vi.hoisted(() => ({}));
 vi.mock('../lib/supabase', () => ({ db }));
 
+const lanes = vi.hoisted(() => ({ marks: [] }));
+vi.mock('../lib/writeLanes', () => ({ getWriteLanes: () => ({ checkpoint: () => { lanes.marks.push('mark'); return new Set(); } }) }));
+
 import { useAppBootstrap } from './useAppBootstrap';
 import { FIRST_PROGRAM_NEED, resolveFirstProgramNeed } from '../lib/firstProgram';
 
@@ -99,6 +102,17 @@ describe('app bootstrap and the first program', () => {
     expect(loadError).toBeNull();
     expect(bundle.logFromWeek).toBe(Infinity);
     expect(bundle.exerciseLog).toEqual({});
+  });
+
+  it('marks what was confirmed when the set logs are read, not before the reads ahead of them', async () => {
+    installDb();
+    lanes.marks.length = 0;
+    db.hasAgentKey.mockImplementation(async () => { lanes.marks.push('wave one'); return false; });
+    db.getWorkoutLogsInWeekRange.mockImplementation(async () => { lanes.marks.push('logs'); return []; });
+
+    await loadBundle();
+
+    expect(lanes.marks).toEqual(['wave one', 'mark', 'logs']);
   });
 
   it('says the group role is known when the read worked', async () => {

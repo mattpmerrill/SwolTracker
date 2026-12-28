@@ -118,54 +118,197 @@ describe('createOfflineQueue', () => {
     expect(storedCount()).toBe(1);
   });
 
-  it('takes over the live version\'s queue once', () => {
-    storage.setItem(LEGACY_KEY, JSON.stringify([{
-      type: 'logSet', key: 'k', createdAt: 5, token: 't',
-      payload: { userId: 'u1', gymId: 'g1', week: 2, day: 'Monday', exerciseIndex: 0, setIndex: 1, entry: { completed: true } },
-    }]));
-    const queue = queueFor();
-
-    expect(told(queue)).toEqual([['set', 'Monday', 1, true]]);
-    expect(storage.map.has(LEGACY_KEY)).toBe(false);
-    expect(told(queueFor('b'))).toEqual(told(queue));
-  });
-
-  describe('a full phone at the update', () => {
+  describe('the live version\'s queue, read where it is', () => {
     const at = { userId: 'u1', gymId: 'g1', week: 2, day: 'Monday' };
     const fill = (setIndex) => ({ exerciseIndex: 0, setIndex, exerciseName: 'Bench', logData: { completed: true, actualWeight: 185 } });
-    const live = JSON.stringify([{
-      type: 'markComplete', key: 'k', createdAt: 5, token: 't',
-      payload: { ...at, missingSetLogs: [fill(0), fill(1)], completionType: 'full', loggedSets: 0, plannedSets: 2 },
-    }]);
-    /** Room for `spare` characters more than the live version's queue takes. */
-    function tightStorage(spare) {
-      storage.setItem(LEGACY_KEY, live);
-      const write = storage.setItem;
-      const used = () => [...storage.map.values()].reduce((sum, v) => sum + v.length, 0);
-      storage.setItem = (key, value) => {
-        const before = storage.map.get(key)?.length ?? 0;
-        if (used() - before + String(value).length > live.length + spare) throw new Error('QuotaExceededError');
-        write(key, value);
-      };
-    }
+    const entry = (key, type, payload, token = 't') => ({ type, key, createdAt: 5, token, payload: { ...at, ...payload } });
+    const finishEntry = entry('day', 'markComplete', { missingSetLogs: [fill(0), fill(1)], completionType: 'full', loggedSets: 0, plannedSets: 2 });
+    const setEntry = entry('set', 'logSet', { exerciseIndex: 0, setIndex: 2, entry: { completed: true } });
+    const save = (...entries) => storage.setItem(LEGACY_KEY, JSON.stringify(entries));
+    const saved = () => JSON.parse(storage.getItem(LEGACY_KEY) ?? '[]');
 
-    it.each([0, 100, 300, 500, 700])('never leaves less after a reload than the live version had (%s spare)', (spare) => {
-      tightStorage(spare);
-      const queue = queueFor();
-      expect(queue.pending().map((op) => op.kind)).toEqual(['set', 'set', 'finish']);
+    it('leaves it where it is until a write is answered', () => {
+      save(finishEntry, setEntry);
+      const before = storage.getItem(LEGACY_KEY);
 
-      expect(queueFor('reloaded').pending().map((op) => op.kind)).toEqual(['set', 'set', 'finish']);
+      expect(told(queueFor()).map(([kind]) => kind)).toEqual(['set', 'set', 'finish', 'set']);
+
+      expect(storage.getItem(LEGACY_KEY)).toBe(before);
+      expect(storedCount()).toBe(0);
     });
 
-    it('lets the old queue go once all of it has been sent', () => {
-      tightStorage(0);
+    it('takes off exactly what was answered, leaving what the other tab added since', () => {
+      save(finishEntry);
       const queue = queueFor();
-      queue.pending().forEach((op) => queue.confirm(op));
+      const [first] = queue.pending();
+      save(finishEntry, setEntry);
 
-      expect(queue.pending()).toEqual([]);
+      queue.confirm(first);
+
+      expect(saved()).toEqual([
+        { ...finishEntry, payload: { ...finishEntry.payload, missingSetLogs: [fill(1)] } },
+        setEntry,
+      ]);
+      queue.pending().filter((op) => op.kind === 'set').forEach((op) => queue.confirm(op));
+      queue.confirm(queue.pending()[0]);
       expect(storage.map.has(LEGACY_KEY)).toBe(false);
+    });
+
+    it('takes the entry off before recording the answer, so a kill leaves nothing answered behind', () => {
+      save(setEntry);
+      const queue = queueFor();
+      const { setItem } = storage;
+      storage.setItem = (key, value) => {
+        if (key.startsWith('swoltracker-done:')) throw new Error('killed');
+        setItem(key, value);
+      };
+
+      queue.confirm(queue.pending()[0]);
+
+      expect(storage.map.has(LEGACY_KEY)).toBe(false);
+    });
+
+    it('keeps the sets a dropped finish had filled, as that version keeps a set', () => {
+      save(finishEntry);
+      const queue = queueFor();
+
+      queue.remove(queue.pending().at(-1));
+
+      expect(saved().map((e) => [e.type, e.key, e.payload.setIndex, e.token])).toEqual([
+        ['logSet', 'logSet:u1:g1:2:Monday:0:0', 0, 't'],
+        ['logSet', 'logSet:u1:g1:2:Monday:0:1', 1, 't'],
+      ]);
+      expect(queueFor('b').pending().map((op) => op.kind)).toEqual(['set', 'set']);
+    });
+
+    it('drops a finish with its filled sets when a full phone has no room to keep them', () => {
+      save(finishEntry);
+      storage.mode = 'full';
+      const queue = queueFor();
+
+      queue.remove(queue.pending().at(-1));
+
       expect(queueFor('reloaded').pending()).toEqual([]);
     });
+
+    describe('when both versions write the same thing', () => {
+      const press = (setIndex, completed = true) => ({ ...at, kind: 'set', exerciseIndex: 0, setIndex, exerciseName: 'Bench', entry: { completed, actualWeight: 225 }, was: false });
+      const setKey = (setIndex) => `logSet:u1:g1:2:Monday:0:${setIndex}`;
+      const oldSet = (setIndex, token = 't') => entry(setKey(setIndex), 'logSet', { exerciseIndex: 0, setIndex, entry: { completed: true, actualWeight: 200 } }, token);
+
+      it('never rewrites that queue on a press, and sends the older entry first', () => {
+        save(oldSet(0));
+        const before = storage.getItem(LEGACY_KEY);
+        const queue = queueFor();
+
+        queue.append([press(0)]);
+
+        expect(storage.getItem(LEGACY_KEY)).toBe(before);
+        expect(queue.pending().map((op) => op.entry.actualWeight)).toEqual([200, 225]);
+      });
+
+      it('drops the press waiting here when that version writes the same set afterwards', () => {
+        const queue = queueFor();
+        queue.append([press(0), press(1)]);
+
+        save(oldSet(0, 'newer'));
+
+        expect(queue.pending().map((op) => [op.entry.actualWeight, op.setIndex])).toEqual([[200, 0], [225, 1]]);
+        expect(storedCount()).toBe(1);
+      });
+
+      it('drops a finish or a reopen that version has since answered with its own', () => {
+        const queue = queueFor();
+        queue.append([finish()]);
+
+        save(entry('complete:u1:g1:2:Monday', 'unmarkComplete', {}, 'newer'));
+
+        expect(queue.pending().map((op) => op.kind)).toEqual(['reopen']);
+      });
+
+      it('does so for a press that replaced an entry it had seen, and for one only in memory', () => {
+        save(oldSet(0));
+        storage.mode = 'full';
+        const queue = queueFor();
+        queue.append([press(0)]);
+
+        storage.mode = 'ok';
+        save(oldSet(0, 'newer'));
+
+        expect(queue.pending().map((op) => [op.entry.actualWeight, Boolean(op.live)])).toEqual([[200, true]]);
+      });
+    });
+
+    it('takes off an entry that was answered just before the page was killed', () => {
+      save(setEntry);
+      const queue = queueFor();
+      storage.removeItem = () => { throw new Error('killed'); };
+      queue.confirm(queue.pending()[0]);
+      storage.removeItem = (key) => storage.map.delete(key);
+
+      expect(queueFor('reopened').pending()).toEqual([]);
+
+      expect(storage.map.has(LEGACY_KEY)).toBe(false);
+    });
+
+    it('takes an entry that tab has sent or replaced as dealt with', () => {
+      save(finishEntry);
+      const queue = queueFor();
+      const [first] = queue.pending();
+
+      save(entry('day', 'unmarkComplete', {}, 'newer'));
+
+      expect(queue.has(first)).toBe(false);
+      expect(queue.pending().map((op) => op.kind)).toEqual(['reopen']);
+      queue.remove(first);
+      expect(saved()).toHaveLength(1);
+    });
+
+    it('rewrites a queued finish\'s count in place', () => {
+      save(entry('day', 'markComplete', { missingSetLogs: [], completionType: 'partial', loggedSets: 2, plannedSets: 3 }));
+      const queue = queueFor();
+
+      queue.update({ ...queue.pending()[0], loggedSets: 1 });
+
+      expect(saved()[0]).toMatchObject({ token: 't', payload: { loggedSets: 1, completionType: 'partial' } });
+    });
+
+    it('works on a full phone, since taking off only makes it smaller', () => {
+      save(finishEntry, setEntry);
+      storage.mode = 'full';
+      const queue = queueFor();
+
+      queue.pending().forEach((op) => queue.confirm(op));
+
+      expect(saved()).toEqual([]);
+      expect(queueFor('reloaded').pending()).toEqual([]);
+    });
+  });
+
+  it('does not send again what was answered just before the page was killed', () => {
+    const queue = queueFor();
+    queue.append([set(0)]);
+    storage.removeItem = () => { throw new Error('killed'); };
+
+    queue.confirm(queue.pending()[0]);
+
+    expect(queueFor('reopened').pending()).toEqual([]);
+  });
+
+  it('brings back a write it has sent only if storage was wiped, not if another tab settled it', () => {
+    const queue = queueFor();
+    queue.append([set(0)]);
+    queue.hold(queue.pending());
+    const other = queueFor('b');
+    other.remove(other.pending()[0]);
+
+    expect(queue.pending()).toEqual([]);
+
+    queue.append([set(1)]);
+    queue.hold(queue.pending());
+    storage.clear();
+
+    expect(queue.pending()).toHaveLength(1);
   });
 
   it('keeps the live version\'s queue in its own order and a new press after it, whatever its times say', () => {

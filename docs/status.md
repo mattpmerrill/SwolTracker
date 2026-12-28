@@ -6,15 +6,22 @@ Where the project stands and how to pick it up. Update this at the end of each w
 and the screen is derived from it ([ADR-011](decisions/ADR-011-write-lanes.md)).
 - Second review round (same branch): order and "newer than loaded" no longer use the device clock; a
   press no longer discards a week that is loading; a day held by another tab is shown as not sent.
-- Checked by seeded random walks against a model server (clock changes, hung tabs, failed reads),
-  and in Chromium and WebKit with a fake Supabase. Not run against the real database or on a phone.
+- Third review round: the old version's queue is read in place (never converted), each week read has
+  its own checkpoint, a cleared store no longer loses an answer, and a day with every set ticked can
+  be finished without its week having loaded.
+- Checked by seeded random walks against a model server (clock changes, hung tabs, failed reads, a
+  second device, a tab of the old version, cleared storage, killed pages), and in Chromium and WebKit
+  with a fake Supabase. Not run against the real database or on a phone.
+- **During a rollout:** a tab opened before the deploy cannot see writes waiting in the new version.
+  A newer value saved there directly is later overwritten by the older waiting one; the old version
+  alone would keep it. Reload old tabs after deploying.
 - **Deploys:** do not roll back to the previous version and then forward again. The old version
   cannot see waiting writes, and rolling forward sends them over anything logged since.
 - Known gaps: a request given up on can still land late; a write applied whose reply was lost and
   whose retry is refused disappears from the screen until reload; with storage blocked two tabs do
   not see each other's waiting writes; a hung tab holds its day until it wakes or is closed; after a
-  failed read of set logs the day still looks empty (finishing is held back until the read works,
-  but a single tap still writes over what is saved).
+  failed read of set logs the day still looks empty (only an all-ticked finish is allowed then, and a
+  single tap still writes over what is saved).
 
 **Missing exercise figures (2026-12-27, merged as PR #37).** 537 movements now. Ten of our own were
 added and the burpee reworked (`scripts/motion/movements/`, ADR-010), and more names are matched. Mobility,

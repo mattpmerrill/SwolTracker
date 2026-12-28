@@ -597,18 +597,25 @@ skip, undo skip) goes through that day's **write lane**, online or not
 - **Order.** A press appends to the lane and the lane sends from its head, so presses reach the
   server in order. Consecutive writes to different sets are sent together. Lanes are independent.
 - **Screen.** `useWorkoutLogger` holds the server rows it was given and returns them with what was
-  confirmed after `bundle.loadMark` (a `checkpoint`) and what is waiting on top. Nothing is rolled
-  back by hand, and nothing is ordered or compared by the device clock.
+  confirmed since they were read and what is waiting on top. Every read has its own `checkpoint`:
+  `bundle.loadMark` for the first load, and one per later week read, which counts for the weeks that
+  read brought. Nothing is rolled back by hand, and nothing is ordered or compared by the device
+  clock.
 - **Outcome.** The logs repository throws a `RepositoryWriteError`. `sendFailure` answers `later`
   (offline, no reply within 20 s, HTTP 408, 429 or 5xx: keep and retry), `auth` (keep, ask for a new
   sign-in; the repository has already refreshed once) or `refused` (drop, say so, log it).
 - **Finish.** The filled sets are operations ahead of the finish. If the server refuses a set the
-  finish counted, a full finish is not sent and a part finish is sent with the true count. A week
-  whose sets have not loaded, or could not be read, cannot be finished, full or part; the read
-  carries on or starts again, and the message says which.
+  finish counted, a full finish is not sent and a part finish is sent with the true count. In a week
+  whose sets have not loaded, or could not be read, a day can be finished only if every planned set
+  is ticked here, so nothing is filled or guessed; otherwise the message says so, and the read
+  carries on or starts again.
 - **Two tabs.** One sends a lane at a time; the other's presses are stored and picked up. A `storage`
   event makes each tab redraw. A lane held for more than five seconds is shown as not sent, and is
   sent here when the holder lets go. A lock is never stolen from a hung tab.
+- **A tab of the previous version.** Its queue (`swoltracker-offline-queue`) is read where it is,
+  never copied: an entry comes off only when it has been answered, one at a time, and one that has
+  gone was dealt with by that tab. A newer entry of that tab beats an older press waiting here. It
+  cannot see what waits here (see ADR-011).
 - **Storage refused.** The operation, and everything pressed after it that day, is kept in memory,
   retried while the page is open and reported as not saved.
 - **Flushing.** On mount, on the `online` event, when the tab becomes visible, and on a timer (5, 15,

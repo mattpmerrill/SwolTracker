@@ -3,21 +3,18 @@
  * of them after that read failed. A read in progress is never thrown away, a failed one is tried
  * again, and whoever asks while the week is missing is told what is really happening. No React.
  */
-import { exerciseLogFromRows } from './bootstrapLogs';
-
 const READ_DEADLINE_MS = 20000;
 const RETRY_DELAYS_MS = [2000, 5000, 15000, 30000];
 
-/** An older read goes under what is there: what is already held is at least as new. */
-export const mergeWeeks = (current, rows) => ({ ...exerciseLogFromRows(rows), ...current });
-
 /**
  * `loadedFrom`: weeks from this one on are held. `read(fromWeek, toWeek)` resolves rows, or null when
- * it could not look. `onLoaded(rows, fromWeek)` hands over what was read.
+ * it could not look. `mark()` is taken as a read begins. `onLoaded(rows, fromWeek, toWeek, mark)`
+ * hands over the weeks that read is the first to bring, with its mark, whichever read lands first.
  */
 export function createWeekLoader({
   loadedFrom = 1,
   read,
+  mark = () => undefined,
   onLoaded,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -40,7 +37,7 @@ export function createWeekLoader({
 
   function start() {
     cancelRetry();
-    const request = { week: wanted };
+    const request = { week: wanted, mark: mark() };
     reading.add(request);
     const to = from - 1;
     // No answer in time counts as failed, but an answer that comes later is still taken.
@@ -57,8 +54,9 @@ export function createWeekLoader({
         reading.delete(request);
         failures = 0;
         if (request.week >= from) return;
+        const newest = from - 1;
         from = request.week;
-        onLoaded(rows, from);
+        onLoaded(rows.filter((row) => row.week_number <= newest), from, newest, request.mark);
       });
   }
 
