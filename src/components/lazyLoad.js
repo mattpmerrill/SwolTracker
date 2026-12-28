@@ -35,7 +35,7 @@ export async function probeChunk(url, { fetcher = fetch, online = navigator.onLi
   try {
     const response = await fetcher(url, { cache: 'no-store', signal: abort.signal });
     if (response.status >= 500) return 'offline';
-    // The host answers a missing file with the app page and status 200.
+    // A missing file answers 404 (vercel.json). A host that answers the app page instead is caught by type.
     const script = (response.headers.get('content-type') || '').includes('javascript');
     return response.ok && script ? 'present' : 'gone';
   } catch {

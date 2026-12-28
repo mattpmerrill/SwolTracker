@@ -13,6 +13,69 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>SwolTracker</title>
+    <!-- A deploy caught halfway can answer this page and not its script or style sheet, and then nothing
+         of the app runs to say so. So this is inline, with its own styles. It reloads once, and only when
+         it can remember that it did; otherwise it says what happened. Once the page has loaded it stands
+         down: screens loaded later report their own failures (LazyBoundary). -->
+    <script>
+      (function () {
+        var KEY = 'swoltracker-boot-reload';
+        var failed = false;
+
+        function reloadOnce() {
+          if (navigator.onLine === false) return false;
+          try {
+            if (sessionStorage.getItem(KEY)) return false;
+            sessionStorage.setItem(KEY, '1');
+            if (sessionStorage.getItem(KEY) !== '1') return false;
+          } catch (e) {
+            return false;
+          }
+          // A moment later, so a deploy still rolling out has time to finish.
+          setTimeout(function () { location.reload(); }, 1000);
+          return true;
+        }
+
+        function tell() {
+          if (document.getElementById('boot-failed')) return;
+          var box = document.createElement('div');
+          box.id = 'boot-failed';
+          box.setAttribute('role', 'alert');
+          box.style.cssText = 'padding:64px 20px;text-align:center;font:16px/1.5 system-ui,sans-serif;background:#131416;color:#f1efea';
+          var text = document.createElement('p');
+          // The second sentence is for WebKit, which can remember a failed file until the app is closed.
+          text.textContent = 'SwolTracker did not load. Check your connection. If reloading does not help, close it and open it again.';
+          text.style.margin = '0 0 20px';
+          var button = document.createElement('button');
+          button.setAttribute('type', 'button');
+          button.textContent = 'Reload the app';
+          button.style.cssText = 'min-height:48px;padding:0 24px;border:0;border-radius:10px;font:600 16px system-ui,sans-serif;background:#ff5a1f;color:#1d0c04';
+          button.addEventListener('click', function () { location.reload(); });
+          box.appendChild(text);
+          box.appendChild(button);
+          document.body.insertBefore(box, document.body.firstChild);
+        }
+
+        function onError(event) {
+          var node = event.target || {};
+          var entry = node.tagName === 'SCRIPT' || (node.tagName === 'LINK' && /^(stylesheet|modulepreload)$/.test(node.rel));
+          if (!entry || String(node.src || node.href).indexOf(location.origin + '/assets/') !== 0) return;
+          var first = !failed;
+          failed = true;
+          if (!first || reloadOnce()) return;
+          if (document.body) tell();
+          else document.addEventListener('DOMContentLoaded', tell);
+        }
+
+        // Resource errors do not bubble, so they are caught on the way down.
+        window.addEventListener('error', onError, true);
+        window.addEventListener('load', function () {
+          window.removeEventListener('error', onError, true);
+          if (failed) return;
+          try { sessionStorage.removeItem(KEY); } catch (e) { /* nothing was remembered */ }
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

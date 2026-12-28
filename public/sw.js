@@ -24,7 +24,7 @@ self.addEventListener('activate', (event) => {
 const ASSETS = '/assets/';
 const matchOptions = (path) => (path.startsWith(ASSETS) ? { ignoreVary: true } : undefined);
 
-// A missing file answers index.html with status 200. That must never be kept under the file's name.
+// A host may answer a missing file with index.html and status 200. That must never be kept under its name.
 function keepable(response) {
   const type = response.headers.get('content-type') || '';
   return response.status === 200 && !type.includes('text/html');
