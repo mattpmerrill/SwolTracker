@@ -61,11 +61,13 @@ def double_rope(g):
         return np.pi + 4 * np.pi * t + FAST * np.sin(2 * np.pi * t)
     def pt(i, j):
         a, b = g.grip('L', i), g.grip('R', i); th = turn(i / n); s = np.sin(np.pi * j / N) ** .55; out = (b - a) / np.linalg.norm(b - a)
-        m = a + (b - a) * j / N + out * -.13 * np.sin(2 * np.pi * j / N); R = .5 * (a[1] + b[1]) - .012
+        m = a + (b - a) * j / N + out * -0.3 * np.sign(np.sin(2 * np.pi * j / N)) * abs(np.sin(2 * np.pi * j / N)) ** 0.4; R = .5 * (a[1] + b[1]) - .012
+        # the two sides leave the hands outwards, so the rope clears the forearms on its way round
         return m + V(0, -np.cos(th) * (R if np.cos(th) > 0 else R * 1.03), -np.sin(th) * R) * s
-    for j in range(N): g.move(0, .009, .009, 0x2B2F36, lambda i, j=j: pt(i, j), lambda i, j=j: pt(i, j + 1))
-    for k in 'LR': g.handle(k, .075, 0xC2553F, .014)
-jump(own('Double-Unders'), [(0, fly(0.19, fp=34, u=(.42, -1, .12), eb=66)), (.20, fly(0.13, fp=36, u=(.42, -1, .12), eb=66)), (.50, dict(drop=.030, lean=3, fp=7)), (.80, fly(0.13, fp=36, u=(.42, -1, .12), eb=66))],
+    # thicker and lighter than the library's skipping rope, which all but disappears on the app's dark tiles
+    for j in range(N): g.move(0, .017, .017, 0xE8ECF0, lambda i, j=j: pt(i, j), lambda i, j=j: pt(i, j + 1))
+    for k in 'LR': g.handle(k, .075, 0xC2553F, .018)
+jump(own('Double-Unders'), [(0, fly(0.19, fp=34, u=(.5, -1, .12), eb=66)), (.20, fly(0.13, fp=36, u=(.5, -1, .12), eb=66)), (.50, dict(drop=.030, lean=3, fp=7)), (.80, fly(0.13, fp=36, u=(.5, -1, .12), eb=66))],
      1.3, 'ca q.6 fa.5 co.4', dict(u=(.42, -1, .12), el=(.2, 0, -1), eb=66, tw=20, fw=.045), rig='grip', gear=double_rope, camera=(.75, .16, 1))
 
 # --- glute bridge held at the top
@@ -100,8 +102,9 @@ wider = [{**key, 'h': (key['h'][0] + .04, *key['h'][1:])} if key['h'][0] < 0 els
 ALL.append({**arnold, 'id': slug(own('Seated Dumbbell Arnold Press')), 'name': 'Seated Dumbbell Arnold Press', 'gear': PB,
             'spec': {**arnold['spec'], 'keys': wider, 'base': {**arnold['spec']['base'], **SITP}, 'modes': {**arnold['spec']['modes'], 'root': 'fix'}}})
 
-# --- the plain dumbbell Romanian deadlift (the source only has its variations)
-dumb(own('Dumbbell Romanian Deadlift'), HM, 66, .055)
+# --- the plain dumbbell Romanian deadlift (the source only has its variations). Soft knees, about 20 to 25 degrees at the
+# bottom, so it does not read as a deadlift from the floor; the arms angle back to keep the dumbbells by the legs
+dumb(own('Dumbbell Romanian Deadlift'), HM, 66, .022, top=dict(u=(.10, -1, .12)), low=dict(u=(.10, -1, -.26)))
 
 _of = mistakes.of
 mistakes.of = lambda e: [] if e['id'] in OURS else _of(e)

@@ -40,4 +40,10 @@ still's camera and frame are in `scripts/motion/overrides.mjs`.
 - burpee and jumping lunges: the feet move about 4 cm a step while jumping.
 - banded lateral walk: the band passes about 2 cm into a shin in a few frames.
 
-The double-under rope brushes a shin on the way under, as the library's own jump rope does.
+The double-under rope is thicker and lighter than the library's, so it shows on a dark tile. The check
+treats ropes thinner than 8 mm, and some dark colours, as soft: keep it outside both lists so a rope
+through an arm is reported.
+
+The burpee has the jump (about t 0.82 to 0.91) and the chest to the floor (t 0.39); its still is the
+jump. The library's barbell Romanian deadlift bends the knees about 40 degrees; our dumbbell one is kept
+at 20 to 25.

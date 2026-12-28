@@ -21,6 +21,8 @@ version of the repository once.
   exercises match nothing. A note such as "(each leg)" or "(per side)" is ignored only for a movement
   that is already done one side at a time; on a two-sided one it shows the one-leg version where the
   library has it with the same equipment, and nothing otherwise.
+- **No blank tiles.** A list thumbnail (`Exercise/ExerciseThumb`) without a figure, or whose still
+  fails to load, shows the app mark in a muted tone.
 - **One look.** `player/figure.js` holds materials, lights and framing for both the still pictures
   and the live viewer.
 

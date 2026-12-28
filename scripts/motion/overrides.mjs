@@ -3,6 +3,7 @@
 //   at      which frame to show, as a fraction of the clip
 //   low     show the frame where the body is lowest
 //   close   fit the picture to the shown pose instead of the whole movement
+//   fit     with close: poses (fractions of the clip) that stay in view too
 const turned = (az, ...ids) => Object.fromEntries(ids.map((id) => [id, { az }]));
 
 const BASE = {
@@ -159,8 +160,8 @@ const LOOKED_AT = {
   'banded-lateral-walk': { az: 22, at: 0.14 },
   'banded-tricep-pushdown': { az: 75, at: 0.25 },
   'barbell-push-press': { az: -35 },
-  burpee: { az: 55, at: 0.155, close: true },
-  'double-unders': { az: 15, at: 0.2 },
+  burpee: { az: 30, at: 0.85, close: true, fit: [0] },
+  'double-unders': { az: 0, el: 12, at: 0.21, close: true },
   'dumbbell-romanian-deadlift': { az: 65, at: 0.5 },
   'heel-elevated-goblet-squat': { az: 55 },
   'jumping-lunges': { az: 80, at: 0.5, close: true },

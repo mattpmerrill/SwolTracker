@@ -4,7 +4,8 @@ Where the project stands and how to pick it up. Update this at the end of each w
 
 **Missing exercise figures (2026-12-27, branch `fix/figures`).** 537 movements now. Ten of our own were
 added and the burpee reworked (`scripts/motion/movements/`, ADR-010), and more names are matched. Mobility,
-face, walk, stretch and combined lines stay without a figure on purpose. Not checked on a real phone.
+face, walk, stretch and combined lines stay without a figure on purpose, and their list tile shows a muted
+app mark instead of an empty square. Not checked on a real phone.
 
 **Colour, finish and Chad (2026-12-27).** From the first use of the live redesign (ADR-009, amended).
 - Finished sets, days, weeks and rising lifts are green, with the same marks in the day strip and the

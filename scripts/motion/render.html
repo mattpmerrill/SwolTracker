@@ -46,8 +46,12 @@
       function keepShadowsUnder({ clip, bones }, at) {
         const skin = new Skin(clip, bones);
         skin.pose(Math.floor(at * (skin.frames - 1)));
+        let floor = Infinity;
+        for (let i = 1; i < skin.points.length; i += 3) floor = Math.min(floor, skin.points[i]);
+        // In a jump the feet are off the floor; their spots still belong under them.
+        const near = Math.max(0.15, floor + 0.05);
         const low = [];
-        for (let i = 0; i < skin.points.length; i += 3) if (skin.points[i + 1] < 0.15) low.push([skin.points[i], skin.points[i + 2]]);
+        for (let i = 0; i < skin.points.length; i += 3) if (skin.points[i + 1] < near) low.push([skin.points[i], skin.points[i + 2]]);
         clip.header.shadows = clip.header.shadows.filter(([x, z]) => low.some(([px, pz]) => Math.hypot(px - x, pz - z) < 0.2));
       }
 
@@ -59,8 +63,10 @@
         if (override.at != null) frame = Math.floor(override.at * (figure.skin.frames - 1));
         const chosen = view ?? chooseView(figure, parts.clip, muscles, frame);
         const final = [override.az ?? chosen[0], override.el ?? chosen[1]];
-        // A movement that travels is tiny when all of it has to fit: `close` frames the pictured pose only.
-        const framing = F.frameView(figure, final, override.close ? [frame] : [...F.sampleFrames(figure), frame]);
+        // A movement that travels is tiny when all of it has to fit: `close` frames the pictured pose only,
+        // with the poses at `fit` when something else has to stay in view (the floor under a jump).
+        const also = (override.fit ?? []).map((at) => Math.floor(at * (figure.skin.frames - 1)));
+        const framing = F.frameView(figure, final, override.close ? [frame, ...also] : [...F.sampleFrames(figure), frame]);
         figure.pose(frame);
         figure.repaint();
         scene.add(figure.group);
