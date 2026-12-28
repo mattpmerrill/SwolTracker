@@ -19,6 +19,7 @@ import { figureBody } from '../lib/exerciseMotion';
 import { REST_BAR_HEIGHT } from '../components/Workout/RestTimer';
 import { useExerciseAccordion } from '../components/Workout/useExerciseAccordion';
 import { useRevealNextSet } from '../components/Workout/useRevealNextSet';
+import StrayTapGuard from '../components/Workout/StrayTapGuard';
 import {
   SessionHeading,
   SessionFinish,
@@ -604,51 +605,53 @@ export default function WorkoutScreen({
 
       {session}
 
-      {wrapUp.card && isViewingCurrentWeek && (
-        <div className="mt-6">
-          <ProgramWrapUpCard
-            model={wrapUp.card}
-            onReview={(opener) => programReview.open(onWrapUpCycle, opener)}
-          />
-        </div>
-      )}
-
-      {showWeekEndReview && weekEndSummary && (
-        <div className="mt-6">
-          <WeekEndReviewCard
-            nextWeekRange={weekDateRange(programStartDate, nextProgramWeek)}
-            summary={weekEndSummary}
-            overloadCount={overloadCount}
-            hasAgentKey={hasAgentKey}
-            onReviewAndGenerate={(event) => onGenerateWorkout(nextProgramWeek, {
-              weekCount: 1,
-              notes: weekEndNotes,
-              opener: event?.currentTarget,
-            })}
-            onAskCoach={handleAskCoachForNextWeek}
-            onDismiss={() => setDismissedWeekEndReview(nextProgramWeek)}
-          />
-        </div>
-      )}
-
-      {checkin?.checkin && !checkin.checkin.open && (
-        <div className="mt-4">
-          {checkinCard}
-        </div>
-      )}
-      <div className="mt-8">
-        <ChadEntry onOpen={onOpenChad} />
-        {hasAgentKey && (
-          <CoachBoardEntry
-            hasUnread={coachHasUnread}
-            hasLatestNote={!!latestCoachNote}
-            onOpen={onOpenAgentChat}
-          />
+      <StrayTapGuard admitTap={accordion.admitFinishTap}>
+        {wrapUp.card && isViewingCurrentWeek && (
+          <div className="mt-6">
+            <ProgramWrapUpCard
+              model={wrapUp.card}
+              onReview={(opener) => programReview.open(onWrapUpCycle, opener)}
+            />
+          </div>
         )}
-        {latestCoachNote && (
-          <CoachNoteCard note={latestCoachNote} onOpenChat={onOpenAgentChat} />
+
+        {showWeekEndReview && weekEndSummary && (
+          <div className="mt-6">
+            <WeekEndReviewCard
+              nextWeekRange={weekDateRange(programStartDate, nextProgramWeek)}
+              summary={weekEndSummary}
+              overloadCount={overloadCount}
+              hasAgentKey={hasAgentKey}
+              onReviewAndGenerate={(event) => onGenerateWorkout(nextProgramWeek, {
+                weekCount: 1,
+                notes: weekEndNotes,
+                opener: event?.currentTarget,
+              })}
+              onAskCoach={handleAskCoachForNextWeek}
+              onDismiss={() => setDismissedWeekEndReview(nextProgramWeek)}
+            />
+          </div>
         )}
-      </div>
+
+        {checkin?.checkin && !checkin.checkin.open && (
+          <div className="mt-4">
+            {checkinCard}
+          </div>
+        )}
+        <div className="mt-8">
+          <ChadEntry onOpen={onOpenChad} />
+          {hasAgentKey && (
+            <CoachBoardEntry
+              hasUnread={coachHasUnread}
+              hasLatestNote={!!latestCoachNote}
+              onOpen={onOpenAgentChat}
+            />
+          )}
+          {latestCoachNote && (
+            <CoachNoteCard note={latestCoachNote} onOpenChat={onOpenAgentChat} />
+          )}
+        </div>
+      </StrayTapGuard>
 
       <ProgramReviewHost
         cycleId={programReview.cycleId}
