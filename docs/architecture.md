@@ -160,6 +160,11 @@ short offline message. It keeps that one page for every route, never saves a pag
 script, and on activation removes the per-route copies older workers left
 (`src/components/Exercise/__tests__/serviceWorker.test.js`).
 
+A part loaded on first use has a new name in every build. When the worker saves a new app page (on
+install, or on a visit after a deploy that left `sw.js` unchanged) it also saves the new file of each
+part this device had saved, matched by name without the hash, and what that file imports. It is best
+effort and fetches no part the device never used.
+
 ## Request flow: external AI agent over MCP
 
 ```

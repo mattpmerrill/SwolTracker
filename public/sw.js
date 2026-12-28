@@ -117,6 +117,57 @@ async function dropRouteCopies() {
   }
 }
 
+// A built file's name without its 8-character hash, so a part can be told across builds.
+function partName(path) {
+  const match = /^\/assets\/([^/]+)-[\w-]{8}(\.(?:js|css))$/.exec(path);
+  return match ? match[1] + match[2] : null;
+}
+
+// The names of the built files saved on this device, by this worker or an older one.
+async function savedPartNames() {
+  const names = new Set();
+  for (const key of (await caches.keys()).filter((name) => name.startsWith('swol-shell-'))) {
+    for (const request of await (await caches.open(key)).keys()) {
+      names.add(partName(new URL(request.url).pathname));
+    }
+  }
+  names.delete(null);
+  return names;
+}
+
+// The built files a script names: `needed` ones it imports outright, and every one it mentions,
+// the parts it loads on first use among them.
+function partsNamedIn(code) {
+  const paths = (pattern) => [...code.matchAll(pattern)].map((match) => ASSETS + match[1]);
+  return {
+    needed: paths(/(?:\bfrom|\bimport)\s*["'`]\.\/([^"'`/]+\.js)["'`]/g),
+    mentioned: paths(/["'`](?:\.\/|\/?assets\/)([^"'`/]+\.(?:js|css))["'`]/g),
+  };
+}
+
+// Parts loaded on first use have new names in every build. For each one this device had saved, save
+// this build's too, with what it imports, so it still opens offline after an update. Nothing the
+// device never used is fetched, and nothing here can fail the caller.
+async function refreshParts(cache, startFilesOfPage) {
+  try {
+    const had = await savedPartNames();
+    // The app's own files are saved already. A part that happened to share a name is left alone.
+    for (const path of startFilesOfPage) had.delete(partName(path));
+    const seen = new Set(startFilesOfPage);
+    const visit = async (path) => {
+      await saveFile(cache, path);
+      if (!path.endsWith('.js')) return;
+      const { needed, mentioned } = partsNamedIn(await (await cache.match(path, matchOptions(path))).text());
+      const next = [...needed, ...mentioned.filter((file) => had.has(partName(file)))]
+        .filter((file) => !seen.has(file) && seen.add(file));
+      await Promise.allSettled(next.map(visit));
+    };
+    await Promise.allSettled(startFilesOfPage.map(visit));
+  } catch {
+    // The part is fetched when it is next opened, as before.
+  }
+}
+
 // Saves the current app page and the files it needs to start, so an offline start works straight
 // after an update. If the page or a built file cannot be fetched the install fails, and the old
 // worker and its cache stay in charge.
@@ -128,8 +179,9 @@ async function precacheShell() {
   await Promise.all(namedIn(html).map((path) =>
     // Icons and the manifest are welcome but the app starts without them.
     path.startsWith(ASSETS) ? saveFile(cache, path) : saveFile(cache, path).catch(() => {})));
-  // Last, so a page is never saved ahead of its files.
+  // After its files, so a page is never saved ahead of them.
   await cache.put(APP_PAGE, page);
+  await refreshParts(cache, startFiles(html));
 }
 
 // The same rule for a page the lifter visits. It is kept only when every built file it names is, so a
@@ -140,7 +192,9 @@ async function savePage(request, page) {
   const files = startFiles(await page.clone().text());
   if (!files) return undefined;
   await Promise.all(files.map((path) => saveFile(cache, path)));
-  return cache.put(APP_PAGE, page);
+  await cache.put(APP_PAGE, page);
+  // Most deploys leave this file as it was, so no new worker installs: a visit brings the new build.
+  return refreshParts(cache, files);
 }
 
 // The old worker also held the screens this device had opened. Keep those built files.
