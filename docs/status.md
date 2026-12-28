@@ -25,6 +25,13 @@ lift was swapped) could be read by a group member through the API or their own a
 the column away from the browser, and the MCP tools return it only to someone who may write the program.
 Exercise notes and coach notes inside a workout are still shown to the group, because they are part of it.
 
+**Sets waiting on the phone are shown after a reload (2026-12-28).** A set logged offline looked open once the
+app was opened again, and "fill the rest" then saved the planned weight over it. Queued writes are now laid
+over the loaded data (`lib/queuedView.js`), and taken off again if the server refuses them.
+- Still open: writes from two tabs, two devices or a very late request are not ordered. A client-only rebuild
+  of the queue was tried and parked (PR #36, branch `fix/small-fixes`): it needs a version on each row.
+- A logged row prints the weight typed on this phone, not the saved one.
+
 **Redesign and 3D exercise figures (2026-12-26, merged as PR #33).** Design system: ADR-009.
 Exercise library: ADR-010.
 - **The look.** Iron, chalk and one accent (ember), Archivo, rows instead of cards, a left rail on
