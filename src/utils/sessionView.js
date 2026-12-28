@@ -179,6 +179,26 @@ export function isStrayFinishTap(last, tap) {
   return since >= 0 && since < LOG_TAP_HOLD_MS && isSameSpot(last, tap);
 }
 
+/** How long the two halves of a double tap can be apart. */
+const DOUBLE_TAP_MS = 500;
+
+/**
+ * Whether this event shows the lifter did something else after the tap at `last`: scrolled (a wheel,
+ * or a touch the browser took over, which cancels the pointer), or put the finger or mouse somewhere
+ * else. The page scrolling itself is none of these.
+ */
+export function movedOnFrom(last, { type, clientX, clientY }) {
+  return type === 'wheel' || type === 'pointercancel' || !isSameSpot(last, { x: clientX, y: clientY });
+}
+
+/**
+ * The same for the entries below the session, which write no training data: only a real double tap is
+ * dropped, so the second press must be quick, in the same spot and with nothing done in between.
+ */
+export function isStrayEntryTap(last, tap, movedOn) {
+  return !movedOn && isStrayFinishTap(last, tap) && tap.at - last.at < DOUBLE_TAP_MS;
+}
+
 /**
  * What closing a weight or reps editor saves: undefined to write nothing (empty, invalid, or the value
  * already on the row), null to go back to the prescription, else the number. `draft` is null until the
