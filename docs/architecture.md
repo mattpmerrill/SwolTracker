@@ -147,6 +147,11 @@ loading and failure states, so call sites add no `Suspense`. Lazy imports get no
 `<link rel="modulepreload">`: WebKit keeps a failed one failed until the tab is closed. The service
 worker saves a visited page only once the built files it names are cached.
 
+A missing file under `/assets/`, `/motion/`, `/icons/` or `/licenses/` is not rewritten to the app page
+(`vercel.json`), so it answers 404. If the entry script or style sheet does not load, the inline
+script in `index.html` reloads once (remembered in `sessionStorage`; without it, or offline, it does
+not reload) and otherwise shows a short message with a reload button. `src/test/deploy.test.js` pins both.
+
 ## Request flow: external AI agent over MCP
 
 ```
