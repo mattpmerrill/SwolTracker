@@ -43,23 +43,3 @@ export function takeBackSet(exerciseLog, laid, refused) {
   else delete next[set.key];
   return next;
 }
-
-/**
- * The set logs a finish sends: the ones it fills in, and the day's sets that still wait, with their
- * real weight. A finish is then never saved without a set it counted.
- */
-export function setLogsForFinish(filled, queue, { userId, gymId, week, day }) {
-  const waiting = waitingSets(queue, { userId, gymId })
-    .filter(({ write }) => write.payload.week === week && write.payload.day === day);
-  const keys = new Set(waiting.map(({ key }) => key));
-  return [
-    ...filled.filter(({ key }) => !keys.has(key)),
-    ...waiting.map(({ write: { payload }, key, entry }) => ({
-      key,
-      exerciseIndex: payload.exerciseIndex,
-      setIndex: payload.setIndex,
-      exerciseName: payload.exerciseName,
-      logData: entry,
-    })),
-  ];
-}

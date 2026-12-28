@@ -112,16 +112,21 @@ describe('sets waiting on the phone when the app opens', () => {
     expect(sent()).toEqual([[1, 185], [2, 185]]);
   });
 
-  it('are sent again by a finish pressed while they wait', async () => {
-    db.logSet.mockRejectedValueOnce(new RepositoryWriteError('logSet', { kind: 'network', message: 'Load failed' }));
-    db.logSet.mockRejectedValueOnce(refused());
+  it('do not send a set twice, so a correction made during the sync stays last', async () => {
+    const replies = [];
+    db.logSet.mockImplementation(() => new Promise((answer) => { replies.push(() => answer({ id: 1 })); }));
+    const reply = async () => { replies.shift()(); await tick(); };
     queueSet(0, 215);
     open();
+    const press = (data) => view.result.current.logSet(0, 0, { actualReps: 5, ...data });
+    view.result.current.toggleWorkoutComplete(2, 'Monday', true);
+    await reply();
+    press({ completed: false });
     await tick();
-    await view.result.current.toggleWorkoutComplete(2, 'Monday', true);
-    await tick();
-    expect(sent().slice(2)).toEqual([[1, 185], [2, 185], [0, 215]]);
-    expect(db.markWorkoutComplete).toHaveBeenCalledTimes(1);
+    press({ actualWeight: 225, completed: true });
+    while (replies.length) await reply();
+    expect(sent().filter(([set]) => set === 0).at(-1)).toEqual([0, 225]);
+    expect(weight(0)).toBe(225);
   });
 
   it('of another account are not shown', () => {

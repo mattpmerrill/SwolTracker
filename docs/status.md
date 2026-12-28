@@ -27,8 +27,10 @@ Exercise notes and coach notes inside a workout are still shown to the group, be
 
 **Sets waiting on the phone are shown after a reload (2026-12-28).** A set logged offline looked open once the
 app was opened again, and "fill the rest" then saved the planned weight over it. Waiting sets are now
-shown over the loaded data (`lib/queuedView.js`), and a finish sends them again with their real weight.
+shown over the loaded data (`lib/queuedView.js`).
 - A waiting un-log, finish or skip is still not shown after a reload.
+- If the server refuses a waiting set after a finish counted it, the day is finished without that set. The set
+  opens again on the screen and a message says it could not sync.
 - Still open: writes from two tabs, two devices or a very late request are not ordered. A client-only rebuild
   of the queue was tried and parked (PR #36, branch `fix/small-fixes`): it needs a version on each row.
 - A logged row prints the weight typed on this phone, not the saved one.
