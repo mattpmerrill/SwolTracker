@@ -1,248 +1,217 @@
 /**
- * Offline write queue for gym-wifi reality.
+ * The stored write lanes. Each operation is its own localStorage entry, so adding one and removing
+ * one never rewrite the rest: two tabs cannot lose each other's writes. An operation the browser
+ * will not store is kept in memory, and so is everything pressed after it for that day, so what is
+ * left after a reload is always the start of the lane and never a finish without its sets.
  *
- * Last write per idempotency key wins (toggle a set twice → one queued op).
- * Network failures stay queued. Hard DB errors are dropped so they cannot
- * block later sets. Failure kinds come from writeErrors.js (the repository throws them).
- *
- * Ordering rule: while a write for a key is queued, newer writes for that key go into the queue
- * too (see hasPendingWrite), otherwise a direct write that succeeds would be overwritten later
- * by the older queued one when it replays.
+ * `done` keeps what the server recently confirmed, for a screen whose server data was read before
+ * the confirmation arrived (this tab after a reload, or another tab).
  */
-import { getItem, setItem } from '../utils/storage';
-import { WRITE_ERROR_KIND, classifyWriteError, isNetworkError } from './writeErrors';
+import { z } from 'zod';
+import { OP, fromLegacyQueue, laneOf } from './dayLanes';
 
-const QUEUE_STORAGE_KEY = 'swoltracker-offline-queue';
+export const OUTBOX_PREFIX = 'swoltracker-outbox:';
+export const DONE_PREFIX = 'swoltracker-done:';
+const BATCH_KEY = 'swoltracker-outbox-batch';
+/** Where the live version keeps its queue, as one array. */
+export const LEGACY_KEY = 'swoltracker-offline-queue';
 
-export const WRITE_TYPES = {
-  LOG_SET: 'logSet',
-  MARK_COMPLETE: 'markComplete',
-  UNMARK_COMPLETE: 'unmarkComplete',
-  LOG_MISSED: 'logMissed',
-  CLEAR_MISSED: 'clearMissed',
+const DONE_MAX = 500;
+const DONE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+const target = {
+  v: z.literal(2),
+  id: z.string(),
+  order: z.number(),
+  userId: z.string(),
+  gymId: z.string(),
+  week: z.union([z.number(), z.string()]),
+  day: z.string(),
 };
+const index = z.union([z.number(), z.string()]);
+const opSchema = z.discriminatedUnion('kind', [
+  z.looseObject({ ...target, kind: z.literal(OP.SET), exerciseIndex: index, setIndex: index, entry: z.looseObject({}) }),
+  z.looseObject({ ...target, kind: z.literal(OP.FINISH), slots: z.record(z.string(), z.boolean()) }),
+  z.looseObject({ ...target, kind: z.enum([OP.REOPEN, OP.SKIP, OP.UNSKIP]) }),
+]);
+const isOp = (value) => opSchema.safeParse(value).success;
 
-export function writeKey(type, payload) {
-  const { userId, gymId, week, day } = payload;
-  if (type === WRITE_TYPES.LOG_SET) {
-    return `logSet:${userId}:${gymId}:${week}:${day}:${payload.exerciseIndex}:${payload.setIndex}`;
-  }
-  if (type === WRITE_TYPES.MARK_COMPLETE || type === WRITE_TYPES.UNMARK_COMPLETE) {
-    return `complete:${userId}:${gymId}:${week}:${day}`;
-  }
-  if (type === WRITE_TYPES.LOG_MISSED || type === WRITE_TYPES.CLEAR_MISSED) {
-    return `missed:${userId}:${gymId}:${week}:${day}`;
-  }
-  return `${type}:${userId}:${gymId}:${week}:${day}`;
-}
+const byOrder = (a, b) => a.order - b.order || (a.id < b.id ? -1 : 1);
 
-/** The set and skip writes a completion carries, each as a write of its own. */
-function carriedWrites({ type, payload, token, createdAt }) {
-  if (type !== WRITE_TYPES.MARK_COMPLETE) return [];
-  const { userId, gymId, week, day } = payload;
-  const at = { userId, gymId, week, day };
-  const sets = (payload.missingSetLogs || []).map(({ exerciseIndex, setIndex, exerciseName, logData }) => ({
-    type: WRITE_TYPES.LOG_SET,
-    payload: { ...at, exerciseIndex, setIndex, exerciseName, entry: logData },
-  }));
-  const skip = payload.clearMissed ? [{ type: WRITE_TYPES.CLEAR_MISSED, payload: at }] : [];
-  return [...sets, ...skip].map((write) => {
-    const key = writeKey(write.type, write.payload);
-    // The token starts with the completion's, so releasing that one releases these too.
-    return { ...write, key, id: key, createdAt, ...(token && { token: `${token}/${key}` }) };
-  });
-}
+export function createOfflineQueue({ storage, now, tabId }) {
+  const memory = new Map();
+  // Stored, but the browser would not take a newer version.
+  const overrides = new Map();
+  const removed = new Set();
+  const done = new Map();
+  const parsed = new Map();
+  let lastOrder = 0;
+  let counter = 0;
+  let confirmations = 0;
 
-/**
- * A completion that is replaced before it was sent must leave its set writes behind: the screen
- * still shows those sets as done. They take its place in the queue, over anything older for the
- * same key; a newer queued write for a key wins.
- */
-function withCarried(older, completion, newer) {
-  const carried = carriedWrites(completion).filter((write) => !hasPendingWrite(newer, write.key));
-  return [...older.filter((item) => !hasPendingWrite(carried, item.key)), ...carried, ...newer];
-}
-
-export function mergeQueuedWrite(queue, write) {
-  const key = write.key || writeKey(write.type, write.payload);
-  const item = { ...write, key, id: write.id || key };
-  const at = queue.findIndex((existing) => existing.key === key);
-  if (at < 0) return [...queue, item];
-  return [...withCarried(queue.slice(0, at), queue[at], queue.slice(at + 1)), item];
-}
-
-/**
- * 'ack' = saved, 'queue' = keep on device and sync later, 'reauth' = the session is gone and the
- * write cannot succeed until the user signs in, 'fail' = a real error, roll back.
- */
-export function decideWriteOutcome({ online, result, error }) {
-  if (result) return 'ack';
-  if (online === false) return 'queue';
-  if (isNetworkError(error)) return 'queue';
-  if (error && classifyWriteError(error).kind === WRITE_ERROR_KIND.AUTH) return 'reauth';
-  return 'fail';
-}
-
-export function isBrowserOnline(nav = typeof navigator === 'undefined' ? { onLine: true } : navigator) {
-  return nav.onLine !== false;
-}
-
-export function loadQueue() {
-  const stored = getItem(QUEUE_STORAGE_KEY);
-  return Array.isArray(stored) ? stored : [];
-}
-
-export function saveQueue(queue) {
-  setItem(QUEUE_STORAGE_KEY, queue);
-  emitQueueChanged(Array.isArray(queue) ? queue.length : 0);
-  return queue;
-}
-
-/** True when a queued write already holds this key, so a newer write must queue behind it. */
-export function hasPendingWrite(queue, key) {
-  return queue.some((item) => item.key === key);
-}
-
-// `id`/`key` are shared by every write for one set, so they cannot tell the write a flush just
-// executed from a newer one that replaced it mid-flush. The token can. The tab suffix keeps two
-// tabs that enqueue in the same millisecond apart.
-const TAB_ID = Math.random().toString(36).slice(2, 8);
-let tokenCounter = 0;
-
-function nextWriteToken() {
-  tokenCounter += 1;
-  return `${Date.now().toString(36)}-${TAB_ID}-${tokenCounter}`;
-}
-
-export function enqueueWrite(write) {
-  const next = mergeQueuedWrite(loadQueue(), {
-    ...write,
-    createdAt: write.createdAt ?? Date.now(),
-    token: nextWriteToken(),
-  });
-  return saveQueue(next);
-}
-
-/** Queues a write that is about to be sent directly, and returns the token that takes it out again. */
-export function holdWrite(write) {
-  return enqueueWrite(write).at(-1).token;
-}
-
-export function releaseWrite(token) {
-  saveQueue(loadQueue().filter((item) => item.token !== token && !item.token?.startsWith(`${token}/`)));
-}
-
-/** A completion that did not get through after a later press: keeps only what it carries. */
-export function keepCarriedWrites(write) {
-  const completion = { ...write, createdAt: Date.now(), token: nextWriteToken() };
-  saveQueue(withCarried([], completion, loadQueue()));
-}
-
-// Entries written before tokens existed have none. Two of them for one key cannot coexist (merge
-// replaces by key), so key + createdAt is enough; a token on only one side means the stored entry
-// is a newer replacement.
-function isSameQueuedWrite(a, b) {
-  if (a.key !== b.key) return false;
-  if (a.token || b.token) return a.token === b.token;
-  return a.createdAt === b.createdAt;
-}
-
-/**
- * The queue to store after a flush. A flush works on a snapshot taken before its awaits, so it must
- * not write that snapshot's `remaining` back: anything enqueued meanwhile would vanish while the
- * UI still shows it as saved. Re-read the stored queue and drop only the entries this flush
- * finished (synced, or rejected for good) that are still the very same write.
- */
-export function reconcileQueueAfterFlush(storedQueue, { flushed = [], failed = [] }) {
-  const finished = [...flushed, ...failed];
-  return storedQueue.filter((stored) => !finished.some((done) => isSameQueuedWrite(stored, done)));
-}
-
-// Browser-online retries: quick at first for a blip, then a minute so a long outage does not
-// drain the battery. Offline and hidden tabs are covered by the online / visibility events.
-const FLUSH_RETRY_DELAYS_MS = [5000, 15000, 30000];
-const FLUSH_RETRY_MAX_MS = 60000;
-
-/** Delay before retry number `attempt` (0 = first retry after a flush that left writes queued). */
-export function nextFlushDelayMs(attempt) {
-  const index = Number.isFinite(attempt) && attempt > 0 ? Math.floor(attempt) : 0;
-  return FLUSH_RETRY_DELAYS_MS[index] ?? FLUSH_RETRY_MAX_MS;
-}
-
-export function queueLength() {
-  return loadQueue().length;
-}
-
-const QUEUE_EVENT = 'swol-offline-queue';
-
-function emitQueueChanged(count) {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(QUEUE_EVENT, { detail: { count } }));
-}
-
-const FLUSH_REQUEST_EVENT = 'swol-offline-flush-request';
-
-/** Asks the mounted sync hook to flush now, e.g. after a write queued behind an older one. */
-export function requestFlush() {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new Event(FLUSH_REQUEST_EVENT));
-}
-
-export function subscribeFlushRequests(listener) {
-  if (typeof window === 'undefined') return () => {};
-  window.addEventListener(FLUSH_REQUEST_EVENT, listener);
-  return () => window.removeEventListener(FLUSH_REQUEST_EVENT, listener);
-}
-
-export function subscribeQueue(listener) {
-  if (typeof window === 'undefined') return () => {};
-  const handler = (event) => listener(event.detail?.count ?? queueLength());
-  window.addEventListener(QUEUE_EVENT, handler);
-  return () => window.removeEventListener(QUEUE_EVENT, handler);
-}
-
-/**
- * `blockedBy` says why the flush stopped early: 'offline', 'network' (a request got no answer),
- * 'auth' (session gone; retrying on a timer would only call refreshSession again), or null.
- */
-export async function flushQueue(queue, { execute, isOnline }) {
-  const flushed = [];
-  const failed = [];
-  const remaining = [];
-  let blockedBy = null;
-
-  for (let i = 0; i < queue.length; i += 1) {
-    const item = queue[i];
-    if (!isOnline()) {
-      remaining.push(...queue.slice(i));
-      blockedBy = 'offline';
-      break;
-    }
-
+  const attempt = (work, fallback) => {
     try {
-      const result = await execute(item);
-      if (result) {
-        flushed.push(item);
-      } else if (!isOnline()) {
-        remaining.push(...queue.slice(i));
-        blockedBy = 'offline';
-        break;
-      } else {
-        failed.push(item);
+      return work(storage());
+    } catch {
+      return fallback;
+    }
+  };
+  const keys = (prefix) => attempt((store) => {
+    const found = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key?.startsWith(prefix)) found.push(key);
+    }
+    return found;
+  }, []);
+  const read = (key) => attempt((store) => {
+    const raw = store.getItem(key);
+    if (raw == null) return null;
+    if (parsed.get(key)?.raw !== raw) parsed.set(key, { raw, value: JSON.parse(raw) });
+    return parsed.get(key).value;
+  }, null);
+  const erase = (key) => attempt((store) => {
+    store.removeItem(key);
+    return true;
+  }, false);
+  const put = (key, value) => attempt((store) => {
+    store.setItem(key, JSON.stringify(value));
+    return true;
+  }, false);
+  const write = (key, value) => {
+    if (put(key, value)) return true;
+    // Full: the record of what already reached the server is the first thing to go.
+    keys(DONE_PREFIX).forEach(erase);
+    return put(key, value);
+  };
+
+  // The live version's queue is still the stored copy: there was no room for the new form of it.
+  let keptLegacy = false;
+  function importLegacy() {
+    if (keptLegacy) return;
+    const entries = read(LEGACY_KEY);
+    if (!entries) return;
+    // Removed first, which frees the space the new entries need.
+    erase(LEGACY_KEY);
+    const ops = fromLegacyQueue(entries).filter((op) => !done.has(op.id) && !read(DONE_PREFIX + op.id));
+    if (!ops.every((op) => write(OUTBOX_PREFIX + op.id, op))) {
+      // All or nothing, so a finish is never stored without its sets. The old form fitted, so it
+      // goes back and stays until all of it has been sent.
+      for (const op of ops) {
+        erase(OUTBOX_PREFIX + op.id);
+        memory.set(op.id, op);
       }
-    } catch (error) {
-      // An expired session is not the write's fault: keep it (and everything behind it, which would
-      // fail the same way) so it can sync after the user signs in, instead of dropping their sets.
-      const { kind } = classifyWriteError(error);
-      if (!isOnline() || kind === WRITE_ERROR_KIND.NETWORK || kind === WRITE_ERROR_KIND.AUTH) {
-        remaining.push(...queue.slice(i));
-        if (!isOnline()) blockedBy = 'offline';
-        else blockedBy = kind === WRITE_ERROR_KIND.AUTH ? 'auth' : 'network';
-        break;
+      keptLegacy = put(LEGACY_KEY, entries);
+    }
+    mark({ deferred: true });
+  }
+
+  /** Every operation still to be sent, oldest first. `stored` is false for those only in memory. */
+  function pending() {
+    importLegacy();
+    const found = [];
+    for (const key of keys(OUTBOX_PREFIX)) {
+      const op = read(key);
+      if (op && isOp(op) && !memory.has(op.id) && !removed.has(op.id)) found.push({ ...(overrides.get(op.id) ?? op), stored: true });
+    }
+    for (const op of memory.values()) found.push({ ...op, stored: false });
+    return found.sort(byOrder);
+  }
+
+  function append(ops) {
+    const waiting = pending();
+    if (waiting.length === 0) takeBatch();
+    let unsaved = waiting.some((op) => !op.stored && laneOf(op) === laneOf(ops[0]));
+    lastOrder = Math.max(lastOrder, waiting.at(-1)?.order ?? 0);
+    return ops.map((op) => {
+      // Never earlier than what is already waiting, even if the device clock stepped back.
+      lastOrder = Math.max(now(), Math.floor(lastOrder) + 1);
+      counter += 1;
+      const record = { ...op, v: 2, id: `${lastOrder.toString(36)}-${tabId}-${counter}`, order: lastOrder };
+      if (unsaved || !write(OUTBOX_PREFIX + record.id, record)) {
+        memory.set(record.id, record);
+        unsaved = true;
       }
-      failed.push(item);
+      return { ...record, stored: !unsaved };
+    });
+  }
+
+  /** Rewrites a waiting operation. Only the tab sending the lane calls this. */
+  function update({ stored, ...op }) {
+    if (!stored) {
+      memory.set(op.id, op);
+    } else if (write(OUTBOX_PREFIX + op.id, op)) {
+      overrides.delete(op.id);
+    } else if (op.kind === OP.FINISH) {
+      // A stored finish that claims too much must not outlive the page. Losing it leaves the day open.
+      memory.set(op.id, op);
+      erase(OUTBOX_PREFIX + op.id);
+    } else {
+      // The set itself is still safely stored, so it stays there.
+      overrides.set(op.id, op);
     }
   }
 
-  return { remaining, flushed, failed, blockedBy };
+  function remove(op) {
+    memory.delete(op.id);
+    overrides.delete(op.id);
+    if (!erase(OUTBOX_PREFIX + op.id)) removed.add(op.id);
+    parsed.delete(OUTBOX_PREFIX + op.id);
+    if (keptLegacy && ![...memory.keys()].some((id) => id.startsWith('legacy:'))) {
+      keptLegacy = !erase(LEGACY_KEY);
+    }
+  }
+
+  function prune() {
+    keys(DONE_PREFIX)
+      .map((key) => ({ key, at: read(key)?.at ?? 0 }))
+      .sort((a, b) => b.at - a.at)
+      .filter((entry, i) => i >= DONE_MAX || entry.at < now() - DONE_MAX_AGE_MS)
+      .forEach((entry) => { erase(entry.key); parsed.delete(entry.key); });
+  }
+
+  function confirm({ stored: _stored, ...op }) {
+    const entry = { op, at: now() };
+    done.set(op.id, entry);
+    // Recorded before it is removed, so no reader sees it in neither place. A full store takes the
+    // record once the operation has made room.
+    const recorded = write(DONE_PREFIX + op.id, entry);
+    remove(op);
+    if (!recorded) write(DONE_PREFIX + op.id, entry);
+    // On the first confirmation of a visit, then now and again.
+    if (confirmations % 50 === 0) prune();
+    confirmations += 1;
+  }
+
+  const isConfirmed = (id) => done.has(id) || Boolean(read(DONE_PREFIX + id));
+
+  /** What the server confirmed at or after `since`, in the order it did. */
+  function confirmed(since) {
+    for (const key of keys(DONE_PREFIX)) {
+      if (done.has(key.slice(DONE_PREFIX.length))) continue;
+      const entry = read(key);
+      if (entry?.op && isOp(entry.op)) done.set(entry.op.id, entry);
+    }
+    return [...done.values()]
+      .filter((entry) => entry.at >= since)
+      .sort((a, b) => a.at - b.at || byOrder(a.op, b.op))
+      .map((entry) => entry.op);
+  }
+
+  // One batch is from the first write until nothing is waiting: whether any of it had to wait, and
+  // whether any of it was refused.
+  let batch = {};
+  const readBatch = () => ({ ...batch, ...read(BATCH_KEY) });
+  function mark(flags) {
+    batch = { ...readBatch(), ...flags };
+    write(BATCH_KEY, batch);
+  }
+  function takeBatch() {
+    const flags = readBatch();
+    batch = {};
+    erase(BATCH_KEY);
+    return flags;
+  }
+
+  return { pending, append, update, remove, confirm, confirmed, isConfirmed, mark, takeBatch };
 }

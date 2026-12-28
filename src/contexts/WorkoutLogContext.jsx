@@ -22,6 +22,13 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
   const { currentWeek, currentDay, workoutProgram, gymId } = useProgram();
   const [logFromWeek, setLogFromWeek] = useState(1);
   const fetchInFlight = useRef(null);
+  // Asked before filling a week's sets. A week still missing (a failed read) is fetched again.
+  const [retries, setRetries] = useState(0);
+  const ensureWeekLoaded = useCallback((week) => {
+    if (week >= logFromWeek) return true;
+    setRetries((n) => n + 1);
+    return false;
+  }, [logFromWeek]);
 
   const {
     exerciseLog,
@@ -50,6 +57,8 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     workoutProgram,
     gymId,
     toast,
+    loadedAt: bundle?.loadedAt ?? null,
+    ensureWeekLoaded,
   });
 
   // Marking a day missed also tells Chad, who may offer to move the workout to a rest day. That ping
@@ -87,7 +96,8 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     (async () => {
       try {
         const rows = await db.getWorkoutLogsInWeekRange(gymId, fromWeek, toWeek);
-        if (cancelled) return;
+        // null: the read failed, so the week stays unread.
+        if (cancelled || rows === null) return;
         const partial = exerciseLogFromRows(rows);
         setExerciseLog((prev) => ({ ...partial, ...prev }));
         setLogFromWeek(fromWeek);
@@ -101,7 +111,7 @@ export function WorkoutLogProvider({ children, currentUser, bundle }) {
     return () => {
       cancelled = true;
     };
-  }, [gymId, currentWeek, logFromWeek, setExerciseLog]);
+  }, [gymId, currentWeek, logFromWeek, retries, setExerciseLog]);
 
   const value = useMemo(() => ({
     exerciseLog,

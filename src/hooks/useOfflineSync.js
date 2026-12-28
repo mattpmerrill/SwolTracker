@@ -1,44 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  flushQueue,
-  isBrowserOnline,
-  loadQueue,
-  nextFlushDelayMs,
-  queueLength,
-  reconcileQueueAfterFlush,
-  saveQueue,
-  subscribeFlushRequests,
-  subscribeQueue,
-} from '../lib/offlineQueue';
-import { executeQueuedWrite } from '../lib/offlineWrites';
-import { daysSettled, isAnyDaySaving } from '../lib/dayWrites';
+import { isBrowserOnline, nextFlushDelayMs } from '../lib/dayLanes';
+import { getWriteLanes } from '../lib/writeLanes';
 
 function isTabHidden() {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
 
 /**
- * Keeps the offline queue draining. Besides the mount / 'online' / tab-visible triggers it retries
- * on a backoff timer while the browser says it is online: a flaky connection queues writes without
- * ever firing an 'online' event. `blocked: 'auth'` means the session is gone; the timer stays off
- * then because every attempt would call refreshSession again.
+ * Keeps the write lanes draining. Besides the mount / 'online' / tab-visible triggers it retries on
+ * a backoff timer while the browser says it is online: a flaky connection leaves writes waiting
+ * without ever firing an 'online' event. `blocked: 'auth'` means the session is gone; the timer
+ * stays off then because every attempt would call refreshSession again.
+ *
+ * `userId` is whose writes may be sent. `pending` counts what is held up, not what is on its way.
  */
-export function useOfflineSync({ toast } = {}) {
-  const [pending, setPending] = useState(() => queueLength());
+export function useOfflineSync({ toast, userId, lanes = getWriteLanes() } = {}) {
+  const [status, setStatus] = useState(() => lanes.status(userId));
   const [online, setOnline] = useState(() => isBrowserOnline());
-  const [blocked, setBlocked] = useState(null);
   const toastRef = useRef(toast);
   const flushing = useRef(false);
-  const rerunRequested = useRef(false);
   const retryTimer = useRef(null);
   const retryAttempt = useRef(0);
-  const authBlocked = useRef(false);
   const mounted = useRef(true);
   const flushRef = useRef(null);
 
   useEffect(() => {
     toastRef.current = toast;
   }, [toast]);
+
+  const refresh = useCallback(() => {
+    const next = lanes.status(userId);
+    setStatus((prev) => (Object.keys(next).every((key) => prev[key] === next[key]) ? prev : next));
+    return next;
+  }, [lanes, userId]);
 
   const clearRetry = useCallback(() => {
     if (retryTimer.current !== null) {
@@ -50,86 +44,55 @@ export function useOfflineSync({ toast } = {}) {
   // At most one timer. Offline and hidden-tab cases are left to the 'online' and visibilitychange
   // listeners, which flush as soon as they fire.
   const scheduleRetry = useCallback(() => {
-    clearRetry();
-    if (!mounted.current) return;
-    if (queueLength() === 0) {
+    const { total, blocked } = lanes.status(userId);
+    if (total === 0) {
       retryAttempt.current = 0;
+      clearRetry();
       return;
     }
-    if (authBlocked.current || !isBrowserOnline() || isTabHidden()) return;
+    if (!mounted.current || blocked === 'auth') {
+      clearRetry();
+      return;
+    }
+    // An existing clock keeps its place in the backoff.
+    if (retryTimer.current !== null || !isBrowserOnline() || isTabHidden()) return;
     retryTimer.current = setTimeout(() => {
       retryTimer.current = null;
       flushRef.current?.();
     }, nextFlushDelayMs(retryAttempt.current));
     retryAttempt.current += 1;
-  }, [clearRetry]);
-
-  const flushOnce = useCallback(async () => {
-    // A write still being sent directly goes first; what is queued for that day was pressed after it.
-    if (isAnyDaySaving()) await daysSettled();
-    const { flushed, failed, blockedBy } = await flushQueue(loadQueue(), {
-      execute: executeQueuedWrite,
-      isOnline: isBrowserOnline,
-    });
-    // Reconcile against what is stored now, not the snapshot: writes enqueued while the requests
-    // above were in flight must survive.
-    let stored = loadQueue();
-    if (flushed.length > 0 || failed.length > 0) {
-      stored = saveQueue(reconcileQueueAfterFlush(stored, { flushed, failed }));
-    }
-    setPending(stored.length);
-
-    authBlocked.current = blockedBy === 'auth';
-    setBlocked(authBlocked.current ? 'auth' : null);
-    if (flushed.length > 0 || stored.length === 0) retryAttempt.current = 0;
-
-    if (flushed.length > 0 && stored.length === 0) {
-      toastRef.current?.success?.('Synced your gym sets.');
-    }
-    if (failed.length > 0) {
-      toastRef.current?.warning?.('Some sets could not sync. Check them when you have signal.');
-    }
-  }, []);
+  }, [lanes, userId, clearRetry]);
 
   const flush = useCallback(async () => {
-    if (flushing.current) {
-      // Many requests during one flush collapse into a single follow-up pass.
-      rerunRequested.current = true;
-      return;
-    }
     if (!isBrowserOnline()) {
-      setPending(queueLength());
+      refresh();
       return;
     }
     flushing.current = true;
     clearRetry();
     try {
-      do {
-        rerunRequested.current = false;
-        await flushOnce();
-      } while (rerunRequested.current && mounted.current);
+      await lanes.flush();
     } finally {
       flushing.current = false;
+      refresh();
       scheduleRetry();
     }
-  }, [clearRetry, flushOnce, scheduleRetry]);
+  }, [lanes, clearRetry, refresh, scheduleRetry]);
 
   useEffect(() => {
     flushRef.current = flush;
   }, [flush]);
 
-  useEffect(() => subscribeQueue((count) => {
-    setPending(count);
-    if (flushing.current) return;
-    // A write queued after a network failure starts the retry clock; an existing clock keeps
-    // its place in the backoff.
-    if (count === 0 || retryTimer.current === null) scheduleRetry();
-  }), [scheduleRetry]);
-
-  useEffect(() => subscribeFlushRequests(() => { flush(); }), [flush]);
-
   useEffect(() => {
     mounted.current = true;
+    lanes.setUser(userId);
+    const unsubscribe = lanes.subscribe((event) => {
+      if (event.type === 'synced') toastRef.current?.success?.('Synced your gym sets.');
+      // Something got through, so the next wait starts short again.
+      if (event.type === 'confirmed') retryAttempt.current = 0;
+      refresh();
+      if (!flushing.current) scheduleRetry();
+    });
     const onOnline = () => {
       setOnline(true);
       flush();
@@ -149,11 +112,13 @@ export function useOfflineSync({ toast } = {}) {
     return () => {
       mounted.current = false;
       clearRetry();
+      unsubscribe();
+      if (userId !== undefined) lanes.setUser(null);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [flush, clearRetry]);
+  }, [lanes, userId, flush, clearRetry, refresh, scheduleRetry]);
 
-  return { pending, online, blocked, flush };
+  return { pending: status.waiting, unsaved: status.unsaved, blocked: status.blocked, online, flush };
 }

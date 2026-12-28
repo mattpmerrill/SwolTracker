@@ -38,7 +38,7 @@ import { epleyE1RM, roundToNearestFive, isEstimatedPr, resolveMaxKey, buildStren
  */
 export default function AuthenticatedShell({ authUser, signOut, bundle, onboardedVia = null }) {
   const toast = useToast();
-  const { pending: pendingSync, online: syncOnline, blocked: syncBlocked } = useOfflineSync({ toast });
+  const { pending: pendingSync, online: syncOnline, blocked: syncBlocked, unsaved: syncUnsaved } = useOfflineSync({ toast, userId: authUser.id });
   const { isAdmin, adminChecked, checkAdmin } = useAdmin(authUser);
   const {
     activeTab,
@@ -343,7 +343,7 @@ export default function AuthenticatedShell({ authUser, signOut, bundle, onboarde
 
       {/* Screens that need full bleed use -mx-5 against this padding. */}
       <main className="mx-auto w-full max-w-6xl px-5 pt-3 lg:pt-8">
-        <OfflineSyncBanner pending={pendingSync} online={syncOnline} blocked={syncBlocked} />
+        <OfflineSyncBanner pending={pendingSync} online={syncOnline} blocked={syncBlocked} unsaved={syncUnsaved} />
         {firstProgram.show ? <FirstProgramScreen firstProgram={firstProgram} /> : (
           <ScreenRouter
             activeTab={activeTab}

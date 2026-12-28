@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createLogsRepo } from './logs';
-import { decideWriteOutcome } from '../offlineQueue';
+import { sendFailure } from '../dayLanes';
 
 /**
  * Supabase double whose terminal call (`.single()` or awaiting the chain) walks a script of
@@ -39,12 +39,12 @@ describe('logSet write failures', () => {
     const { client } = scriptedClient([NETWORK]);
     const repo = createLogsRepo(client);
 
-    // Before the fix logSet resolved null here, and decideWriteOutcome answered 'fail' for a
-    // null result with no error, so a flaky connection un-logged the set.
+    // Before the fix logSet resolved null here, which read as a refusal, so a flaky connection
+    // un-logged the set.
     const failure = await repo.logSet(...setArgs).then(() => null, (error) => error);
 
     expect(failure).toMatchObject({ kind: 'network', code: '', message: 'TypeError: Load failed' });
-    expect(decideWriteOutcome({ online: true, result: null, error: failure })).toBe('queue');
+    expect(sendFailure(failure, true)).toBe('later');
   });
 
   it('refreshes an expired session once and replays the write', async () => {

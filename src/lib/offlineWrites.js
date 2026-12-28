@@ -1,89 +1,24 @@
 import { db } from './supabase';
-import { WRITE_TYPES } from './offlineQueue';
+import { OP } from './dayLanes';
 
 /**
- * Replays one queued write. The repository throws a RepositoryWriteError on failure and flushQueue
- * decides from its kind whether the item stays queued; a falsy return only happens when there is
- * no Supabase client, and is treated as a hard failure.
+ * Sends one lane operation. Every one is an upsert or a delete by key, so sending it again after an
+ * unknown outcome is safe. The repository throws a RepositoryWriteError on failure and the lane
+ * decides from its kind what happens next; a falsy return only happens when there is no Supabase
+ * client.
  */
-export async function executeQueuedWrite(item) {
-  const { type, payload } = item;
+export async function executeQueuedWrite(op, { signal } = {}) {
+  const day = [op.userId, op.gymId, op.week, op.day];
+  const options = { signal };
 
-  if (type === WRITE_TYPES.LOG_SET) {
-    return db.logSet(
-      payload.userId,
-      payload.gymId,
-      payload.week,
-      payload.day,
-      payload.exerciseIndex,
-      payload.setIndex,
-      payload.exerciseName,
-      payload.entry,
-    );
+  if (op.kind === OP.SET) {
+    return db.logSet(...day, op.exerciseIndex, op.setIndex, op.exerciseName, op.entry, options);
   }
-
-  if (type === WRITE_TYPES.MARK_COMPLETE) {
-    const missing = payload.missingSetLogs || [];
-    for (const set of missing) {
-      await db.logSet(
-        payload.userId,
-        payload.gymId,
-        payload.week,
-        payload.day,
-        set.exerciseIndex,
-        set.setIndex,
-        set.exerciseName,
-        set.logData,
-      );
-    }
-    if (payload.clearMissed) {
-      await db.clearMissedDay(
-        payload.userId,
-        payload.gymId,
-        payload.week,
-        payload.day,
-      );
-    }
-    return db.markWorkoutComplete(
-      payload.userId,
-      payload.gymId,
-      payload.week,
-      payload.day,
-      payload.completionType,
-      payload.loggedSets,
-      payload.plannedSets,
-    );
+  if (op.kind === OP.FINISH) {
+    return db.markWorkoutComplete(...day, op.completionType, op.loggedSets, op.plannedSets, options);
   }
-
-  if (type === WRITE_TYPES.UNMARK_COMPLETE) {
-    const ok = await db.unmarkWorkoutComplete(
-      payload.userId,
-      payload.gymId,
-      payload.week,
-      payload.day,
-    );
-    return ok === false ? null : { ok: true };
-  }
-
-  if (type === WRITE_TYPES.LOG_MISSED) {
-    return db.logMissedDay(
-      payload.userId,
-      payload.gymId,
-      payload.week,
-      payload.day,
-      payload.reason,
-    );
-  }
-
-  if (type === WRITE_TYPES.CLEAR_MISSED) {
-    const ok = await db.clearMissedDay(
-      payload.userId,
-      payload.gymId,
-      payload.week,
-      payload.day,
-    );
-    return ok === false ? null : { ok: true };
-  }
-
+  if (op.kind === OP.REOPEN) return db.unmarkWorkoutComplete(...day, options);
+  if (op.kind === OP.SKIP) return db.logMissedDay(...day, op.reason, options);
+  if (op.kind === OP.UNSKIP) return db.clearMissedDay(...day, options);
   return null;
 }

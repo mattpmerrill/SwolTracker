@@ -69,7 +69,7 @@ the code is arranged and how new code should be placed.
   hydrated data. Some shell state (social, maxes editing, modals) still lives in
   `AuthenticatedShell.jsx`.
 - **Hooks** (`src/hooks/`) own feature behavior: `useAppBootstrap` (initial load), `useSession`,
-  `useAppNavigation`, `useWorkoutLogger` (set logging, completion, missed days, offline queueing),
+  `useAppNavigation`, `useWorkoutLogger` (set logging, completion, missed days, through the write lanes),
   `useProgramBuilder` (the next-program builder; its launcher, `useProgramBuilderLauncher`, is the only
   part in the entry chunk) and `useExerciseSwap` (LLM flows), `useMaxesActions`, `useProfileActions`,
   `useBuddyActions`, `useAgentChat` (Coach Board), `useAgentOnboarding`, `useSimpleOnboarding`,
@@ -131,11 +131,11 @@ Google sign-in (Supabase Auth) -> SessionContext
                       wave 2 (equipment, programs, last 8 weeks of set logs, completions, missed days,
                               program cycles for the program's gym)
   -> ProgramProvider / WorkoutLogProvider hydrate from the bundle
-user action (tap a set) -> hook updates UI optimistically
+user action (tap a set) -> an operation joins the day's write lane; the screen shows it at once
   -> db.logSet -> repository -> supabase-js (anon key + user JWT) -> Postgres, RLS decides
   -> db.logSet throws a RepositoryWriteError on failure (kind: network, auth or db)
-  -> network: the write goes to the offline queue instead, roll nothing back (see below)
-  -> auth or db: roll the UI back, reportWriteFailure (error_logs row + toast)
+  -> network or auth: the operation waits in the lane and is sent again (see "Offline queue")
+  -> db: it leaves the lane, so the screen goes back; reportWriteFailure (error_logs row + toast)
 ```
 
 Bootstrap loads set logs for the most recent 8 calendar weeks only. Completions and missed days
@@ -568,44 +568,37 @@ reminder per user per day is enforced by `push_subscriptions.last_reminded_on`.
 
 ## Offline queue
 
-Set logs, workout completions, unmarks and missed-day writes can be queued when the network is
-down (`src/lib/offlineQueue.js`, executed by `src/lib/offlineWrites.js`, driven by
-`src/hooks/useOfflineSync.js`). The queue is in `localStorage` under `swoltracker-offline-queue`.
-Each write has an idempotency key (for a set: user, gym, week, day, exercise index, set index), and
-the last write per key wins. Each entry also carries a write token that is unique per enqueue.
+Every write that changes a workout day (set log and un-log, finish with its filled sets, reopen,
+skip, undo skip) goes through that day's **write lane**, online or not
+([ADR-011](decisions/ADR-011-write-lanes.md)).
 
-- **Outcome.** The logs repository throws a `RepositoryWriteError` whose `kind` comes from
-  `src/lib/writeErrors.js`. `decideWriteOutcome` returns `ack`, `queue`, `reauth` or `fail`.
-  A network failure queues the write, and so does an offline browser, even when `navigator.onLine`
-  says the browser is online (a dropped connection or a phone that just woke up). A hard database
-  error fails the write so it cannot block later sets. An auth failure is `reauth`: the repository
-  has already refreshed the session once and replayed the write, so what reaches the hook is a
-  session that could not be refreshed. The hook rolls the set back and tells the lifter to sign in
-  again.
-- **Ordering.** While the queue holds a write for a key, a newer write for that key joins the queue
-  (replacing the older one) instead of going out directly, because the older write would otherwise
-  replay later and overwrite the newer one. A workout completion touches many keys (a `logSet` per
-  missing set and possibly a cleared skip), so it joins the queue behind anything pending, and
-  its replay re-sends its own set logs so it lands last. A queued completion that is replaced before
-  it was sent leaves its set writes (and the cleared skip) in the queue as writes of their own.
-- **Writes in flight.** `src/lib/dayWrites.js` keeps one day's writes in the order pressed (Finish,
-  then Edit while the finish is still saving). A write pressed behind one in flight goes into the
-  queue at once, so it survives a closed app, and is sent from memory when its turn comes, with the
-  usual rollback. A flush waits until nothing is being sent directly. A request that hangs holds
-  these back until the browser gives up on it.
-- **Flushing.** The queue flushes on mount, on the `online` event, when the tab becomes visible,
-  and on a retry timer: 5, 15 and 30 seconds, then 60 seconds, while the browser reports online
-  and the tab is visible. The timer exists because a flaky connection queues writes without ever
-  firing `online`. A flush stops at the first network failure, since the writes behind it would
-  fail the same way, and reports why through `blockedBy` (`offline`, `network` or `auth`). After
-  `auth` the timer stays off, because every attempt would call `refreshSession` again; the
-  queued writes are kept and sync after the next flush trigger (tab visible, `online`, reload) once
-  the session works.
-- **Reconcile.** A flush works on a snapshot taken before its requests. When it finishes it
-  re-reads the stored queue and removes only the entries it synced or dropped that are still the
-  same write (matched by token), so a set tapped during the flush survives.
-- **UI.** A banner shows the pending count, and "Sign in again to sync." when the flush was
-  blocked by `auth`.
+| Module | Holds |
+| ------ | ----- |
+| `src/lib/dayLanes.js` | The rules, pure: the screen projection, what a finish adds, what a refusal takes with it, what an error means, the live version's queue format |
+| `src/lib/offlineQueue.js` | The stored operations (`swoltracker-outbox:<id>`), what was recently confirmed (`swoltracker-done:<id>`), the memory fallback |
+| `src/lib/writeLanes.js` | Sending: order, deadline, one tab per lane, outcomes. `getWriteLanes()` is the page's instance |
+| `src/lib/tabLock.js` | Web Locks, or a lease in `localStorage` |
+| `src/lib/offlineWrites.js` | One operation to one repository call |
+
+- **Order.** A press appends to the lane and the lane sends from its head, so presses reach the
+  server in order. Consecutive writes to different sets are sent together. Lanes are independent.
+- **Screen.** `useWorkoutLogger` holds the server rows it was given (read at `bundle.loadedAt`) and
+  returns them with the confirmed-since and waiting operations on top. Nothing is rolled back by hand.
+- **Outcome.** The logs repository throws a `RepositoryWriteError`. `sendFailure` answers `later`
+  (offline, no reply within 20 s, HTTP 408, 429 or 5xx: keep and retry), `auth` (keep, ask for a new
+  sign-in; the repository has already refreshed once) or `refused` (drop, say so, log it).
+- **Finish.** The filled sets are operations ahead of the finish. If the server refuses a set the
+  finish counted, a full finish is not sent and a part finish is sent with the true count. A week
+  whose sets have not loaded, or could not be read, is not filled; asking fetches it again.
+- **Two tabs.** One sends a lane at a time; the other's presses are stored and picked up. A `storage`
+  event makes each tab redraw.
+- **Storage refused.** The operation, and everything pressed after it that day, is kept in memory,
+  retried while the page is open and reported as not saved.
+- **Flushing.** On mount, on the `online` event, when the tab becomes visible, and on a timer (5, 15,
+  30, then 60 seconds while online and visible). The timer is off while a sign-in is needed. Only the
+  signed-in user's operations are sent.
+- **UI.** A banner counts what is held up (not what is merely on its way). "Synced your gym sets."
+  appears only when nothing in that batch was refused.
 
 ## Error handling
 
@@ -634,16 +627,17 @@ the last write per key wins. Each entry also carries a write token that is uniqu
   category, severity, resolved })`, `db.getErrorStats`, `db.resolveError(id, notes)`,
   `db.cleanupOldErrors`.
 - **Optimistic writes roll back.** Hooks snapshot state, update the UI, and restore the snapshot
-  if the repository returns a failure value (`null` or `false`) or throws.
+  if the repository returns a failure value (`null` or `false`) or throws. Workout day writes need no
+  snapshot: the screen is derived from the write lane.
 - **Write failures are classified.** The logs repository's writes (`logSet`, `markWorkoutComplete`,
   `unmarkWorkoutComplete`, `logMissedDay`, `clearMissedDay`) throw a `RepositoryWriteError`
   (`src/lib/writeErrors.js`) with a `kind` of `network`, `auth` or `db`, the Postgres or PostgREST
   `code`, and the HTTP `status`. supabase-js resolves `{ error }` instead of throwing, so the
-  repository raises it once and callers read `kind`. `network` is queued (see "Offline queue").
-  `auth` gets one `refreshSession()` and one replay inside the repository (the writes are
-  idempotent upserts or deletes by key); if that still fails, the hook rolls back and the toast says
-  the session expired. `db` rolls back with the usual save-failed toast. A refresh that itself dies
-  on the network is treated as a network failure, not an expired session.
+  repository raises it once and callers read `kind`. `network` is kept and retried (see "Offline
+  queue"). `auth` gets one `refreshSession()` and one replay inside the repository (the writes are
+  idempotent upserts or deletes by key); if that still fails, the write waits and the toast says the
+  session expired. `db` drops it with the usual save-failed toast. A refresh that itself dies on the
+  network is treated as a network failure, not an expired session.
 - **The real cause is logged.** `describeWriteFailure` builds the `error_logs` message as
   `<operation> failed: <kind> <code>` (for example `logSet failed: db 42501`) and puts `errorKind`,
   `errorCode`, `errorStatus` and `errorMessage` in the context, so a failure is no longer logged

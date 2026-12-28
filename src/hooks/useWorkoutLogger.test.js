@@ -12,117 +12,147 @@ vi.mock('../lib/supabase', () => ({
     logError: vi.fn(async () => 'err-1'),
   },
 }));
-// Real decideWriteOutcome (the rule under test); only the browser and storage edges are faked.
-vi.mock('../lib/offlineQueue', async (importOriginal) => ({
-  ...(await importOriginal()),
-  isBrowserOnline: vi.fn(() => true),
-  enqueueWrite: vi.fn(),
-  loadQueue: vi.fn(() => []),
-  requestFlush: vi.fn(),
-  queueLength: vi.fn(() => 0),
-}));
 
 import { db } from '../lib/supabase';
-import { WRITE_TYPES, enqueueWrite, isBrowserOnline, loadQueue, requestFlush, writeKey } from '../lib/offlineQueue';
+import { createWriteLanes } from '../lib/writeLanes';
+import { executeQueuedWrite } from '../lib/offlineWrites';
 import { RepositoryWriteError } from '../lib/writeErrors';
 import { getExerciseLogKey } from '../utils/workout';
+import { createLocks, createStorage } from '../test/writeWorld.js';
 import { useWorkoutLogger } from './useWorkoutLogger';
 
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() };
-const props = {
-  currentUser: 'u1',
-  currentWeek: 2,
-  currentDay: 'Monday',
-  workoutProgram: {},
-  gymId: 'g1',
-  toast,
-};
 const key = getExerciseLogKey('u1', 2, 'Monday', 0, 0);
 const tap = { exerciseName: 'Bench', prescribedWeight: 185, prescribedReps: 5, actualReps: 5 };
+const program = { 2: { Monday: { focus: 'Push', exercises: [{ name: 'Bench', sets: 2, reps: 5, weight_lbs: 185 }] } } };
 
 const writeError = (kind, message, code = '', status = null) => (
   new RepositoryWriteError('logSet', { kind, message, code, status })
 );
+const network = () => writeError('network', 'TypeError: Load failed');
+const denied = () => writeError('db', 'denied', '42501', 403);
+
+let nav;
+let lanes;
+let storage;
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  nav = { onLine: true };
+  vi.stubGlobal('navigator', nav);
+  for (const method of ['logSet', 'markWorkoutComplete', 'logMissedDay']) db[method].mockReset().mockResolvedValue({ id: 1 });
+  for (const method of ['unmarkWorkoutComplete', 'clearMissedDay']) db[method].mockReset().mockResolvedValue(true);
+  storage = createStorage();
+  const locks = createLocks().forTab('a');
+  lanes = createWriteLanes({ storage: () => storage, locks: () => locks, send: executeQueuedWrite });
 });
 
-describe('useWorkoutLogger.logSet failure handling', () => {
-  it('keeps the optimistic set and queues it when the network drops, with no error toast or log', async () => {
-    db.logSet.mockRejectedValue(writeError('network', 'TypeError: Load failed'));
-    const view = renderHook(() => useWorkoutLogger(props));
+function mount(overrides = {}) {
+  const props = { currentUser: 'u1', currentWeek: 2, currentDay: 'Monday', workoutProgram: program, gymId: 'g1', toast, lanes, ...overrides };
+  const view = renderHook(() => useWorkoutLogger(props));
+  return { view, hook: () => view.result.current };
+}
+const finish = (hook, fill) => hook().toggleWorkoutComplete(2, 'Monday', fill);
+const waiting = () => lanes.status('u1').total;
 
-    await view.result.current.logSet(0, 0, tap);
+describe('useWorkoutLogger.logSet', () => {
+  it('shows the set at once, sends one request and leaves nothing waiting', async () => {
+    const { hook } = mount();
 
-    expect(view.result.current.exerciseLog[key]).toMatchObject({ completed: true });
-    expect(enqueueWrite).toHaveBeenCalledTimes(1);
+    const logging = hook().logSet(0, 0, tap);
+    expect(hook().exerciseLog[key]).toMatchObject({ completed: true, actualWeight: 185 });
+    await logging;
+
+    expect(db.logSet).toHaveBeenCalledTimes(1);
+    expect(waiting()).toBe(0);
+    expect(hook().exerciseLog[key]).toMatchObject({ completed: true });
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('keeps a set when the network drops, with no error toast or log, and says so once', async () => {
+    db.logSet.mockRejectedValue(network());
+    const { hook } = mount();
+
+    await hook().logSet(0, 0, tap);
+    await hook().logSet(0, 1, tap);
+
+    expect(hook().exerciseLog[key]).toMatchObject({ completed: true });
+    expect(waiting()).toBe(2);
+    expect(toast.info).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
     expect(db.logError).not.toHaveBeenCalled();
   });
 
-  it('rolls back to the previous entry on a db error and logs the real cause', async () => {
+  it('sends a second tap on a set after the first, never ahead of it', async () => {
+    db.logSet.mockRejectedValueOnce(network());
+    const { hook } = mount();
+
+    await hook().logSet(0, 0, tap);
+    await hook().logSet(0, 0, tap);
+
+    expect(db.logSet.mock.calls.map((call) => call[7].completed)).toEqual([true, true, false]);
+    expect(hook().exerciseLog[key]).toMatchObject({ completed: false });
+    expect(waiting()).toBe(0);
+  });
+
+  it('goes back to what the server has on a refusal and logs the real cause', async () => {
     db.logSet.mockRejectedValue(writeError('db', 'new row violates row-level security policy', '42501', 403));
-    const view = renderHook(() => useWorkoutLogger(props));
+    const { hook } = mount();
     const previous = { completed: false, actualWeight: 185, actualReps: 3 };
-    view.result.current.setExerciseLog({ [key]: previous });
+    hook().setExerciseLog({ [key]: previous });
 
-    await view.result.current.logSet(0, 0, tap);
+    await hook().logSet(0, 0, tap);
 
-    expect(view.result.current.exerciseLog[key]).toEqual(previous);
-    expect(enqueueWrite).not.toHaveBeenCalled();
+    expect(hook().exerciseLog[key]).toEqual(previous);
+    expect(waiting()).toBe(0);
     // Friendly text only: no SQL, code or raw provider message reaches the user.
     expect(toast.error).toHaveBeenCalledWith('Could not save that set. Check your connection and try again.');
-
     const [category, message, , userId, component, operation, , context] = db.logError.mock.calls[0];
-    expect(category).toBe('database');
-    expect(message).toBe('logSet failed: db 42501');
+    expect([category, message]).toEqual(['database', 'logSet failed: db 42501']);
     expect([userId, component, operation]).toEqual(['u1', 'useWorkoutLogger.js', 'logSet']);
     expect(context).toMatchObject({
-      errorKind: 'db',
-      errorCode: '42501',
-      errorStatus: 403,
-      errorMessage: 'new row violates row-level security policy',
-      week: 2,
-      day: 'Monday',
+      errorKind: 'db', errorCode: '42501', errorStatus: 403,
+      errorMessage: 'new row violates row-level security policy', week: 2, day: 'Monday',
     });
   });
 
-  it('removes a never-saved set on a db error', async () => {
-    db.logSet.mockRejectedValue(writeError('db', 'check constraint', '23514'));
-    const view = renderHook(() => useWorkoutLogger(props));
-
-    await view.result.current.logSet(0, 0, tap);
-
-    expect(key in view.result.current.exerciseLog).toBe(false);
-  });
-
-  it('rolls back and tells the user to sign in again when the session could not be refreshed', async () => {
+  it('keeps the set and asks for a new sign-in when the session could not be refreshed', async () => {
     db.logSet.mockRejectedValue(writeError('auth', 'JWT expired', 'PGRST301', 401));
-    const view = renderHook(() => useWorkoutLogger(props));
+    const { hook } = mount();
 
-    await view.result.current.logSet(0, 0, tap);
+    await hook().logSet(0, 0, tap);
 
-    expect(key in view.result.current.exerciseLog).toBe(false);
-    expect(enqueueWrite).not.toHaveBeenCalled();
+    expect(hook().exerciseLog[key]).toMatchObject({ completed: true });
+    expect(waiting()).toBe(1);
+    expect(lanes.status('u1').blocked).toBe('auth');
     expect(toast.error).toHaveBeenCalledWith('Your session has expired. Please sign in again.');
-    expect(db.logError.mock.calls[0][0]).toBe('auth');
-    expect(db.logError.mock.calls[0][1]).toBe('logSet failed: auth PGRST301');
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(db.logError.mock.calls[0].slice(0, 2)).toEqual(['auth', 'logSet failed: auth PGRST301']);
   });
-});
 
-describe('useWorkoutLogger.logSet without a gym', () => {
-  const noGym = { ...props, gymId: null };
+  it('does not call a set saved on the phone when the browser will not store it', async () => {
+    nav.onLine = false;
+    storage.mode = 'full';
+    const { hook } = mount();
 
-  it('rolls the tick back, tells the lifter and logs why, instead of returning silently', async () => {
-    const view = renderHook(() => useWorkoutLogger(noGym));
+    await hook().logSet(0, 0, tap);
 
-    await view.result.current.logSet(0, 0, tap);
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith('Not saved yet. Keep this page open until it syncs.');
+    expect(lanes.status('u1')).toMatchObject({ waiting: 1, unsaved: true });
+  });
 
-    expect(key in view.result.current.exerciseLog).toBe(false);
+  it('writes nothing without a gym and tells the lifter why', async () => {
+    const { hook } = mount({ gymId: null });
+    const previous = { completed: true, actualWeight: 135, actualReps: 5 };
+    hook().setExerciseLog({ [key]: previous });
+
+    await hook().logSet(0, 0, tap);
+
+    expect(hook().exerciseLog[key]).toEqual(previous);
     expect(db.logSet).not.toHaveBeenCalled();
-    expect(enqueueWrite).not.toHaveBeenCalled();
+    expect(waiting()).toBe(0);
     expect(toast.error).toHaveBeenCalledWith('Could not save that set yet. Reload the app and try again.');
     const [category, message, , userId, component, operation, , context] = db.logError.mock.calls[0];
     expect([category, message, userId, component, operation]).toEqual([
@@ -130,270 +160,104 @@ describe('useWorkoutLogger.logSet without a gym', () => {
     ]);
     expect(context).toMatchObject({ reason: 'no_gym', week: 2, day: 'Monday', exerciseIndex: 0, setIndex: 0 });
   });
-
-  it('restores the previous entry when the set was already logged', async () => {
-    const view = renderHook(() => useWorkoutLogger(noGym));
-    const previous = { completed: true, actualWeight: 135, actualReps: 5 };
-    view.result.current.setExerciseLog({ [key]: previous });
-
-    await view.result.current.logSet(0, 0, tap);
-
-    expect(view.result.current.exerciseLog[key]).toEqual(previous);
-    expect(toast.error).toHaveBeenCalledTimes(1);
-  });
 });
 
-describe('useWorkoutLogger skip handling', () => {
-  it('queues a skip that failed on the network and still reports success', async () => {
-    db.logMissedDay.mockRejectedValue(writeError('network', 'Failed to fetch'));
-    const view = renderHook(() => useWorkoutLogger(props));
+describe('useWorkoutLogger skips', () => {
+  const skips = (hook) => hook().missedWorkouts['u1-2-Tuesday'];
 
-    const ok = await view.result.current.markWorkoutMissed(2, 'Tuesday', 'travel');
+  it('keeps a skip that failed on the network and still reports success', async () => {
+    db.logMissedDay.mockRejectedValue(network());
+    const { hook } = mount();
 
-    expect(ok).toBe(true);
-    expect(enqueueWrite).toHaveBeenCalledTimes(1);
-    expect(view.result.current.missedWorkouts['u1-2-Tuesday']).toEqual({ reason: 'travel' });
+    await expect(hook().markWorkoutMissed(2, 'Tuesday', 'travel')).resolves.toBe(true);
+
+    expect(skips(hook)).toEqual({ reason: 'travel' });
+    expect(waiting()).toBe(1);
+    expect(toast.success).toHaveBeenCalledWith('Logged Tuesday as skipped (travel).');
   });
 
-  it('un-marks a skip the database rejected and reports why', async () => {
-    db.logMissedDay.mockRejectedValue(writeError('db', 'denied', '42501', 403));
-    const view = renderHook(() => useWorkoutLogger(props));
+  it('un-marks a skip the database refused, with no success message', async () => {
+    db.logMissedDay.mockRejectedValue(denied());
+    const { hook } = mount();
 
-    const ok = await view.result.current.markWorkoutMissed(2, 'Tuesday', 'travel');
+    await expect(hook().markWorkoutMissed(2, 'Tuesday', 'travel')).resolves.toBe(false);
 
-    expect(ok).toBe(false);
-    expect(view.result.current.missedWorkouts['u1-2-Tuesday']).toBeUndefined();
+    expect(skips(hook)).toBeUndefined();
+    expect(toast.success).not.toHaveBeenCalled();
     expect(db.logError.mock.calls[0][1]).toBe('logMissedDay failed: db 42501');
   });
+
+  it('sends the undo after the skip it undoes', async () => {
+    const order = [];
+    db.logMissedDay.mockImplementation(async () => { order.push('skip'); return { id: 1 }; });
+    db.clearMissedDay.mockImplementation(async () => { order.push('unskip'); return true; });
+    const { hook } = mount();
+
+    const skipping = hook().markWorkoutMissed(2, 'Tuesday');
+    await Promise.all([skipping, hook().clearWorkoutMissed(2, 'Tuesday')]);
+
+    expect(order).toEqual(['skip', 'unskip']);
+    expect(skips(hook)).toBeUndefined();
+  });
 });
 
-describe('useWorkoutLogger.toggleWorkoutComplete failure handling', () => {
-  it('rolls the completion back on a db error and names the failing step', async () => {
+describe('useWorkoutLogger.toggleWorkoutComplete', () => {
+  const done = (hook) => hook().completedWorkouts['u1-2-Monday'];
+
+  it('rolls the completion back on a refusal and names the failing step', async () => {
     db.markWorkoutComplete.mockRejectedValue(
       new RepositoryWriteError('markWorkoutComplete', { kind: 'db', message: 'denied', code: '42501', status: 403 }),
     );
-    const view = renderHook(() => useWorkoutLogger(props));
+    const { hook } = mount();
 
-    await view.result.current.toggleWorkoutComplete(2, 'Monday');
+    await expect(finish(hook)).resolves.toBe(false);
 
-    expect(view.result.current.completedWorkouts['u1-2-Monday']).toBeUndefined();
+    expect(done(hook)).toBeUndefined();
     expect(toast.error).toHaveBeenCalledWith('Could not update workout completion. Try again.');
     expect(db.logError.mock.calls[0][1]).toBe('markWorkoutComplete failed: db 42501');
   });
 
-  it('keeps the completion and queues it when the network fails', async () => {
-    db.markWorkoutComplete.mockRejectedValue(writeError('network', 'Load failed'));
-    const view = renderHook(() => useWorkoutLogger(props));
+  it('sends the filled sets before the completion', async () => {
+    const order = [];
+    db.logSet.mockImplementation(async (...args) => { order.push(`set${args[5]}`); return { id: 1 }; });
+    db.markWorkoutComplete.mockImplementation(async () => { order.push('finish'); return { id: 1 }; });
+    const { hook } = mount();
 
-    await view.result.current.toggleWorkoutComplete(2, 'Monday');
+    await expect(finish(hook)).resolves.toBe(true);
 
-    expect(view.result.current.completedWorkouts['u1-2-Monday']).toBeDefined();
-    expect(enqueueWrite).toHaveBeenCalledTimes(1);
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-});
-
-describe('useWorkoutLogger per-key write ordering', () => {
-  const dayPayload = (week, day) => ({ userId: 'u1', gymId: 'g1', week, day });
-  const queuedFor = (type, payload) => [{ type, payload, key: writeKey(type, payload) }];
-
-  it('queues the second tap on a set behind the queued first tap instead of sending it', async () => {
-    // The first tap fails on the network and is queued; un-logging the set must not overtake it.
-    const queued = [];
-    enqueueWrite.mockImplementation((write) => {
-      queued.push({ ...write, key: writeKey(write.type, write.payload) });
-    });
-    loadQueue.mockImplementation(() => queued);
-    db.logSet.mockRejectedValue(writeError('network', 'Load failed'));
-    const view = renderHook(() => useWorkoutLogger(props));
-
-    await view.result.current.logSet(0, 0, tap);
-    expect(db.logSet).toHaveBeenCalledTimes(1);
-    expect(requestFlush).not.toHaveBeenCalled();
-
-    await view.result.current.logSet(0, 0, tap);
-
-    expect(db.logSet).toHaveBeenCalledTimes(1);
-    expect(enqueueWrite).toHaveBeenCalledTimes(2);
-    expect(enqueueWrite.mock.calls[1][0].payload.entry.completed).toBe(false);
-    expect(requestFlush).toHaveBeenCalledTimes(1);
-    expect(view.result.current.exerciseLog[key]).toMatchObject({ completed: false });
-    // Only the first tap told the user; the second joined a non-empty queue.
-    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['set0', 'set1', 'finish']);
+    expect(waiting()).toBe(0);
   });
 
-  it('queues a completion behind a queued completion, and an un-complete behind a queued complete', async () => {
-    // Succeeding mocks, so a failure here can only mean the write was sent when it should not be.
-    db.markWorkoutComplete.mockResolvedValue({ ok: true });
-    db.unmarkWorkoutComplete.mockResolvedValue(true);
-    loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.MARK_COMPLETE, dayPayload(2, 'Monday')));
-    const view = renderHook(() => useWorkoutLogger(props));
+  it('is false when it is reopened, and for a part workout', async () => {
+    const { hook } = mount();
 
-    await view.result.current.toggleWorkoutComplete(2, 'Monday');
-    expect(db.markWorkoutComplete).not.toHaveBeenCalled();
-    expect(enqueueWrite.mock.calls[0][0].type).toBe(WRITE_TYPES.MARK_COMPLETE);
+    await hook().logSet(0, 0, tap);
+    await expect(finish(hook, false)).resolves.toBe(false);
+    expect(done(hook)).toEqual({ type: 'partial', loggedSets: 1, plannedSets: 2 });
+    await expect(finish(hook)).resolves.toBe(false);
 
-    await view.result.current.toggleWorkoutComplete(2, 'Monday');
-    expect(db.unmarkWorkoutComplete).not.toHaveBeenCalled();
-    expect(enqueueWrite.mock.calls[1][0].type).toBe(WRITE_TYPES.UNMARK_COMPLETE);
-    expect(requestFlush).toHaveBeenCalledTimes(2);
-  });
-
-  it('queues a skip behind a queued undo-skip and an undo-skip behind a queued skip', async () => {
-    db.logMissedDay.mockResolvedValue({ ok: true });
-    db.clearMissedDay.mockResolvedValue(true);
-    loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.CLEAR_MISSED, dayPayload(2, 'Tuesday')));
-    const view = renderHook(() => useWorkoutLogger(props));
-
-    const ok = await view.result.current.markWorkoutMissed(2, 'Tuesday', 'travel');
-    expect(ok).toBe(true);
-    expect(db.logMissedDay).not.toHaveBeenCalled();
-    expect(enqueueWrite.mock.calls[0][0].type).toBe(WRITE_TYPES.LOG_MISSED);
-
-    loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.LOG_MISSED, dayPayload(2, 'Tuesday')));
-    const cleared = await view.result.current.clearWorkoutMissed(2, 'Tuesday');
-    expect(cleared).toBe(true);
-    expect(db.clearMissedDay).not.toHaveBeenCalled();
-    expect(enqueueWrite.mock.calls[1][0].type).toBe(WRITE_TYPES.CLEAR_MISSED);
-    expect(view.result.current.missedWorkouts['u1-2-Tuesday']).toBeUndefined();
-    expect(requestFlush).toHaveBeenCalledTimes(2);
-  });
-
-  it('sends a write for another key directly and does not ask for a flush', async () => {
-    loadQueue.mockReturnValue(queuedFor(WRITE_TYPES.LOG_SET, { ...dayPayload(2, 'Monday'), exerciseIndex: 0, setIndex: 1 }));
-    db.logSet.mockResolvedValue({ id: 1 });
-    const view = renderHook(() => useWorkoutLogger(props));
-
-    await view.result.current.logSet(0, 0, tap);
-
-    expect(db.logSet).toHaveBeenCalledTimes(1);
-    expect(enqueueWrite).not.toHaveBeenCalled();
-    expect(requestFlush).not.toHaveBeenCalled();
-  });
-
-  it('with an empty queue a successful tap is exactly one request and no flush request', async () => {
-    db.logSet.mockResolvedValue({ id: 1 });
-    const view = renderHook(() => useWorkoutLogger(props));
-
-    await view.result.current.logSet(0, 0, tap);
-
-    expect(db.logSet).toHaveBeenCalledTimes(1);
-    expect(requestFlush).not.toHaveBeenCalled();
-  });
-});
-
-describe('useWorkoutLogger.toggleWorkoutComplete behind a non-empty queue', () => {
-  const program = { 2: { Monday: { exercises: [{ name: 'Bench', sets: 2, reps: 5, weight_lbs: 185 }] } } };
-  const completeProps = { ...props, workoutProgram: program };
-  const unLog = {
-    type: WRITE_TYPES.LOG_SET,
-    payload: {
-      userId: 'u1', gymId: 'g1', week: 2, day: 'Monday', exerciseIndex: 0, setIndex: 0,
-      exerciseName: 'Bench', entry: { completed: false },
-    },
-  };
-
-  // clearAllMocks keeps implementations, so earlier describes' queue stubs would leak in here.
-  beforeEach(() => {
-    loadQueue.mockImplementation(() => []);
-    enqueueWrite.mockImplementation(() => {});
-  });
-
-  // A stateful queue, so the order the hook leaves in storage is what the test asserts on.
-  function useQueue(initial) {
-    const queued = initial.map((write) => ({ ...write, key: writeKey(write.type, write.payload) }));
-    enqueueWrite.mockImplementation((write) => {
-      const next = { ...write, key: writeKey(write.type, write.payload) };
-      const rest = queued.filter((item) => item.key !== next.key);
-      queued.splice(0, queued.length, ...rest, next);
-    });
-    loadQueue.mockImplementation(() => queued);
-    return queued;
-  }
-
-  it('queues a completion behind a queued un-log of one of its sets instead of sending it', async () => {
-    // Sending logSet directly would let the older queued un-log replay later and undo it.
-    db.logSet.mockResolvedValue({ id: 1 });
-    db.clearMissedDay.mockResolvedValue(true);
-    db.markWorkoutComplete.mockResolvedValue({ ok: true });
-    const queued = useQueue([unLog]);
-    const view = renderHook(() => useWorkoutLogger(completeProps));
-    view.result.current.setMissedWorkouts({ 'u1-2-Monday': { reason: null } });
-
-    await view.result.current.toggleWorkoutComplete(2, 'Monday');
-
-    expect(db.logSet).not.toHaveBeenCalled();
-    expect(db.clearMissedDay).not.toHaveBeenCalled();
-    expect(db.markWorkoutComplete).not.toHaveBeenCalled();
-    expect(queued.map((item) => item.type)).toEqual([WRITE_TYPES.LOG_SET, WRITE_TYPES.MARK_COMPLETE]);
-    expect(queued[1].payload.missingSetLogs).toHaveLength(2);
-    expect(queued[1].payload.clearMissed).toBe(true);
-    expect(requestFlush).toHaveBeenCalledTimes(1);
-    // Optimistic UI as in the offline branch, and no second "saved on this phone" toast.
-    expect(view.result.current.completedWorkouts['u1-2-Monday']).toMatchObject({ type: 'full' });
-    expect(toast.info).not.toHaveBeenCalled();
-  });
-
-  it('queues an un-complete behind any queued write instead of sending it', async () => {
-    db.unmarkWorkoutComplete.mockResolvedValue(true);
-    const queued = useQueue([unLog]);
-    const view = renderHook(() => useWorkoutLogger(completeProps));
-    view.result.current.setCompletedWorkouts({ 'u1-2-Monday': { type: 'full' } });
-
-    await view.result.current.toggleWorkoutComplete(2, 'Monday');
-
-    expect(db.unmarkWorkoutComplete).not.toHaveBeenCalled();
-    expect(queued.map((item) => item.type)).toEqual([WRITE_TYPES.LOG_SET, WRITE_TYPES.UNMARK_COMPLETE]);
-    expect(requestFlush).toHaveBeenCalledTimes(1);
-    expect(view.result.current.completedWorkouts['u1-2-Monday']).toBeUndefined();
-    expect(toast.info).not.toHaveBeenCalled();
-  });
-
-  it('with an empty queue the completion still goes out directly, once', async () => {
-    db.logSet.mockResolvedValue({ id: 1 });
-    db.markWorkoutComplete.mockResolvedValue({ ok: true });
-    const view = renderHook(() => useWorkoutLogger(completeProps));
-
-    await view.result.current.toggleWorkoutComplete(2, 'Monday');
-
-    expect(db.markWorkoutComplete).toHaveBeenCalledTimes(1);
-    expect(db.logSet).toHaveBeenCalledTimes(2);
-    expect(enqueueWrite).not.toHaveBeenCalled();
-    expect(requestFlush).not.toHaveBeenCalled();
-  });
-});
-
-describe('useWorkoutLogger.toggleWorkoutComplete answer', () => {
-  const planned = { ...props, workoutProgram: { 2: { Monday: { focus: 'Push', exercises: [{ name: 'Bench', sets: 2, reps: 5 }] } } } };
-  const finish = (view, fillMissing) => view.result.current.toggleWorkoutComplete(2, 'Monday', fillMissing);
-  let view;
-
-  beforeEach(() => {
-    db.logSet.mockResolvedValue({ id: 1 });
-    db.markWorkoutComplete.mockResolvedValue({ id: 1 });
-    db.unmarkWorkoutComplete.mockResolvedValue(true);
-    view = renderHook(() => useWorkoutLogger(planned));
-  });
-
-  it('is true for a full workout, and false when it is reopened', async () => {
-    expect(await finish(view, true)).toBe(true);
-    expect(await finish(view, true)).toBe(false);
     expect(db.unmarkWorkoutComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('is false for a partial workout', async () => {
-    expect(await finish(view, false)).toBe(false);
-    expect(db.markWorkoutComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('is false when the save was refused', async () => {
-    db.markWorkoutComplete.mockRejectedValue(writeError('denied', 'no', '42501', 403));
-    expect(await finish(view, true)).toBe(false);
+    expect(done(hook)).toBeUndefined();
   });
 
   it('is true for a workout kept on the phone while offline', async () => {
-    isBrowserOnline.mockReturnValueOnce(false).mockReturnValueOnce(false);
-    expect(await finish(view, true)).toBe(true);
-    expect(enqueueWrite).toHaveBeenCalledTimes(1);
+    nav.onLine = false;
+    const { hook } = mount();
+
+    await expect(finish(hook)).resolves.toBe(true);
+
+    expect(done(hook)).toMatchObject({ type: 'full' });
+    expect(waiting()).toBe(3);
+  });
+
+  it('does not fill a week whose sets have not loaded', async () => {
+    const { hook } = mount({ ensureWeekLoaded: () => false });
+
+    await expect(finish(hook)).resolves.toBe(false);
+
+    expect(done(hook)).toBeUndefined();
+    expect(waiting()).toBe(0);
+    expect(toast.info).toHaveBeenCalledWith('Still loading that week. Try again in a moment.');
   });
 });

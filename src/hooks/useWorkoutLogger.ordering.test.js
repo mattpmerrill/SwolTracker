@@ -1,94 +1,49 @@
-// Finish and Edit pressed faster than the network answers. The queue is the real one; the server is a
-// small model that applies a request when it answers, and the test chooses the order of the answers.
+// Finish and Edit pressed faster than the network answers. The server is a small model that applies
+// a request when it answers, and the test chooses the order of the answers.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '../test/hookHarness.js';
 
 vi.mock('react', async () => (await import('../test/hookHarness.js')).fakeReact);
-vi.mock('../lib/supabase', () => ({
-  db: {
-    logSet: vi.fn(),
-    markWorkoutComplete: vi.fn(),
-    unmarkWorkoutComplete: vi.fn(),
-    logMissedDay: vi.fn(),
-    clearMissedDay: vi.fn(),
-    logError: vi.fn(async () => 'err-1'),
-  },
-}));
+vi.mock('../lib/supabase', () => ({ db: {} }));
 
 import { db } from '../lib/supabase';
-import { WRITE_TYPES, loadQueue, saveQueue } from '../lib/offlineQueue';
+import { createWriteLanes } from '../lib/writeLanes';
 import { executeQueuedWrite } from '../lib/offlineWrites';
-import { RepositoryWriteError } from '../lib/writeErrors';
-import { getExerciseLogKey } from '../utils/workout';
+import {
+  GYM, PLANNED, PROGRAM, USER, WEEK, createLocks, createServer, createStorage, screenOf, tapData,
+} from '../test/writeWorld.js';
 import { useWorkoutLogger } from './useWorkoutLogger';
 
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() };
-const props = {
-  currentUser: 'u1', currentWeek: 2, currentDay: 'Monday', gymId: 'g1', toast,
-  workoutProgram: { 2: { Monday: { exercises: [{ name: 'Bench', sets: 2, reps: 5, weight_lbs: 185 }] } } },
-};
-const dayKey = 'u1-2-Monday';
-const setKey = (set) => getExerciseLogKey('u1', 2, 'Monday', 0, set);
-const tap = { exerciseName: 'Bench', prescribedWeight: 185, prescribedReps: 5, actualReps: 5 };
-const networkError = () => new RepositoryWriteError('write', { kind: 'network', message: 'Load failed' });
-const dbError = () => new RepositoryWriteError('write', { kind: 'db', message: 'denied', code: '42501' });
-
+const DONE = [PLANNED, PLANNED, PLANNED];
 let server;
-let waiting;
+let lanes;
 let nav;
 
-function request(name, apply, answer = { id: 1 }) {
-  return new Promise((resolve, reject) => {
-    waiting.push({
-      name,
-      ack: () => { apply(); server.received.push(name); resolve(answer); },
-      fail: (error) => reject(error),
-    });
-  });
-}
-
 const tick = () => new Promise((resolve) => { setTimeout(resolve, 0); });
-/** Answers everything, the newest request first: the order that hurts. */
-async function answerAll() {
+const names = () => server.history.map((name) => name.split(':')[0]);
+
+/** Answers until nothing is in flight, newest first; `how` picks each request's fate. */
+async function answerAll(how = () => 'ok') {
   await tick();
-  while (waiting.length) { waiting.pop().ack(); await tick(); }
-}
-/** Fails every request in flight with this error. */
-async function failAll(error, names = null) {
-  await tick();
-  for (const call of waiting.splice(0)) {
-    if (!names || names.includes(call.name)) call.fail(error);
-    else waiting.push(call);
-  }
-  await tick();
-}
-/** What useOfflineSync does: send what is queued, oldest first. */
-async function sync() {
-  for (const item of loadQueue()) {
-    const sent = executeQueuedWrite(item);
-    await answerAll();
-    await sent;
-    saveQueue(loadQueue().filter((queued) => queued.token !== item.token));
+  for (let i = 0; server.pending.length && i < 50; i += 1) {
+    const request = server.pending.at(-1);
+    request.settle(how(request.name));
+    await tick();
   }
 }
+const lost = () => answerAll(() => 'lost');
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const store = new Map();
-  vi.stubGlobal('localStorage', {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => { store.set(k, String(v)); },
-    removeItem: (k) => { store.delete(k); },
-  });
+  server = createServer();
+  Object.assign(db, server.db);
   nav = { onLine: true };
   vi.stubGlobal('navigator', nav);
-  server = { complete: null, sets: {}, received: [] };
-  waiting = [];
-  db.logSet.mockImplementation((...args) => request(`set${args[5]}`, () => { server.sets[args[5]] = args[7].completed !== false; }));
-  db.markWorkoutComplete.mockImplementation((...args) => request('finish', () => { server.complete = args[4]; }));
-  db.unmarkWorkoutComplete.mockImplementation(() => request('reopen', () => { server.complete = null; }, true));
-  db.clearMissedDay.mockImplementation(() => request('unskip', () => {}, true));
+  const storage = createStorage();
+  const locks = createLocks().forTab('a');
+  lanes = createWriteLanes({ storage: () => storage, locks: () => locks, send: executeQueuedWrite });
 });
 
 afterEach(async () => {
@@ -97,43 +52,35 @@ afterEach(async () => {
 });
 
 function mount() {
-  const view = renderHook(() => useWorkoutLogger(props));
+  const view = renderHook(() => useWorkoutLogger({
+    currentUser: USER, currentWeek: WEEK, currentDay: 'Monday', gymId: GYM, workoutProgram: PROGRAM, toast, lanes,
+  }));
   const hook = () => view.result.current;
   return {
     hook,
-    press: (fillMissing = true) => hook().toggleWorkoutComplete(2, 'Monday', fillMissing),
-    screen: () => hook().completedWorkouts[dayKey]?.type ?? null,
-    ticked: (set) => Boolean(hook().exerciseLog[setKey(set)]?.completed),
+    press: (fill = true) => hook().toggleWorkoutComplete(WEEK, 'Monday', fill),
+    screen: () => screenOf(hook(), 'Monday'),
   };
 }
+const agrees = (page) => expect(page.screen()).toEqual(server.day('Monday'));
 
 describe('Edit pressed while a finish is still saving', () => {
   it('reaches the server after the finish, so both end with the day open', async () => {
     const page = mount();
     const finishing = page.press();
-    const reopening = page.press();
-    expect(page.screen()).toBeNull();
+    page.press();
+    expect(page.screen().done).toBeNull();
 
     await answerAll();
 
     expect(await finishing).toBe(false);
-    await reopening;
-    expect(server.complete).toBeNull();
-    expect(page.screen()).toBeNull();
-    expect(server.received).toEqual(['set1', 'set0', 'finish', 'reopen']);
-    expect([page.ticked(0), page.ticked(1)]).toEqual([true, true]);
-    expect(loadQueue()).toEqual([]);
+    expect(names()).toEqual(['set', 'set', 'set', 'full', 'reopen']);
+    expect(page.screen()).toEqual({ sets: DONE, done: null, skipped: false });
+    agrees(page);
+    expect(lanes.status(USER).total).toBe(0);
   });
 
-  it('keeps the waiting Edit on the phone, in case the app is closed', async () => {
-    const page = mount();
-    page.press();
-    page.press();
-
-    expect(loadQueue().map((write) => write.type)).toEqual([WRITE_TYPES.UNMARK_COMPLETE]);
-  });
-
-  it('lets the last of three presses win', async () => {
+  it('lets the last of three presses win, and only that one says finished', async () => {
     const page = mount();
     const first = page.press();
     page.press();
@@ -143,88 +90,63 @@ describe('Edit pressed while a finish is still saving', () => {
 
     expect(await first).toBe(false);
     expect(await last).toBe(true);
-    expect(server.complete).toBe('full');
-    expect(page.screen()).toBe('full');
-    expect(server.received.filter((name) => name.startsWith('set'))).toHaveLength(2);
-    expect(loadQueue()).toEqual([]);
+    expect(page.screen().done).toBe('full');
+    expect(names().filter((name) => name === 'set')).toHaveLength(3);
+    agrees(page);
   });
 
   it('holds back a set un-ticked after the Edit until the finish has written it', async () => {
     const page = mount();
     page.press();
     page.press();
-    const untick = page.hook().logSet(0, 0, tap);
-    expect(page.ticked(0)).toBe(false);
+    page.hook().logSet(0, 0, tapData());
 
     await answerAll();
-    await untick;
 
-    expect(server.sets[0]).toBe(false);
-    expect(server.sets[1]).toBe(true);
-    expect(server.complete).toBeNull();
-    expect(loadQueue()).toEqual([]);
+    expect(page.screen().sets).toEqual([null, PLANNED, PLANNED]);
+    agrees(page);
   });
 
-  it('does not let a finish that lost the network overtake the Edit', async () => {
-    const page = mount();
-    const finishing = page.press();
-    page.press();
-
-    await failAll(networkError());
-    await answerAll();
-    await sync();
-
-    expect(await finishing).toBe(false);
-    expect(server.complete).toBeNull();
-    expect(server.sets).toEqual({ 0: true, 1: true });
-    expect(page.screen()).toBeNull();
-    expect(loadQueue()).toEqual([]);
-  });
-
-  it('saves every set and ends complete when Finish, Edit, Finish all meet a lost network', async () => {
+  it('ends open, with every set, when Finish and Edit both met a lost network', async () => {
     const page = mount();
     page.press();
     page.press();
-    const last = page.press();
+    await lost();
 
-    await failAll(networkError());
+    lanes.flush();
     await answerAll();
-    await sync();
 
-    expect(await last).toBe(true);
-    expect(server.complete).toBe('full');
-    expect(server.sets).toEqual({ 0: true, 1: true });
-    expect(loadQueue()).toEqual([]);
+    expect(server.day('Monday')).toEqual({ sets: DONE, done: null, skipped: false });
+    agrees(page);
   });
 
   it('does the same when the phone went offline before the Edit', async () => {
     const page = mount();
     page.press();
     nav.onLine = false;
-    await page.press();
+    page.press();
+    await lost();
 
-    await failAll(networkError());
     nav.onLine = true;
-    await sync();
-
-    expect(server.complete).toBeNull();
-    expect(server.sets).toEqual({ 0: true, 1: true });
-  });
-
-  it('keeps the day open when the finish is refused, and un-ticks only what was not saved', async () => {
-    const page = mount();
-    page.press();
-    page.press();
-
-    await tick();
-    waiting.find((call) => call.name === 'set0').ack();
-    await failAll(dbError(), ['set1']);
+    lanes.flush();
     await answerAll();
 
-    expect(page.screen()).toBeNull();
-    expect([page.ticked(0), page.ticked(1)]).toEqual([true, false]);
-    expect(server.complete).toBeNull();
+    expect(server.day('Monday')).toEqual({ sets: DONE, done: null, skipped: false });
+    agrees(page);
+  });
+
+  it('keeps the day open when a filled set is refused, and un-ticks only that one', async () => {
+    const page = mount();
+    const finishing = page.press();
+
+    await answerAll((name) => (name.startsWith('set:Monday:1') ? 'refuse' : 'ok'));
+
+    expect(await finishing).toBe(false);
+    expect(page.screen()).toEqual({ sets: [PLANNED, null, PLANNED], done: null, skipped: false });
+    expect(names()).not.toContain('full');
+    expect(toast.error).toHaveBeenCalledTimes(1);
     expect(toast.error).toHaveBeenCalledWith('Could not save some sets. Check them and try again.');
+    agrees(page);
   });
 
   it('goes back to complete when the Edit is refused after the finish was saved', async () => {
@@ -232,13 +154,11 @@ describe('Edit pressed while a finish is still saving', () => {
     page.press();
     page.press();
 
-    await answerAllBut('reopen');
-    await failAll(dbError());
+    await answerAll((name) => (name.startsWith('reopen') ? 'refuse' : 'ok'));
 
-    expect(server.complete).toBe('full');
-    expect(page.screen()).toBe('full');
+    expect(page.screen().done).toBe('full');
     expect(toast.error).toHaveBeenCalledWith('Could not update workout completion. Try again.');
-    expect(loadQueue()).toEqual([]);
+    agrees(page);
   });
 
   it('stays open when the finish and then the Edit are both refused', async () => {
@@ -246,50 +166,28 @@ describe('Edit pressed while a finish is still saving', () => {
     page.press();
     page.press();
 
-    await answerAllBut('finish');
-    await failAll(dbError());
-    await failAll(dbError());
+    await answerAll((name) => (/^(full|reopen)/.test(name) ? 'refuse' : 'ok'));
 
-    expect(server.complete).toBeNull();
-    expect(page.screen()).toBeNull();
+    expect(page.screen().done).toBeNull();
+    agrees(page);
   });
 });
 
-async function answerAllBut(name) {
-  await tick();
-  while (waiting.some((call) => call.name !== name)) {
-    waiting.splice(waiting.findIndex((call) => call.name !== name), 1)[0].ack();
-    await tick();
-  }
-}
-
 describe('Finish then Edit with no signal', () => {
-  it('still sends the sets the finish filled in', async () => {
+  it('sends the filled sets, and keeps them through a second finish and a later un-tick', async () => {
     const page = mount();
     nav.onLine = false;
     await page.press();
     await page.press();
-
-    nav.onLine = true;
-    await sync();
-
-    expect(server.sets).toEqual({ 0: true, 1: true });
-    expect(server.complete).toBeNull();
-  });
-
-  it('keeps them through a second finish, and keeps a later un-tick', async () => {
-    const page = mount();
-    nav.onLine = false;
-    await page.press();
-    await page.press();
-    await page.hook().logSet(0, 1, tap);
+    await page.hook().logSet(0, 1, tapData());
     await page.press();
     await page.press();
 
     nav.onLine = true;
-    await sync();
+    lanes.flush();
+    await answerAll();
 
-    expect(server.sets).toEqual({ 0: true, 1: true });
-    expect([page.ticked(0), page.ticked(1)]).toEqual([true, true]);
+    expect(server.day('Monday')).toEqual({ sets: DONE, done: null, skipped: false });
+    agrees(page);
   });
 });

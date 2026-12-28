@@ -106,6 +106,8 @@ export function useAppBootstrap(authUser) {
 
 async function loadUserBundle(authUser) {
   const userId = authUser.id;
+  // Writes the server confirms from here on are laid over what is read below (see useWorkoutLogger).
+  const loadedAt = Date.now();
 
   // A failed read is not a new user: it throws, which the caller turns into the retry screen.
   const { profile, error: profileError } = await db.readProfile(userId);
@@ -229,6 +231,9 @@ async function loadUserBundle(authUser) {
     if (eq.length > 0) equipment = eq;
     if (Object.keys(programs).length > 0) workoutProgram = programs;
     exerciseLog = exerciseLogFromRows(logs);
+    // Unread, not empty: no week counts as loaded, so nothing fills over saved sets and the lazy
+    // fetch tries again.
+    if (logs === null) logFromWeek = Infinity;
     completions.forEach((c) => {
       completedWorkouts[`${c.user_id}-${c.week_number}-${c.day_name}`] = {
         type: c.completion_type || 'full',
@@ -245,6 +250,7 @@ async function loadUserBundle(authUser) {
 
   return {
     kind: 'ready',
+    loadedAt,
     userId,
     profile: mergedProfile,
     groupRole: groupRoleData.role,

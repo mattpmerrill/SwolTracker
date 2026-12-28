@@ -1,0 +1,226 @@
+/**
+ * The rules of the write lanes (ADR-011). Every press that changes a day is an operation in that
+ * day's lane, sent in the order pressed and removed only once the server has answered. What the
+ * lifter sees is the server's data with the waiting operations applied on top, so a refused write
+ * needs no undo: it leaves the lane and the screen follows. Pure: no React, storage or network.
+ */
+import { buildMissingWorkoutSetLogs, getExerciseLogKey } from '../utils/workout';
+import { WRITE_ERROR_KIND, classifyWriteError } from './writeErrors';
+
+export const OP = {
+  SET: 'set',
+  FINISH: 'finish',
+  REOPEN: 'reopen',
+  SKIP: 'skip',
+  UNSKIP: 'unskip',
+};
+
+export const laneOf = ({ userId, gymId, week, day }) => `${userId}:${gymId}:${week}:${day}`;
+
+const slotOf = ({ exerciseIndex, setIndex }) => `${exerciseIndex}:${setIndex}`;
+const dayKeyOf = ({ userId, week, day }) => `${userId}-${week}-${day}`;
+const setKeyOf = (op) => getExerciseLogKey(op.userId, op.week, op.day, op.exerciseIndex, op.setIndex);
+
+/** What one operation changes, for counting and for telling the lifter. */
+export const writeKey = (op) => (op.kind === OP.SET ? `${laneOf(op)}:${slotOf(op)}` : `${laneOf(op)}:${op.kind}`);
+
+/** The server rows `base` with these operations applied, in order. */
+export function project(base, ops) {
+  if (ops.length === 0) return base;
+  const exerciseLog = { ...base.exerciseLog };
+  const completedWorkouts = { ...base.completedWorkouts };
+  const missedWorkouts = { ...base.missedWorkouts };
+  for (const op of ops) {
+    if (op.kind === OP.SET) exerciseLog[setKeyOf(op)] = op.entry;
+    else if (op.kind === OP.FINISH) {
+      completedWorkouts[dayKeyOf(op)] = { type: op.completionType, loggedSets: op.loggedSets, plannedSets: op.plannedSets };
+    } else if (op.kind === OP.REOPEN) delete completedWorkouts[dayKeyOf(op)];
+    else if (op.kind === OP.SKIP) missedWorkouts[dayKeyOf(op)] = { reason: op.reason || null };
+    else delete missedWorkouts[dayKeyOf(op)];
+  }
+  return { exerciseLog, completedWorkouts, missedWorkouts };
+}
+
+/**
+ * The operations a press of Finish adds. The sets it fills go first, each a write of its own, then
+ * the skip it clears, then the finish. The finish records which planned sets it counted as done
+ * (`slots`), every one of them on the server or ahead of it in this lane, so `rebase` can take back
+ * a claim the server refuses.
+ */
+export function planFinish({ plan, view, fill, target, group }) {
+  const { userId, week, day } = target;
+  const missing = buildMissingWorkoutSetLogs(plan, view.exerciseLog, userId, week, day);
+  const slots = {};
+  plan?.exercises?.forEach((exercise, exerciseIndex) => {
+    for (let setIndex = 0; setIndex < exercise.sets; setIndex += 1) {
+      const logged = view.exerciseLog[getExerciseLogKey(userId, week, day, exerciseIndex, setIndex)]?.completed;
+      slots[`${exerciseIndex}:${setIndex}`] = Boolean(logged) || fill;
+    }
+  });
+  const plannedSets = Object.keys(slots).length;
+  const completionType = !fill && missing.length > 0 ? 'partial' : 'full';
+
+  const ops = fill
+    ? missing.map(({ exerciseIndex, setIndex, exerciseName, logData }) => ({
+      ...target, kind: OP.SET, exerciseIndex, setIndex, exerciseName, entry: logData, was: false, fill: true, group,
+    }))
+    : [];
+  if (view.missedWorkouts[dayKeyOf(target)]) ops.push({ ...target, kind: OP.UNSKIP, group });
+  ops.push({
+    ...target, kind: OP.FINISH, completionType, loggedSets: plannedSets - missing.length, plannedSets, slots, group,
+  });
+  return ops;
+}
+
+/**
+ * The server refused `refused`, so the operations behind it in the lane (`after`, in order) must
+ * stop relying on it. Returns the ones to rewrite and the ones that must not be sent at all.
+ */
+export function rebase(refused, after) {
+  const updates = new Map();
+  const drops = [];
+  const dropFinish = (finish) => {
+    // The skip it was going to clear goes with it.
+    drops.push(finish, ...after.filter((op) => op.kind === OP.UNSKIP && finish.group && op.group === finish.group));
+  };
+
+  if (refused.kind === OP.UNSKIP && refused.group) {
+    after.filter((op) => op.kind === OP.FINISH && op.group === refused.group).forEach(dropFinish);
+  }
+  if (refused.kind === OP.SET) {
+    const slot = slotOf(refused);
+    const was = Boolean(refused.was);
+    for (const op of after) {
+      if (op.kind === OP.SET && slotOf(op) === slot) {
+        // A filled set must never land on one that turns out to be logged already.
+        if (op.fill && was) {
+          drops.push(op);
+          continue;
+        }
+        if (op.was !== was) updates.set(op.id, { ...op, was });
+        break;
+      }
+      if (op.kind === OP.FINISH && slot in op.slots && op.slots[slot] !== was) {
+        const loggedSets = op.loggedSets + (was ? 1 : -1);
+        // A full workout with a set missing is not full, and a part workout with nothing is nothing.
+        if (!was && (op.completionType === 'full' || loggedSets <= 0)) dropFinish(op);
+        else updates.set(op.id, { ...op, slots: { ...op.slots, [slot]: was }, loggedSets });
+      }
+    }
+  }
+  return { updates: [...updates.values()].filter((op) => !drops.some((dropped) => dropped.id === op.id)), drops };
+}
+
+/** The sets at the head of a lane touch different rows, so they can be sent together. */
+export function headBatch(ops, max = 8) {
+  const batch = [];
+  const slots = new Set();
+  for (const op of ops) {
+    if (batch.length >= max || op.kind !== OP.SET || slots.has(slotOf(op))) break;
+    slots.add(slotOf(op));
+    batch.push(op);
+  }
+  return batch.length ? batch : ops.slice(0, 1);
+}
+
+/**
+ * What a failed send means. 'later': keep it, the answer may be different next time (no signal, no
+ * reply, a server that is down or busy). 'auth': keep it until the lifter signs in. 'refused': the
+ * server will not take this write, so it leaves the lane.
+ */
+export function sendFailure(error, online) {
+  const { kind, status } = classifyWriteError(error);
+  if (!online || kind === WRITE_ERROR_KIND.NETWORK) return 'later';
+  if (kind === WRITE_ERROR_KIND.AUTH) return 'auth';
+  if (status >= 500 || status === 408 || status === 429) return 'later';
+  return 'refused';
+}
+
+export function isBrowserOnline(nav = typeof navigator === 'undefined' ? { onLine: true } : navigator) {
+  return nav.onLine !== false;
+}
+
+// Quick at first for a blip, then a minute so a long outage does not drain the battery. Offline and
+// hidden tabs are covered by the online and visibility events.
+const RETRY_DELAYS_MS = [5000, 15000, 30000];
+
+/** Delay before retry number `attempt` (0 = the first after a send that left writes waiting). */
+export function nextFlushDelayMs(attempt) {
+  const index = Number.isFinite(attempt) && attempt > 0 ? Math.floor(attempt) : 0;
+  return RETRY_DELAYS_MS[index] ?? 60000;
+}
+
+/** How a refused write is logged and said. `waited` = it had been kept on the phone for later. */
+export function describeRefusal(op, { dropped = [], waited = false } = {}) {
+  const operation = {
+    [OP.SET]: op.fill ? 'logSet.onComplete' : 'logSet',
+    [OP.FINISH]: 'markWorkoutComplete',
+    [OP.REOPEN]: 'unmarkWorkoutComplete',
+    [OP.SKIP]: 'logMissedDay',
+    [OP.UNSKIP]: op.group ? 'clearMissedDay.onComplete' : 'clearMissedDay',
+  }[op.kind];
+
+  const unfinished = op.kind === OP.SET && dropped.some((gone) => gone.kind === OP.FINISH);
+  let message = 'Could not update workout completion. Try again.';
+  if (waited) {
+    message = unfinished
+      ? 'Some sets could not sync, so the workout is not marked complete.'
+      : 'Some sets could not sync. Check them when you have signal.';
+  } else if (op.fill || unfinished) {
+    message = 'Could not save some sets. Check them and try again.';
+  } else if (op.kind === OP.SET) message = 'Could not save that set. Check your connection and try again.';
+  else if (op.kind === OP.SKIP) message = 'Could not log that skip. Try again.';
+  else if (op.kind === OP.UNSKIP && !op.group) message = 'Could not undo that skip. Try again.';
+
+  return { operation, message };
+}
+
+const LEGACY_DAY = ['userId', 'gymId', 'week', 'day'];
+
+/**
+ * The queue the live version keeps (`[{ type, payload, key, createdAt, token }]`, one entry per
+ * key) as lane operations. Ids are derived from the entry, so reading it twice adds nothing twice.
+ */
+export function fromLegacyQueue(entries) {
+  const ops = [];
+  let order = 0;
+  // Each day's sets queued so far: a finish behind them counted them as done.
+  const queuedSets = new Map();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const payload = entry?.payload;
+    if (!payload || LEGACY_DAY.some((field) => payload[field] == null)) continue;
+    const id = `legacy:${entry.key}:${entry.token ?? entry.createdAt}`;
+    const at = Object.fromEntries(LEGACY_DAY.map((field) => [field, payload[field]]));
+    const add = (op, suffix = '') => {
+      order = Math.max(order + 0.001, Number(entry.createdAt) || 0);
+      ops.push({ v: 2, ...at, ...op, id: `${id}${suffix}`, order, deferred: true });
+    };
+    const set = ({ exerciseIndex, setIndex, exerciseName }, data, extra) => ({
+      kind: OP.SET, exerciseIndex, setIndex, exerciseName, entry: data, was: !data?.completed, ...extra,
+    });
+
+    const lane = laneOf(at);
+    if (entry.type === 'logSet') {
+      add(set(payload, payload.entry));
+      queuedSets.set(lane, { ...queuedSets.get(lane), [slotOf(payload)]: Boolean(payload.entry?.completed) });
+    } else if (entry.type === 'markComplete') {
+      const slots = { ...queuedSets.get(lane) };
+      for (const missing of payload.missingSetLogs ?? []) {
+        slots[slotOf(missing)] = true;
+        add(set(missing, missing.logData, { was: false, fill: true, group: id }), `/${slotOf(missing)}`);
+      }
+      if (payload.clearMissed) add({ kind: OP.UNSKIP, group: id }, '/unskip');
+      add({
+        kind: OP.FINISH,
+        completionType: payload.completionType ?? 'full',
+        loggedSets: payload.loggedSets ?? null,
+        plannedSets: payload.plannedSets ?? null,
+        slots,
+        group: id,
+      });
+    } else if (entry.type === 'unmarkComplete') add({ kind: OP.REOPEN });
+    else if (entry.type === 'logMissed') add({ kind: OP.SKIP, reason: payload.reason ?? null });
+    else if (entry.type === 'clearMissed') add({ kind: OP.UNSKIP });
+  }
+  return ops;
+}

@@ -166,6 +166,14 @@ describe('logsRepo', () => {
     expect(lteCall).toBeUndefined();
   });
 
+  it('getWorkoutLogsInWeekRange answers null for a failed read, not an empty week', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sb = createMockSupabase();
+    sb.respond('workout_logs', 'list', { data: null, error: { message: 'TypeError: Failed to fetch' } });
+
+    expect(await createLogsRepo(sb).getWorkoutLogsInWeekRange('g1', 10)).toBeNull();
+  });
+
   it('getRecentWorkoutLogs selects only the columns it uses, bounds the rows, and groups by session', async () => {
     const sb = createMockSupabase();
     sb.respond('workout_logs', 'list', {

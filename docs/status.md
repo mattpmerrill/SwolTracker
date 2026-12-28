@@ -2,6 +2,15 @@
 
 Where the project stands and how to pick it up. Update this at the end of each working session.
 
+**Write lanes (2026-12-27, branch `fix/small-fixes`).** A day's writes now share one ordered lane
+and the screen is derived from it ([ADR-011](decisions/ADR-011-write-lanes.md)).
+- Checked by seeded random walks against a model server, and findings 1, 2 and 4 of the review in
+  Chromium and WebKit with a fake Supabase. Not run against the real database or on a phone.
+- Known gaps: a request given up on can still land late; a write applied whose reply was lost and
+  whose retry is refused disappears from the screen until reload; with storage blocked two tabs do
+  not see each other's waiting writes; after a failed read of set logs the day still looks empty (fill
+  the rest is held back until the read works, but a single tap still writes over what is saved).
+
 **Colour, finish and Chad (2026-12-27).** From the first use of the live redesign (ADR-009, amended).
 - Finished sets, days, weeks and rising lifts are green, with the same marks in the day strip and the
   program overview (`ui/DayMark`).

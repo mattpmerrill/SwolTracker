@@ -55,9 +55,12 @@ export function createLogsRepo(supabase) {
     }
   }
 
-  const logSet = async (userId, gymId, weekNumber, dayName, exerciseIndex, setIndex, exerciseName, data) => {
+  // Lets the caller give up on a request that gets no answer.
+  const until = (query, signal) => (signal ? query.abortSignal(signal) : query)
+
+  const logSet = async (userId, gymId, weekNumber, dayName, exerciseIndex, setIndex, exerciseName, data, { signal } = {}) => {
     if (!supabase) return null
-    return runWrite('logSet', () => supabase
+    return runWrite('logSet', () => until(supabase
       .from('workout_logs')
       .upsert({
         user_id: userId,
@@ -75,7 +78,7 @@ export function createLogsRepo(supabase) {
       }, {
         onConflict: 'user_id,gym_id,week_number,day_name,exercise_index,set_index'
       })
-      .select()
+      .select(), signal)
       .single())
   }
 
@@ -118,9 +121,10 @@ export function createLogsRepo(supabase) {
     }
 
     const { data, error } = await query
+    // null, not []: "nothing logged" and "could not look" must stay apart (see useAppBootstrap).
     if (error) {
       console.error('Error fetching workout logs in week range:', error)
-      return []
+      return null
     }
     return data || []
   }
@@ -166,9 +170,9 @@ export function createLogsRepo(supabase) {
       .slice(0, limit)
   }
 
-  const markWorkoutComplete = async (userId, gymId, weekNumber, dayName, completionType = 'full', loggedSets = null, plannedSets = null) => {
+  const markWorkoutComplete = async (userId, gymId, weekNumber, dayName, completionType = 'full', loggedSets = null, plannedSets = null, { signal } = {}) => {
     if (!supabase) return null
-    return runWrite('markWorkoutComplete', () => supabase
+    return runWrite('markWorkoutComplete', () => until(supabase
       .from('workout_completions')
       .upsert({
         user_id: userId,
@@ -181,19 +185,19 @@ export function createLogsRepo(supabase) {
       }, {
         onConflict: 'user_id,gym_id,week_number,day_name'
       })
-      .select()
+      .select(), signal)
       .single())
   }
 
-  const unmarkWorkoutComplete = async (userId, gymId, weekNumber, dayName) => {
+  const unmarkWorkoutComplete = async (userId, gymId, weekNumber, dayName, { signal } = {}) => {
     if (!supabase) return false
-    await runWrite('unmarkWorkoutComplete', () => supabase
+    await runWrite('unmarkWorkoutComplete', () => until(supabase
       .from('workout_completions')
       .delete()
       .eq('user_id', userId)
       .eq('gym_id', gymId)
       .eq('week_number', weekNumber)
-      .eq('day_name', dayName))
+      .eq('day_name', dayName), signal))
     return true
   }
 
@@ -212,9 +216,9 @@ export function createLogsRepo(supabase) {
   }
 
   /** Log a day as intentionally skipped/missed (upsert). Returns the row; throws RepositoryWriteError on failure. */
-  const logMissedDay = async (userId, gymId, weekNumber, dayName, reason = null) => {
+  const logMissedDay = async (userId, gymId, weekNumber, dayName, reason = null, { signal } = {}) => {
     if (!supabase) return null
-    return runWrite('logMissedDay', () => supabase
+    return runWrite('logMissedDay', () => until(supabase
       .from('missed_days')
       .upsert({
         user_id: userId,
@@ -225,20 +229,20 @@ export function createLogsRepo(supabase) {
       }, {
         onConflict: 'user_id,gym_id,week_number,day_name',
       })
-      .select()
+      .select(), signal)
       .single())
   }
 
   /** Clear a missed-day mark. Returns true on success; throws RepositoryWriteError on failure. */
-  const clearMissedDay = async (userId, gymId, weekNumber, dayName) => {
+  const clearMissedDay = async (userId, gymId, weekNumber, dayName, { signal } = {}) => {
     if (!supabase) return false
-    await runWrite('clearMissedDay', () => supabase
+    await runWrite('clearMissedDay', () => until(supabase
       .from('missed_days')
       .delete()
       .eq('user_id', userId)
       .eq('gym_id', gymId)
       .eq('week_number', weekNumber)
-      .eq('day_name', dayName))
+      .eq('day_name', dayName), signal))
     return true
   }
 

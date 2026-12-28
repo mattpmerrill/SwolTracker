@@ -11,81 +11,36 @@ vi.mock('./supabase', () => ({
 }));
 
 import { db } from './supabase';
-import { WRITE_TYPES, flushQueue, mergeQueuedWrite } from './offlineQueue';
 import { executeQueuedWrite } from './offlineWrites';
-import { RepositoryWriteError } from './writeErrors';
 
 const base = { userId: 'u1', gymId: 'g1', week: 1, day: 'Monday' };
-const logSetItem = (setIndex) => ({
-  type: WRITE_TYPES.LOG_SET,
-  payload: { ...base, exerciseIndex: 0, setIndex, exerciseName: 'Bench', entry: { completed: true } },
-  createdAt: setIndex,
-});
-const failure = (kind, code = '') => new RepositoryWriteError('logSet', { kind, code, message: kind });
+const signal = new AbortController().signal;
 
 beforeEach(() => {
-  for (const fn of Object.values(db)) fn.mockReset();
+  for (const fn of Object.values(db)) fn.mockReset().mockResolvedValue({ id: 1 });
 });
 
 describe('executeQueuedWrite', () => {
-  it('lets a repository error through so the caller can read its kind', async () => {
-    db.logSet.mockRejectedValue(failure('network'));
-    await expect(executeQueuedWrite(logSetItem(0))).rejects.toMatchObject({ kind: 'network' });
+  it.each([
+    [{ kind: 'set', exerciseIndex: 0, setIndex: 1, exerciseName: 'Bench', entry: { completed: true } }, 'logSet', [0, 1, 'Bench', { completed: true }]],
+    [{ kind: 'finish', completionType: 'partial', loggedSets: 1, plannedSets: 3 }, 'markWorkoutComplete', ['partial', 1, 3]],
+    [{ kind: 'reopen' }, 'unmarkWorkoutComplete', []],
+    [{ kind: 'skip', reason: 'ill' }, 'logMissedDay', ['ill']],
+    [{ kind: 'unskip' }, 'clearMissedDay', []],
+  ])('sends %o as one request', async (op, method, rest) => {
+    await executeQueuedWrite({ ...base, ...op }, { signal });
+
+    expect(db[method]).toHaveBeenCalledWith('u1', 'g1', 1, 'Monday', ...rest, { signal });
+    expect(Object.values(db).filter((fn) => fn.mock.calls.length)).toHaveLength(1);
   });
 
-  it('stops a completion replay at the first failed set and never marks the day complete', async () => {
-    db.logSet.mockRejectedValueOnce(failure('network'));
-    const item = {
-      type: WRITE_TYPES.MARK_COMPLETE,
-      payload: {
-        ...base,
-        missingSetLogs: [
-          { exerciseIndex: 0, setIndex: 0, exerciseName: 'Bench', logData: {} },
-          { exerciseIndex: 0, setIndex: 1, exerciseName: 'Bench', logData: {} },
-        ],
-        completionType: 'full',
-        loggedSets: 2,
-        plannedSets: 2,
-      },
-    };
+  it('lets a repository error through so the lane can read its kind', async () => {
+    db.logSet.mockRejectedValue(Object.assign(new Error('x'), { kind: 'network' }));
 
-    await expect(executeQueuedWrite(item)).rejects.toMatchObject({ kind: 'network' });
-
-    expect(db.logSet).toHaveBeenCalledTimes(1);
-    expect(db.markWorkoutComplete).not.toHaveBeenCalled();
+    await expect(executeQueuedWrite({ ...base, kind: 'set' })).rejects.toMatchObject({ kind: 'network' });
   });
 
-  it('reports success for deletes as a truthy result', async () => {
-    db.unmarkWorkoutComplete.mockResolvedValue(true);
-    db.clearMissedDay.mockResolvedValue(true);
-    await expect(executeQueuedWrite({ type: WRITE_TYPES.UNMARK_COMPLETE, payload: base })).resolves.toEqual({ ok: true });
-    await expect(executeQueuedWrite({ type: WRITE_TYPES.CLEAR_MISSED, payload: base })).resolves.toEqual({ ok: true });
-  });
-});
-
-describe('flushQueue driven by executeQueuedWrite', () => {
-  const queueOf = (...items) => items.reduce((queue, item) => mergeQueuedWrite(queue, item), []);
-
-  it('keeps an item whose write failed on the network', async () => {
-    db.logSet.mockRejectedValue(failure('network'));
-    const result = await flushQueue(queueOf(logSetItem(0), logSetItem(1)), {
-      execute: executeQueuedWrite,
-      isOnline: () => true,
-    });
-    expect(result.remaining).toHaveLength(2);
-    expect(result.failed).toEqual([]);
-  });
-
-  it('drops an item the database rejected and carries on with the rest', async () => {
-    db.logSet
-      .mockRejectedValueOnce(failure('db', '42501'))
-      .mockResolvedValueOnce({ id: 'l2' });
-    const result = await flushQueue(queueOf(logSetItem(0), logSetItem(1)), {
-      execute: executeQueuedWrite,
-      isOnline: () => true,
-    });
-    expect(result.failed).toHaveLength(1);
-    expect(result.flushed).toHaveLength(1);
-    expect(result.remaining).toEqual([]);
+  it('does not send an operation it does not know', async () => {
+    await expect(executeQueuedWrite({ ...base, kind: 'other' })).resolves.toBeNull();
   });
 });

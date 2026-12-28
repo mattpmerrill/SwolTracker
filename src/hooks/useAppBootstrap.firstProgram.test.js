@@ -92,6 +92,15 @@ describe('app bootstrap and the first program', () => {
     expect(db.hasProgramWeeks).not.toHaveBeenCalled();
   });
 
+  it('marks no week as loaded when the set logs could not be read, so nothing fills over them', async () => {
+    installDb();
+    db.getWorkoutLogsInWeekRange.mockResolvedValue(null);
+    const { bundle, loadError } = await loadBundle();
+    expect(loadError).toBeNull();
+    expect(bundle.logFromWeek).toBe(Infinity);
+    expect(bundle.exerciseLog).toEqual({});
+  });
+
   it('says the group role is known when the read worked', async () => {
     installDb({ role: 'member', hasProgramWeeks: true });
     expect((await loadBundle()).bundle.groupRoleKnown).toBe(true);
