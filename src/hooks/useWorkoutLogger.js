@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import { db } from '../lib/supabase';
 import { ErrorCategory, reportWriteFailure } from '../lib/errorService';
 import { describeWriteFailure } from '../lib/writeErrors';
@@ -60,9 +60,6 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
   const [completedWorkouts, setCompletedWorkouts] = useState({});
   /** Map of `${userId}-${week}-${day}` → { reason: string|null } */
   const [missedWorkouts, setMissedWorkouts] = useState({});
-  // Per set: the number of its newest press, and whether a request for it is on its way.
-  const newestPress = useRef(new Map());
-  const inFlight = useRef(new Set());
 
   // `failure` is what the write threw (null when it resolved empty). An expired session gets the
   // sign-in-again toast instead of `userMessage`, because retrying the tap cannot help.
@@ -101,10 +98,6 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       completed,
       exerciseName: data.exerciseName ?? previous?.exerciseName ?? null,
     };
-
-    const press = (newestPress.current.get(key) ?? 0) + 1;
-    newestPress.current.set(key, press);
-    const isNewest = () => newestPress.current.get(key) === press;
 
     setExerciseLog(prev => ({
       ...prev,
@@ -156,20 +149,9 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
       return;
     }
 
-    // An older press for this set has no answer yet. Sent beside it, this one could land first and be
-    // undone by it. It waits in the queue instead, which sends it when the older one is answered, or
-    // on its own retry clock if that takes long. If the phone stores nothing, sending it now is best.
-    if (inFlight.current.has(key)) {
-      enqueue();
-      if (hasPendingWrite(loadQueue(), writeKey(WRITE_TYPES.LOG_SET, payload))) return;
-    }
-
     let failure = null;
     let outcome = queueBehindPending({ type: WRITE_TYPES.LOG_SET, payload, enqueue }) ? 'queue' : null;
     if (!outcome) {
-      // A press made meanwhile is already queued; this older one must not replace it there.
-      const enqueueIfNewest = () => { if (isNewest()) enqueue(); };
-      inFlight.current.add(key);
       try {
         const result = await db.logSet(
           currentUser,
@@ -181,16 +163,10 @@ export function useWorkoutLogger({ currentUser, currentWeek, currentDay, workout
           payload.exerciseName,
           nextEntry,
         );
-        outcome = persistOrQueue({ result, enqueue: enqueueIfNewest, toast });
+        outcome = persistOrQueue({ result, enqueue, toast });
       } catch (error) {
         failure = error;
-        outcome = persistOrQueue({ error, enqueue: enqueueIfNewest, toast });
-      } finally {
-        inFlight.current.delete(key);
-      }
-      if (!isNewest()) {
-        requestFlush();
-        return;
+        outcome = persistOrQueue({ error, enqueue, toast });
       }
     }
     if (outcome === 'ack' || outcome === 'queue') return;

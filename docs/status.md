@@ -29,7 +29,8 @@ Exercise notes and coach notes inside a workout are still shown to the group, be
 app was opened again, and "fill the rest" then saved the planned weight over it. Waiting sets are now
 shown over the loaded data (`lib/queuedView.js`).
 - A waiting un-log, finish or skip is still not shown after a reload.
-- Two presses on one set are now sent one after the other, and a failed older one never replaces the newer.
+- Two quick presses on one saved set can still land in the wrong order on a bad connection, as before. A set
+  that synced after a reload now counts as saved, so correcting it needs an un-log first and can meet this.
 - If the server refuses a waiting set after a finish counted it, the day is finished without that set. The set
   opens again on the screen and a message says it could not sync.
 - Still open: writes from two tabs, two devices or a very late request are not ordered. A client-only rebuild
